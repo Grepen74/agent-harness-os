@@ -223,6 +223,10 @@ extension Reconciler {
             await tracker.comment(on: node.ticket, "⚠️ Needs a human: \(reason)\nWhen checked, add label harness:retry.")
             return "\(node.displayName) escalated: \(reason)"
         }
+        if let problem = error as? WorkspaceProblem {
+            return try await stopForWorkspaceProblem(problem, on: node, run: run, by: author,
+                                                     keeping: [.testDraftKept(run: run, files: kept)])
+        }
         // The draft's fingerprint, so only a run that left it unchanged counts as "the same failure twice".
         let progress = kept.isEmpty ? "no draft"
             : "draft of \(kept.count) files, \(Hashing.digest(ofFiles: kept, in: directory).prefix(8))"

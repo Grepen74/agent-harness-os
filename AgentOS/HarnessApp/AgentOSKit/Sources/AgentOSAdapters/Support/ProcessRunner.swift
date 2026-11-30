@@ -9,6 +9,38 @@ public enum ProcessRunner {
         public let output: String
         public let crashSignal: Int32?
         public let idleTimedOut: Bool
+        /// Ended by its `StallWatch`: how long it had been quiet since the marker line.
+        public var stalledFor: Duration?
+        public var stalled: Bool { stalledFor != nil }
+    }
+
+    /// Ends a command that has gone quiet right after a line starting with `marker` (leading spaces aside), e.g. a
+    /// tool that said it's retrying and never came back. Any other output disarms it again. A command still quiet
+    /// after the marker when its overall time runs out counts as stalled too.
+    public struct StallWatch: Sendable {
+        public var marker: String
+        public var limit: Duration
+        public init(marker: String, limit: Duration) {
+            self.marker = marker
+            self.limit = limit
+        }
+    }
+
+    /// Whether a `StallWatch` is armed: the last output with any text in it, a line still being written included,
+    /// is the marker line.
+    struct StallState: Sendable {
+        let marker: String
+        private(set) var armed = false
+        init(marker: String) { self.marker = marker }
+
+        mutating func observe(endedLines: [String], partialLine: String) {
+            guard let last = (endedLines + [partialLine]).last(where: { !$0.allSatisfy(\.isWhitespace) }) else { return }
+            armed = last.drop { $0.isWhitespace }.hasPrefix(marker)
+        }
+
+        func hasStalled(quietFor idle: Duration, limit: Duration, outOfTime: Bool) -> Bool {
+            armed && (idle >= limit || outOfTime)
+        }
     }
 
     /// - `log`: a file to write the output to as it comes, e.g. to follow it live, which is kept afterwards.
@@ -18,26 +50,29 @@ public enum ProcessRunner {
                     timeout: Duration = .seconds(1200), log keptLog: URL? = nil,
                     environment extra: [String: String] = [:], idleTimeout: Duration? = nil) async throws -> Result {
         try await run(executable, arguments, in: directory, timeout: timeout, log: keptLog,
-                      timeZone: nil, environment: extra, logPreamble: "", idleTimeout: idleTimeout)
+                      timeZone: nil, environment: extra, logPreamble: "", idleTimeout: idleTimeout, stallWatch: nil)
     }
 
     /// Runs a command and timestamps each persisted output line in the supplied time zone.
     public static func run(_ executable: String, _ arguments: [String], in directory: URL,
                     timeout: Duration = .seconds(1200), log keptLog: URL? = nil,
                     timeZone: TimeZone,
-                    environment extra: [String: String] = [:], logPreamble: String = "") async throws -> Result {
+                    environment extra: [String: String] = [:], logPreamble: String = "",
+                    stallWatch: StallWatch? = nil) async throws -> Result {
         try await run(executable, arguments, in: directory, timeout: timeout, log: keptLog,
-                      timeZone: Optional(timeZone), environment: extra, logPreamble: logPreamble, idleTimeout: nil)
+                      timeZone: Optional(timeZone), environment: extra, logPreamble: logPreamble, idleTimeout: nil,
+                      stallWatch: stallWatch)
     }
 
     private static func run(_ executable: String, _ arguments: [String], in directory: URL,
                     timeout: Duration, log keptLog: URL?, timeZone: TimeZone?,
-                    environment extra: [String: String], logPreamble: String, idleTimeout: Duration?) async throws -> Result {
+                    environment extra: [String: String], logPreamble: String, idleTimeout: Duration?,
+                    stallWatch: StallWatch?) async throws -> Result {
         try Task.checkCancellation()
         let logURL = keptLog ?? FileManager.default.temporaryDirectory.appending(path: "agentos-\(UUID().uuidString).log")
         FileManager.default.createFile(atPath: logURL.path, contents: Data(logPreamble.utf8))
         let outputPipe = Pipe()
-        let activity = OutputActivity()
+        let activity = OutputActivity(marker: stallWatch?.marker)
         let outputTask = Task {
             try await collectOutput(from: outputPipe.fileHandleForReading, in: logURL, timeZone: timeZone, activity: activity)
         }
@@ -83,6 +118,7 @@ public enum ProcessRunner {
         var descendants: [OwnedProcess] = []
         var status: Int32 = 0
         var idleTimedOut = false
+        var stalledFor: Duration?
         var endedEarly = false
         while true {
             for child in processTree(below: pid) where !descendants.contains(child) { descendants.append(child) }
@@ -93,7 +129,9 @@ public enum ProcessRunner {
             }
             if exitInfo.si_pid == pid { break }
             idleTimedOut = if let idleTimeout { await activity.idleTime >= idleTimeout } else { false }
-            if processError != nil || Task.isCancelled || ContinuousClock.now - started >= timeout || idleTimedOut {
+            let outOfTime = ContinuousClock.now - started >= timeout
+            if let stallWatch { stalledFor = await activity.stalled(limit: stallWatch.limit, outOfTime: outOfTime) }
+            if processError != nil || Task.isCancelled || outOfTime || idleTimedOut || stalledFor != nil {
                 endedEarly = true
                 break
             }
@@ -131,7 +169,11 @@ public enum ProcessRunner {
         var output = try await outputTask.value
         try Task.checkCancellation()
         if let processError { throw processError }
-        if endedEarly && !idleTimedOut {
+        if let stalledFor, let stallWatch {
+            let diagnostic = "Stopped: no output for \(stalledFor) after \"\(stallWatch.marker)\""
+            output += "\n\(diagnostic)\n"
+            append(diagnostic, to: logURL, producedAt: .now, timeZone: timeZone)
+        } else if endedEarly && !idleTimedOut {
             let diagnostic = "Timed out after \(timeout)"
             output += "\n\(diagnostic)\n"
             append(diagnostic, to: logURL, producedAt: .now, timeZone: timeZone)
@@ -141,7 +183,8 @@ public enum ProcessRunner {
             status: endedEarly ? SIGKILL : (signal == 0 ? (status >> 8) & 0xff : signal),
             output: output,
             crashSignal: endedEarly ? SIGKILL : (signal == 0 ? nil : signal),
-            idleTimedOut: idleTimedOut
+            idleTimedOut: idleTimedOut,
+            stalledFor: stalledFor
         )
     }
 
@@ -189,9 +232,20 @@ public enum ProcessRunner {
     }
 
     private actor OutputActivity {
+        var stall: StallState?
         var lastOutput = ContinuousClock.now
-        func producedOutput() { lastOutput = .now }
+        init(marker: String?) { stall = marker.map(StallState.init) }
+        /// One call per chunk, so a check never sees the chunk's marker line without the lines after it.
+        func producedOutput(endingLines lines: [String], partialLine: String) {
+            lastOutput = .now
+            stall?.observe(endedLines: lines, partialLine: partialLine)
+        }
         var idleTime: Duration { ContinuousClock.now - lastOutput }
+        /// How long it has been quiet after the marker, once that counts as stalled.
+        func stalled(limit: Duration, outOfTime: Bool) -> Duration? {
+            let idle = idleTime
+            return stall?.hasStalled(quietFor: idle, limit: limit, outOfTime: outOfTime) == true ? idle : nil
+        }
     }
 
     private static func collectOutput(from handle: FileHandle, in log: URL,
@@ -200,22 +254,20 @@ public enum ProcessRunner {
         var line = Data()
         var lastProducedAt = Date.now
         for await chunk in chunks(from: handle) {
-            await activity.producedOutput()
             output.append(chunk.data)
             lastProducedAt = chunk.producedAt
+            var ended: [String] = []
             for byte in chunk.data {
                 if byte == 0x0A {
-                    append(
-                        String(decoding: line, as: UTF8.self),
-                        to: log,
-                        producedAt: chunk.producedAt,
-                        timeZone: timeZone
-                    )
+                    let text = String(decoding: line, as: UTF8.self)
+                    ended.append(text)
+                    append(text, to: log, producedAt: chunk.producedAt, timeZone: timeZone)
                     line.removeAll(keepingCapacity: true)
                 } else {
                     line.append(byte)
                 }
             }
+            await activity.producedOutput(endingLines: ended, partialLine: String(decoding: line, as: UTF8.self))
         }
         if !line.isEmpty {
             append(

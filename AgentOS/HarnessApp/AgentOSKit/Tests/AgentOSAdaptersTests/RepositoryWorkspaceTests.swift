@@ -1234,6 +1234,68 @@ struct RepositoryWorkspaceTests {
         #expect(error?.outOfTime == true)
     }
 
+    @Test func aCopilotRunQuietForTooLongAfterAServerErrorIsAWorkspaceProblem() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "agentos-stall-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func copilot(timeout: Duration, stallLimit: Duration) throws -> CopilotCLI {
+            let copilot = directory.appending(path: "copilot-\(UUID().uuidString)")
+            try "#!/bin/sh\necho '  ● Response was interrupted due to a server error. Retrying...'\necho\nsleep 30\n"
+                .write(to: copilot, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: copilot.path)
+            var cli = CopilotCLI(executable: copilot.path, timeout: timeout)
+            cli.serverErrorStallLimit = stallLimit
+            return cli
+        }
+
+        // Any quiet at all after the server error counts here, so this doesn't depend on timing. Without the watch
+        // it would run into the overall limit and be out of time instead.
+        let stalled = try copilot(timeout: .seconds(60), stallLimit: .zero)
+        let problem = await #expect(throws: WorkspaceProblem.self) {
+            try await stalled.run("implement", in: directory, silent: false)
+        }
+        #expect(problem?.description.contains("stopped responding after a server error") == true)
+
+        // Still quiet after the server error when its time runs out (e.g. the Mac slept): stalled too, not a failure.
+        let outOfTime = try copilot(timeout: .seconds(2), stallLimit: .seconds(3600))
+        let late = await #expect(throws: WorkspaceProblem.self) {
+            try await outOfTime.run("implement", in: directory, silent: false)
+        }
+        #expect(late?.description.contains("when its time ran out") == true)
+    }
+
+    @Test func onlyQuietRightAfterTheServerErrorLineCountsAsAStall() {
+        let marker = CopilotCLI.serverErrorMarker
+        let serverError = "  ● Response was interrupted due to a server error. Retrying..."
+        var state = ProcessRunner.StallState(marker: marker)
+        #expect(!state.hasStalled(quietFor: .seconds(3600), limit: .seconds(60), outOfTime: true))
+
+        state.observe(endedLines: ["● Read Sources/App.swift", serverError], partialLine: "")
+        #expect(state.armed)
+        state.observe(endedLines: ["", "  "], partialLine: "")
+        #expect(state.armed, "Blank lines aren't a sign of life")
+        #expect(!state.hasStalled(quietFor: .seconds(59), limit: .seconds(60), outOfTime: false))
+        #expect(state.hasStalled(quietFor: .seconds(60), limit: .seconds(60), outOfTime: false))
+        #expect(state.hasStalled(quietFor: .seconds(1), limit: .seconds(60), outOfTime: true))
+
+        state.observe(endedLines: [], partialLine: "● Read Sour")
+        #expect(!state.armed, "A line still being written counts as output")
+        #expect(!state.hasStalled(quietFor: .seconds(3600), limit: .seconds(60), outOfTime: true))
+
+        state.observe(endedLines: [], partialLine: "  ● Response was interrupted")
+        #expect(!state.armed, "Not the whole marker yet")
+        state.observe(endedLines: [serverError], partialLine: "")
+        #expect(state.armed, "The marker completed across output chunks")
+        state.observe(endedLines: [serverError, "● Read Sources/App.swift"], partialLine: "")
+        #expect(!state.armed, "Recovered within the same chunk")
+
+        state.observe(endedLines: [serverError], partialLine: "")
+        state.observe(endedLines: ["  \"\(marker). Retrying...\""], partialLine: "")
+        #expect(!state.armed, "Quoted text isn't the server error line")
+        state.observe(endedLines: ["grep: \(marker)"], partialLine: "")
+        #expect(!state.armed)
+    }
+
     @Test func theAgentLogEndsWithTheRequestsDeniedForWantOfAnApprover() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "agentos-denials-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -1368,6 +1430,29 @@ struct RepositoryWorkspaceTests {
             try await held.hold(URL(filePath: gitDirectory + "/index.lock"))
             throw AgentFailure("copilot timed out after 1200.0 seconds")
         }
+    }
+
+    @Test("A draft is kept even when unstaging it afterwards fails")
+    func aDraftIsKeptWhenOnlyTheFinalUnstagingFails() async throws {
+        let repo = try await makeRepo()
+        let storage = FileManager.default.temporaryDirectory.appending(path: "agentos-storage-\(UUID().uuidString)")
+        let workspace = try RepositoryWorkspace(root: repo, storage: storage, config: Self.config,
+                                                landingBranch: "agentos/GH-1", defaultBranch: "main")
+        try await workspace.prepare()
+        _ = try await workspace.prepareRequirementBranch(for: NodeIdentity(ticketKey: "GH-1", nodeID: "wn-1"), leaves: ["wn-1"])
+        let directory = try await workspace.createWorktree(for: "wn-1")
+        try "placeholder\n".write(to: directory.appending(path: "app.txt"), atomically: true, encoding: .utf8)
+        // Once the draft's ref is written, the worktree's index is locked, as by a git command that's still going.
+        let hook = repo.appending(path: ".git/hooks/reference-transaction")
+        try """
+            #!/bin/sh
+            [ "$1" = committed ] && grep -q refs/heads/agentos/drafts/ && for d in "\(repo.path)"/.git/worktrees/*; do : > "$d/index.lock"; done
+            exit 0
+            """.write(to: hook, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path)
+
+        #expect(try await workspace.saveTestDraft(directory, for: "wn-1") == ["app.txt"])
+        #expect(try await git(["show", "agentos/drafts/wn-1:app.txt"], in: repo) == "placeholder")
     }
 
     @Test("A test draft outlives new worktrees; when the landing branch changed under it, only its tests come back")

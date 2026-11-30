@@ -22,6 +22,12 @@ public struct CopilotCLI: Sendable {
     public var protectedPaths: [String]
     /// Folders outside the job's directory the agent may read too (`--add-dir`), e.g. the harness's logs.
     public var extraDirectories: [URL] = []
+    /// How long a run that shows its steps may stay quiet after the CLI said it's retrying a server error. Runs that
+    /// recover go on within minutes; one that doesn't (the Mac slept, say) would otherwise wait for `timeout` and
+    /// count as a failed attempt, so it ends as a workspace problem instead, tried again by itself. So does a run
+    /// whose time runs out while it is still quiet after one.
+    public var serverErrorStallLimit: Duration = .seconds(20 * 60)
+    static let serverErrorMarker = "● Response was interrupted due to a server error"
 
     /// Where the CLI keeps its own settings, including your default model and effort (`$COPILOT_HOME`, else ~/.copilot).
     public var cliSettings = CopilotCLI.defaultSettingsFile()
@@ -186,7 +192,9 @@ public struct CopilotCLI: Sendable {
         """
         let logStart = log.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int } ?? 0
         let result = try await ProcessRunner.run(executable, arguments(prompt: prompt, in: directory, silent: silent), in: directory,
-                                                 timeout: limit, log: log, timeZone: .current, logPreamble: inventory)
+                                                 timeout: limit, log: log, timeZone: .current, logPreamble: inventory,
+                                                 stallWatch: silent ? nil : ProcessRunner.StallWatch(
+                                                    marker: Self.serverErrorMarker, limit: serverErrorStallLimit))
         if let credits = Self.aiCredits(in: result.output) {
             AgentRunRecording.current?.record(credits: credits)
         }
@@ -195,6 +203,11 @@ public struct CopilotCLI: Sendable {
             AgentLog.append(summary, to: log, producedAt: Date(), timeZone: .current)
         }
         guard result.status == 0 else {
+            if let quiet = result.stalledFor {
+                let minutes = quiet.components.seconds / 60
+                throw WorkspaceProblem("copilot stopped responding after a server error (no output for "
+                    + (minutes == 0 ? "under a minute" : minutes == 1 ? "1 minute" : "\(minutes) minutes") + (quiet < serverErrorStallLimit ? " when its time ran out)" : ")"))
+            }
             if let unavailable = Self.unavailableModel(in: result.output, attempted: model) {
                 throw UnavailableModel(model: unavailable)
             }

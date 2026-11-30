@@ -455,8 +455,9 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
     private func save(_ directory: URL, to ref: String, message: String) async throws -> [String] {
         // Not the run's scratch folder or report: they belong to that run only.
         try await git(["add", "-A", "--", ".", ":(exclude).agentos/scratch", ":(exclude).agentos-report.json"], in: directory)
+        let paths: [String]
         do {
-            let paths = try await git(["diff", "--cached", "--name-only", "--no-renames", "-z"], in: directory)
+            paths = try await git(["diff", "--cached", "--name-only", "--no-renames", "-z"], in: directory)
                 .split(separator: "\0").map(String.init)
             if !paths.isEmpty {
                 let tree = try await git(["write-tree"], in: directory).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -467,12 +468,14 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
             } else {
                 try await git(["update-ref", "-d", ref], in: root)
             }
-            try await git(["reset", "-q"], in: directory)
-            return paths
         } catch {
             _ = try? await git(["reset", "-q"], in: directory)
             throw error
         }
+        // Only unstages: the work is saved in `ref` already, so a reset that fails (or runs out of time on a busy
+        // machine, which the slow-git log records) doesn't make the save fail. The files stay as they are.
+        _ = try? await git(["reset", "-q"], in: directory)
+        return paths
     }
 
     public func forgetUnfinishedWork(for id: NodeID) async throws {

@@ -6,7 +6,7 @@ import Testing
 @MainActor
 @Suite("Harness lifecycle")
 struct LifecycleControllerTests {
-    @Test("Pause ends Run but lets the round under way finish uncancelled; shutdown cancels it")
+    @Test("Pause ends Run but lets the round under way finish uncancelled; shutdown cancels it; the Mac stays awake until the round is over")
     func pauseLeavesTheRoundUnderWayAlone() async throws {
         let sim = try makeSimulation()
         let paused = HarnessLifecycleController(reconciler: sim.reconciler, interval: .milliseconds(10))
@@ -14,17 +14,22 @@ struct LifecycleControllerTests {
         paused.runStep = { await round.run() }
         paused.setRunning(true)
         try await until { await round.started }
+        #expect(paused.isKeepingMacAwake, "Run keeps the Mac from sleeping when idle")
         paused.setRunning(false)
+        #expect(paused.isKeepingMacAwake, "The round Pause leaves running still needs the Mac awake")
         await round.release()
         try await until { await round.cancelled != nil }
         #expect(await round.cancelled == false)
+        try await until { !paused.isKeepingMacAwake }
 
         let shutDown = HarnessLifecycleController(reconciler: sim.reconciler, interval: .milliseconds(10))
         let stopped = RoundProbe()
         shutDown.runStep = { await stopped.run() }
         shutDown.setRunning(true)
         try await until { await stopped.started }
+        #expect(shutDown.isKeepingMacAwake)
         await shutDown.shutdown(reason: "window closed")
+        #expect(!shutDown.isKeepingMacAwake)
         try await until { await stopped.cancelled != nil }
         #expect(await stopped.cancelled == true)
     }

@@ -69,6 +69,24 @@ struct WorkspaceProblemTests {
         #expect(try #require(await f.node()).testDraft == Self.draft)
     }
 
+    /// The Mac slept while Copilot retried a server error: the run stopped answering, and a person found it escalated.
+    @Test
+    func aTestAuthorThatStoppedRespondingAfterAServerErrorKeepsItsDraftAndIsNoFailedAttempt() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "agentos-stalled-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let f = try await Fixture(now: { .now }, stalling: true, root: root)
+
+        _ = await f.reconciler.runRound(waitForAgents: true)
+
+        let node = try #require(await f.node())
+        #expect(node.flags[.escalated]?.contains("Workspace problem: copilot stopped responding") == true)
+        #expect(node.flags[.escalated]?.contains("tried again by itself") == true)
+        #expect(node.failedAttempts == 0)
+        #expect(node.agentRunsSinceHuman == 0)
+        #expect(node.testDraft == Self.draft)
+        #expect(await f.workspace.savedDrafts == 1)
+    }
+
     struct Fixture {
         static let ticket = "GH151"
         static let spec = NodeSpec(id: "wn-GH151", parent: nil, kind: .leaf, title: "Leaf", intent: "Change",
@@ -79,9 +97,9 @@ struct WorkspaceProblemTests {
         let reconciler: Reconciler
 
         init(now: @escaping @Sendable () -> Date, implementing: Bool = false, afterCommitProblem: Bool = false,
-             root: URL = BusyWorkspace.nowhere) async throws {
+             stalling: Bool = false, root: URL = BusyWorkspace.nowhere) async throws {
             ledger = try Ledger()
-            workspace = BusyWorkspace(root: root)
+            workspace = BusyWorkspace(root: root, worktreesWork: stalling)
             var policy = Policy(maxParallelAgents: 1, guesswork: .autonomous)
             policy.maxAgentRuns = 2
             policy.infrastructureRetryDelays = [600]
@@ -89,7 +107,9 @@ struct WorkspaceProblemTests {
             reconciler = Reconciler(
                 ledger: ledger, tracker: tracker, external: GH_104Tests.NoExternal(), workspace: workspace,
                 artifacts: GH_104Tests.Artifacts(), checks: NoChecks(),
-                team: AgentTeam(name: "GH151", decomposer: unused, testAuthor: unused, implementer: unused),
+                team: stalling
+                    ? AgentTeam(name: "GH151", decomposer: unused, testAuthor: StalledTestAuthor(), implementer: unused)
+                    : AgentTeam(name: "GH151", decomposer: unused, testAuthor: unused, implementer: unused),
                 policy: policy, now: now)
             await tracker.seed(Self.spec)
             if implementing {
@@ -97,6 +117,13 @@ struct WorkspaceProblemTests {
                     LedgerEvent(node: Self.spec.id, by: .reconciler, kind: .nodeCreated(spec: Self.spec, ticket: Self.ticket)),
                     LedgerEvent(node: Self.spec.id, by: .reconciler, kind: .testsFixed(digest: "tests")),
                     LedgerEvent(node: Self.spec.id, by: .reconciler, kind: .phaseChanged(to: .ready)),
+                    LedgerEvent(node: Self.spec.id, by: .human("Developer"), kind: .gateOpened(.build)),
+                ])
+                return
+            }
+            if stalling {
+                try await ledger.append([
+                    LedgerEvent(node: Self.spec.id, by: .reconciler, kind: .nodeCreated(spec: Self.spec, ticket: Self.ticket)),
                     LedgerEvent(node: Self.spec.id, by: .human("Developer"), kind: .gateOpened(.build)),
                 ])
                 return
@@ -138,7 +165,14 @@ struct WorkspaceProblemTests {
         }
     }
 
-    /// Every working copy times out, as on a machine too busy for git.
+    /// What `CopilotCLI` throws when a run stays quiet after a server error.
+    struct StalledTestAuthor: TestAuthor {
+        func writeAcceptanceTests(_ task: AgentTask) async throws -> AgentReport {
+            throw WorkspaceProblem("copilot stopped responding after a server error (no output for 20 minutes)")
+        }
+    }
+
+    /// Every working copy times out, as on a machine too busy for git (unless `worktreesWork`).
     actor BusyWorkspace: Workspace {
         private(set) var worktreeAttempts = 0
         private(set) var forgottenDrafts = 0
@@ -146,9 +180,11 @@ struct WorkspaceProblemTests {
         private(set) var savedUnfinishedWork = 0
         static let nowhere = URL(filePath: "/nonexistent/GH151")
         nonisolated let root: URL
+        let worktreesWork: Bool
 
-        init(root: URL = nowhere) {
+        init(root: URL = nowhere, worktreesWork: Bool = false) {
             self.root = root
+            self.worktreesWork = worktreesWork
         }
 
         func prepare() async throws {}
@@ -156,6 +192,11 @@ struct WorkspaceProblemTests {
         nonisolated func worktree(for id: NodeID) -> URL { root.appending(path: id) }
         func createWorktree(for id: NodeID) async throws -> URL {
             worktreeAttempts += 1
+            if worktreesWork {
+                let directory = worktree(for: id)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                return directory
+            }
             throw WorkspaceProblem("git worktree ran out of time (120 seconds)")
         }
         func forgetTestDraft(for id: NodeID) async throws { forgottenDrafts += 1 }

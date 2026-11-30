@@ -42,6 +42,11 @@ public final class HarnessLifecycleController {
     private var runTask: Task<Void, Never>?
     /// The round Run started, which Pause leaves running and shutdown cancels.
     private var roundTask: Task<Void, Never>?
+    /// Held while Run is on, and after Pause or a single step until the round and the agents it started have
+    /// finished: a Mac that sleeps when idle would stall the agents (a closed lid still sleeps it).
+    private var keepingAwake: (any NSObjectProtocol)?
+    private var awakeUntilIdle: Task<Void, Never>?
+    public var isKeepingMacAwake: Bool { keepingAwake != nil }
 
     public init(session: (any HarnessSession)?, interval: Duration = .seconds(2)) {
         self.session = session
@@ -58,9 +63,11 @@ public final class HarnessLifecycleController {
     public func step() async -> RoundReport {
         guard !isBusy, !isDraining, !isShutDown, let session else { return RoundReport() }
         isBusy = true
+        keepAwake()
         let report = await session.step()
         isBusy = false
         if report.safeStop != nil { setRunning(false) }
+        if !isRunning { keepAwakeUntilIdle() }
         return report
     }
 
@@ -69,7 +76,11 @@ public final class HarnessLifecycleController {
         isRunning = running && session != nil && !isShutDown
         runTask?.cancel()
         runTask = nil
-        guard isRunning else { return }
+        guard isRunning else {
+            keepAwakeUntilIdle()
+            return
+        }
+        keepAwake()
         runTask = Task { [weak self] in
             while !Task.isCancelled, let self {
                 // A task of its own: Pause cancels this loop, not the round under way (its tracker and git
@@ -125,6 +136,41 @@ public final class HarnessLifecycleController {
         await session?.reconciler.shutdown(reason: reason)
         await waitForRound()
         await session?.reconciler.waitForAgents()
+        letMacSleep()
+    }
+
+    private func keepAwake() {
+        awakeUntilIdle?.cancel()
+        awakeUntilIdle = nil
+        guard keepingAwake == nil else { return }
+        keepingAwake = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiated, .idleSystemSleepDisabled], reason: "AgentOS agents are working")
+    }
+
+    /// Lets the Mac sleep again once the round under way and every step the session owns have finished, unless
+    /// Run or another step has taken the hold back by then.
+    private func keepAwakeUntilIdle() {
+        guard keepingAwake != nil, awakeUntilIdle == nil else { return }
+        let round = roundTask
+        let reconciler = session?.reconciler
+        awakeUntilIdle = Task { [weak self] in
+            await round?.value
+            await self?.waitForRound()
+            await reconciler?.waitForAgents()
+            guard !Task.isCancelled, let self else { return }
+            self.awakeUntilIdle = nil
+            guard !self.isRunning, !self.isBusy else { return }
+            self.letMacSleep()
+        }
+    }
+
+    private func letMacSleep() {
+        awakeUntilIdle?.cancel()
+        awakeUntilIdle = nil
+        if let activity = keepingAwake {
+            ProcessInfo.processInfo.endActivity(activity)
+            keepingAwake = nil
+        }
     }
 
     private func waitForRound() async {

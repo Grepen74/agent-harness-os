@@ -244,6 +244,10 @@ case "work":
         if arguments.contains("--go") { await session.tracker.addLabel(HarnessCommand.go.label, to: ticket.key, by: you) }
     }
     say("Working on \(location.root.lastPathComponent); landing on \(scanned.policy.landingBranch)")
+    // A Mac that sleeps when idle would stall the agents, as in the app while Run is on.
+    let keepingAwake = ProcessInfo.processInfo.beginActivity(
+        options: [.userInitiated, .idleSystemSleepDisabled], reason: "agentos work is running")
+    defer { ProcessInfo.processInfo.endActivity(keepingAwake) }
     // Agents keep running across rounds; a round every 2 seconds picks up labels and lands finished work meanwhile.
     await session.runUntilIdle(maxRounds: .max, pause: .seconds(2)) { report in
         for action in report.actions { print("  · \(action)") }

@@ -242,6 +242,11 @@ commit. A requirement merged on origin is detected as **Done** and unblocks its 
 pulling. Fetching never moves your local default branch, changes your checked-out branch, index or files,
 or interrupts an agent already running in its leaf checkout.
 
+While **Run** is on, the app keeps the Mac from going to sleep when idle (agents left without a network
+connection stall). After **Pause** or a single **Step** it keeps doing so until the round and every agent it
+started have finished; `agentos work` does the same while it runs. Closing the lid or choosing Sleep still
+sleeps it.
+
 When a round has to stop the harness (a safe stop), **Run** turns off. The reason is recorded in the ledger
 and shown as **Run stopped: …** under **Needs attention**, also after a restart, until a round runs without
 stopping. A broken ledger chain is the exception: no more records can be added to it, so the reason is shown
@@ -952,14 +957,18 @@ config-driven checks, the local tracker (project key `WORK`) and the repo's ledg
   Reports name the failing tests and include every rerun outcome.
 - **Trying again by itself.** An escalation caused by the machine rather than the change (a landing
   infrastructure problem, unreliable tests, a runner crash repeated after its retry, or a workspace problem:
-  a git command that ran out of time, a leaf's working copy that couldn't be set up) clears itself 10, 30
+  a git command that ran out of time, a leaf's working copy that couldn't be set up, a test-author or
+  implementer run with no output for 20 minutes after Copilot's line "● Response was interrupted due to a
+  server error. Retrying…", or still silent after it when the run's time ran out) clears itself 10, 30
   and then 90 minutes after it was raised, with a "🔁 Trying again by itself (n of 3)" comment. The work
   still needs every check to pass; failing again escalates again and starts the next, longer wait. After
   the third, the escalation stays for a person. Anything a person does on the ticket (a label, an answer)
   starts the count again. Escalations about the change itself (its own failures, requirements conflicts,
   review limits) never clear by themselves. `agentos run` keeps going while such a retry is pending.
   A test-author or implementer run that ends on a workspace problem is no failed attempt and gives its turn
-  of the run budget back; the test draft or unfinished work it took over stays for the next run.
+  of the run budget back; the test draft or unfinished work it took over stays for the next run. Once a
+  run's draft or unfinished work is saved, a failing clean-up step (unstaging it in the worktree) no longer
+  makes the save fail.
 - **Landing** is a fast-forward of the landing branch with `git update-ref` (compare-and-swap), so no checkout
   is involved. It can't happen while any checkout has the leaf's requirement branch checked out, because
   moving it there would make that working copy look modified. The node then waits in landing: no run, no
