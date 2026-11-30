@@ -22,7 +22,7 @@
   },
   "test" : {
     "command" : "cd AgentOS/HarnessApp/AgentOSKit && swift test --build-system native",
-    "only" : "--filter {suite}"
+    "only" : "--filter {suiteRegex}"
   },
   "tracker": {
       "type": "github-issues",
