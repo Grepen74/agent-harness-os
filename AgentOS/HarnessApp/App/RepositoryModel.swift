@@ -37,6 +37,8 @@ final class RepositoryModel: HarnessActions {
     /// What `tracker` was made for: the scan's choice and the GitHub account from Settings.
     @ObservationIgnored private var trackerMadeFor: (choice: TrackerChoice, account: String?)?
     @ObservationIgnored private var session: RepositorySession?
+    /// One harness runs the repo at a time while its tickets are on GitHub, where other Macs read them too.
+    @ObservationIgnored private var lease: RepositoryLease?
     @ObservationIgnored private var recovered = false
     /// A scan is under way (until its session has started and tickets are read); `view.isScanning` only covers the
     /// readiness scan itself, so the findings don't wait for GitHub.
@@ -150,20 +152,29 @@ final class RepositoryModel: HarnessActions {
             try await lifecycle.replaceSession { [self] in
                 session = nil
                 canRunAfterBaseline = false
-                guard !isClosed, let storage else { return nil }
+                guard !isClosed, let storage else {
+                    await lease?.release()
+                    return nil
+                }
                 var blockers = RepositorySession.blockers(result.scan)
                 let copilot = CopilotCLI.locate()
                 if copilot == nil { blockers.append("Copilot CLI not found") }
                 if let chainBlocker { blockers.append(chainBlocker) }
                 guard blockers.isEmpty, let config = result.config, let copilot else {
+                    // No session to run the repo, so another Mac's harness may.
+                    await lease?.release()
                     startBlockers = blockers
                     canRunAfterBaseline = copilot != nil && result.config != nil && chainBlocker == nil
                         && RepositorySession.onlyBaselineBlocks(result.scan, baseline: baseline)
                     return nil
                 }
+                let shared = tracker is GitHubIssuesTracker
+                if !shared { await lease?.release() }
+                if shared, lease == nil { lease = await RepositoryLease.forRepository(at: location.root, storage: storage) }
                 session = try RepositorySession(
                     location: location, storage: storage, ledger: ledger, config: config, policy: result.policy,
-                    team: RepositorySession.copilotTeam(executable: copilot, policy: result.policy), tracker: tracker)
+                    team: RepositorySession.copilotTeam(executable: copilot, policy: result.policy), tracker: tracker,
+                    lease: shared ? lease : nil)
                 startBlockers = []
                 return session
             }
@@ -190,6 +201,8 @@ final class RepositoryModel: HarnessActions {
         showsActivity = false
         isBusy = false
         view.unrecordedSafeStop = report.safeStop
+        let heldElsewhere = await session?.runHeldElsewhere()
+        view.offersRunTakeOver = report.safeStop != nil && heldElsewhere != nil
         if let stop = report.safeStop {
             log("⛔️ \(stop)")
             setRunning(false)
@@ -235,6 +248,21 @@ final class RepositoryModel: HarnessActions {
         do { try await session.reconciler.stopRun(run, by: person) }
         catch { log("Couldn't stop \(run): \(error)") }
         await refresh()
+    }
+
+    /// A person takes the repo over from the harness on another Mac (Needs attention, after confirming), then Run.
+    func takeOverRun() async {
+        guard let session else { return }
+        do {
+            try await session.takeOverLease()
+        } catch {
+            log("⛔️ \(error)")
+            return
+        }
+        log("🧑‍🔧 \(view.you) took this repo over from the harness on the other Mac.")
+        view.unrecordedSafeStop = nil
+        view.offersRunTakeOver = false
+        setRunning(true)
     }
 
     /// Stops Run and waits for a round already under way and for every agent the session started.

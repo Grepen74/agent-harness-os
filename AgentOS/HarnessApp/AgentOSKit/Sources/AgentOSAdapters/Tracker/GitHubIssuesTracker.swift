@@ -599,6 +599,8 @@ public actor GitHubIssuesTracker: TrackerAdapter, TicketBoard {
             try await self.transport.request("POST", "repos/\(self.repo)/issues/\(number)/comments",
                                              body: try JSONSerialization.data(withJSONObject: ["body": body]))
         }
+        // Read again next time, even if GitHub's updated_at didn't move (same second).
+        if commentCache.removeValue(forKey: number) != nil { commentCacheChanged = true }
         listedAt = nil
     }
 

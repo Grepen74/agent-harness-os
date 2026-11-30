@@ -8,6 +8,7 @@ import Foundation
 ///     <storage>/tracker.json     the local tracker's tickets
 ///     <storage>/artifacts/       check logs (evidence files)
 ///     <storage>/worktrees/       one working copy per leaf (see `RepositoryWorkspace`)
+///     <storage>/harness-id       this Mac's harness, as named in the repo lease (see `RepositoryLease`)
 public final class RepositorySession: Sendable {
     public let storage: URL
     public let ledger: Ledger
@@ -15,11 +16,15 @@ public final class RepositorySession: Sendable {
     public let workspace: RepositoryWorkspace
     public let reconciler: Reconciler
     private let catchUp: CatchUpCoordinator
+    /// One harness runs the repo at a time when other Macs read the same tickets; nil when nothing is shared.
+    public let lease: RepositoryLease?
+    private let leaseProblem = LeaseProblem()
 
     public init(location: RepositoryLocation, storage: URL, ledger: Ledger, config: RepoConfig, policy: EffectivePolicy,
                 team: AgentTeam, checks: (any CheckRunner)? = nil, tracker: (any TicketBoard)? = nil,
-                harnessBuild: HarnessBuild = HarnessBuildStamp.current) throws {
+                harnessBuild: HarnessBuild = HarnessBuildStamp.current, lease: RepositoryLease? = nil) throws {
         self.storage = storage
+        self.lease = lease
         self.ledger = ledger
         self.tracker = tracker ?? Self.tracker(storage: storage)
         workspace = try RepositoryWorkspace(
@@ -144,7 +149,51 @@ public final class RepositorySession: Sendable {
     /// One reconciler round; with waiting, it returns once the agents it started have finished.
     @discardableResult
     public func step(waitForAgents: Bool) async -> RoundReport {
-        await reconciler.runRound(waitForAgents: waitForAgents)
+        if let blocked = await leaseBlocks() { return blocked }
+        return await reconciler.runRound(waitForAgents: waitForAgents)
+    }
+
+    /// Why this harness may not work on the repo now: another harness holds the lease (Run stops), or it can't be
+    /// read (the round is skipped, said once).
+    private func leaseBlocks() async -> RoundReport? {
+        guard let lease else { return nil }
+        switch await lease.hold() {
+        case .held:
+            await leaseProblem.set(nil)
+            return nil
+        case .heldElsewhere(let holder, let renewed):
+            await leaseProblem.set(nil, elsewhere: holder)
+            return RoundReport(safeStop: Self.heldElsewhere(holder, renewed: renewed))
+        case .unknown(let reason):
+            let new = await leaseProblem.set(reason)
+            var report = RoundReport(actions: new ? ["⚠️ Couldn't check which harness runs this repo, so nothing was " +
+                "done: \(reason). Trying again next round."] : [],
+                hasRunningAgents: !(await reconciler.busyNodes).isEmpty)
+            report.retryDue = Date()   // Not idle: `runUntilIdle` keeps trying too.
+            return report
+        }
+    }
+
+    public static func heldElsewhere(_ holder: RepositoryLease.Holder, renewed: Date) -> String {
+        "The harness on \(holder.machine) runs this repo (it renewed its lease at " +
+            "\(renewed.formatted(date: .omitted, time: .shortened))). One harness runs a repo at a time: " +
+            "take over Run only if that Mac no longer does."
+    }
+
+    /// The harness on another Mac that held the lease at the latest round, if one did.
+    public func runHeldElsewhere() async -> RepositoryLease.Holder? {
+        await leaseProblem.elsewhere
+    }
+
+    /// A person takes the repo over from the harness on another Mac, which stops at its next lease renewal.
+    public func takeOverLease() async throws {
+        try await lease?.takeOver()
+        await leaseProblem.set(nil)
+    }
+
+    /// Nothing runs here any more (Run off, agents done, or closing): another Mac's harness may run the repo.
+    public func becameIdle() async {
+        await lease?.release()
     }
 
     public func catchUpStatus() async -> CatchUpStatus {
@@ -173,7 +222,8 @@ public final class RepositorySession: Sendable {
 
     @discardableResult
     public func retryCatchUp() async -> RoundReport {
-        await reconciler.retryRequirementCatchUp()
+        if let blocked = await leaseBlocks() { return blocked }
+        return await reconciler.retryRequirementCatchUp()
     }
 
     /// Rounds that don't wait for the agents they start, until nothing more happens without a human (or `maxRounds`
@@ -205,5 +255,21 @@ public final class RepositorySession: Sendable {
             if report.isIdle || report.safeStop != nil { break }
         }
         return reports
+    }
+}
+
+/// The last lease problem reported, so it's said once rather than every round.
+private actor LeaseProblem {
+    private var reason: String?
+    private(set) var elsewhere: RepositoryLease.Holder?
+
+    /// Whether `reason` is new.
+    @discardableResult
+    func set(_ new: String?, elsewhere holder: RepositoryLease.Holder? = nil) -> Bool {
+        defer {
+            reason = new
+            elsewhere = holder
+        }
+        return new != nil && new != reason
     }
 }

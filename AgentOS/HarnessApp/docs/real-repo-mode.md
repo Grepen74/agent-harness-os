@@ -255,9 +255,30 @@ latest stop of this session is shown before an older recorded one.
 
 A repo can be open in only one AgentOS window at a time: the first window takes a lock on the repo's storage
 (`harness.lock`). Another window or app instance opening the same repo shows "This repo is open in another
-AgentOS window or app" under the scan findings and can't run; close the repo there, then rescan. (Two
+AgentOS window or app" under the scan findings and can't run; close the repo there, then rescan. `agentos work`
+takes the same lock and exits while a window has the repo open. (Two
 harnesses writing to one ledger fork its chain.) The lock is released when the window closes or the app quits,
 also after a crash.
+
+**One harness per repo.** The same holds across Macs: with GitHub Issues as the tracker, only one harness runs
+a repo at a time, even when several Macs have it open with the same GitHub account. Each Mac keeps its own
+ledger, so two harnesses running one repo would both pick up the same `harness:go`, and neither would see the
+other's work, dependencies, or budgets. Before its first round, a harness takes the repo's lease: the ref
+`refs/agentos/lease` on `origin`, a commit naming the harness (`harness-id` in its storage) and its Mac, pushed
+with `--force-with-lease`, so only one of two harnesses taking it at once gets it. The harness renews the lease
+every 3 minutes while it runs, also while its agents finish after **Pause**, and gives it back when nothing
+runs any more or the window closes. A lease not renewed for 15 minutes (the Mac slept or was switched off) may
+be taken by another harness. Expiry compares the lease's time with the other Mac's clock, so it assumes the
+Macs' clocks agree to within a few minutes (macOS sets them from the network).
+
+When another Mac holds the lease, **Run** stops with "The harness on *Mac* runs this repo (it renewed its lease
+at *time*). One harness runs a repo at a time: take over Run only if that Mac no longer does." This stop isn't
+recorded in the ledger. **Take over Run…** under it takes the lease at once, after confirmation: the other
+harness stops at its next renewal (within 3 minutes), agents already running there finish there, and its
+ledger, with the work it recorded, stays on that Mac. If the remote can't be reached, the round does nothing and
+says why, and the next round tries again. Without GitHub Issues or an `origin` remote there's no lease. This
+keeps two Macs from working on one repo; working from several Macs on shared state needs one harness serving
+them (phase 11).
 
 If the ledger's chain is broken anyway (for example, by two writers before this lock existed), or a line can't be
 read, the **Ledger** pane offers **Cut back to intact part…**. After confirmation, the harness stops, keeps the
@@ -871,6 +892,7 @@ The harness's state for a repo is private and lives outside the repo:
   ledger.jsonl     events, hash-chained
   ledger.removed-<date>.jsonl  lines moved out of the ledger when you cut it back to its intact part
   harness.lock     held by the one window that has this repo open (names its app and pid)
+  harness-id       this harness's id, named in the repo's lease on origin (refs/agentos/lease)
   tracker.json     local tracker tickets (when no tracker adapter is configured)
   github-cache/    what was read per GitHub issue (comments.json; descriptions.json: last edit, label
                    events), each for the issue's updated_at, so a new launch reads again only the issues that

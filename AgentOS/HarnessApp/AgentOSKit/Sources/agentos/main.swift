@@ -212,6 +212,12 @@ case "work":
         print("Not a git repo with a default branch: \(path)")
         exit(1)
     }
+    // Like an app window: one harness per repo storage, so the app and this command never share a ledger or lease.
+    let storageLock: StorageLock
+    do { storageLock = try RepositoryStorage.lock(for: location.identity) } catch let busy as StorageLock.Busy {
+        print(busy.description)
+        exit(1)
+    }
     let ledger = try Ledger(store: RepositoryStorage.ledgerStore(for: location.identity))
     for note in try await RepositorySession.recoverInterruptedRuns(in: ledger) { print("  · \(note)") }
     let scanned = await scanner.scan(location, baseline: await ledger.workingState().baseline)
@@ -227,10 +233,14 @@ case "work":
         exit(1)
     }
     let storage = RepositoryStorage.directory(for: location.identity)
+    let tracker = RepositorySession.tracker(scanned.tracker, storage: storage, githubAccount: option("--github-account"))
+    // As in the app: one harness runs the repo at a time while other Macs read the same GitHub issues.
+    let lease = tracker is GitHubIssuesTracker
+        ? await RepositoryLease.forRepository(at: location.root, storage: storage) : nil
     let session = try RepositorySession(
         location: location, storage: storage, ledger: ledger, config: config,
         policy: scanned.policy, team: RepositorySession.copilotTeam(executable: copilot, policy: scanned.policy),
-        tracker: RepositorySession.tracker(scanned.tracker, storage: storage, githubAccount: option("--github-account")))
+        tracker: tracker, lease: lease)
     say("Tracker: \(session.tracker.name)")
     let you = Participant.human(NSUserName())
     if let title = option("--ticket") {
@@ -253,6 +263,8 @@ case "work":
         for action in report.actions { print("  · \(action)") }
         if let stop = report.safeStop { print("  ⛔️ \(stop)") }
     }
+    await session.reconciler.waitForAgents()
+    await session.becameIdle()
     for problem in await session.tracker.takeProblems() { print("  ⚠️ \(problem)") }
     let state = await ledger.workingState()
     for ticket in await session.tracker.tickets() {
@@ -260,6 +272,7 @@ case "work":
         print("  \(ticket.key) \(ticket.status)\(phase): \(ticket.title)")
         if let last = ticket.comments.last { print("     💬 " + last.text.replacingOccurrences(of: "\n", with: "\n        ")) }
     }
+    storageLock.release()
 
 case "verify":
     let report = await (try Simulation(directory: directory)).ledger.verifyChain()

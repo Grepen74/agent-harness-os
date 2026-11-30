@@ -20,6 +20,8 @@ public protocol HarnessActions: AnyObject {
     func restoreLedger() async
     /// Moves the records after the ledger's intact first part aside, after a person confirmed it.
     func cutBackLedger() async
+    /// Takes the repo over from the harness on another Mac that holds its lease, after a person confirmed it.
+    func takeOverRun() async
     /// Runs the configured checks on the default branch (policy pane).
     func runBaseline() async
     /// Runs the readiness scan again (findings pane).
@@ -44,6 +46,7 @@ extension HarnessActions {
     public func tamperWithLedger() async {}
     public func restoreLedger() async {}
     public func cutBackLedger() async {}
+    public func takeOverRun() async {}
     public func rescan() async {}
     public func runBaseline() async {}
     public func openRepoConfig() {}
@@ -97,6 +100,8 @@ public final class HarnessViewModel {
     public var unrecordedSafeStop: String?
     /// The safe stop to show: this session's latest, else the one recorded in the ledger.
     public var safeStop: String? { unrecordedSafeStop ?? state.safeStop }
+    /// Run stopped because the harness on another Mac runs this repo: Needs attention offers taking it over.
+    public var offersRunTakeOver = false
     /// The latest readiness scan of the repo, for the findings pane.
     public var readiness: ReadinessScan?
     public var isScanning = false
@@ -210,6 +215,7 @@ public final class HarnessViewModel {
     func tamper() async { await actions?.tamperWithLedger() }
     func restoreLedger() async { await actions?.restoreLedger() }
     func cutBackLedger() async { await actions?.cutBackLedger() }
+    func takeOverRun() async { await actions?.takeOverRun() }
     public func rescan() async { await actions?.rescan() }
     func runBaseline() async { await actions?.runBaseline() }
     func open(_ path: String) { actions?.open(path) }
