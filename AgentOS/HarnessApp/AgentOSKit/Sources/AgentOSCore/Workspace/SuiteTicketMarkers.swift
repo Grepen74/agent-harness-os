@@ -8,6 +8,48 @@ enum SuiteTicketMarkers {
         let literal: Bool
     }
 
+    static func declaredSuites(in source: String) -> [String] {
+        let (tokens, _) = tokenize(source)
+        let types: Set<String> = ["struct", "class", "enum", "actor"]
+        var result: [String] = []
+        var index = 0
+        var attributed = false
+        while index < tokens.count {
+            let token = tokens[index]
+            if token.literal { index += 1; continue }
+            if token.text == "@", index + 1 < tokens.count, tokens[index + 1].text == "Suite" {
+                attributed = true
+            }
+            if types.contains(token.text), index + 1 < tokens.count, !tokens[index + 1].literal {
+                let name = tokens[index + 1].text
+                var opening = index + 2
+                var xctest = false
+                while opening < tokens.count, tokens[opening].text != "{" {
+                    if !tokens[opening].literal, tokens[opening].text == "XCTestCase" { xctest = true }
+                    opening += 1
+                }
+                var cursor = opening + 1
+                var depth = 1
+                var hasTest = false
+                while cursor < tokens.count, depth > 0 {
+                    if !tokens[cursor].literal {
+                        if depth == 1, tokens[cursor].text == "@", cursor + 1 < tokens.count,
+                           tokens[cursor + 1].text == "Test" { hasTest = true }
+                        if tokens[cursor].text == "{" { depth += 1 }
+                        if tokens[cursor].text == "}" { depth -= 1 }
+                    }
+                    cursor += 1
+                }
+                if attributed || xctest || hasTest { result.append(name) }
+                attributed = false
+            } else if ["{", "}", "func", "let", "var"].contains(token.text) {
+                attributed = false
+            }
+            index += 1
+        }
+        return result
+    }
+
     static func markers(for suite: String, in source: String) -> [String] {
         guard source.contains("ticket") || source.contains("Ticket:") else { return [] }
         let (tokens, comments) = tokenize(source)

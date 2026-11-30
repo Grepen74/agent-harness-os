@@ -8,9 +8,11 @@ public struct AgentTask: Sendable {
     public let run: RunID
     /// The leaf's own working copy (its branch). The only place the agent may write.
     public let directory: URL
-    /// The leaf's own test folder, relative to `directory`: only what the test author writes there is committed,
-    /// and nobody changes it afterwards.
+    /// The ticket layout's own test folder, relative to `directory`.
     public let testFolder: String
+    /// The test area's root; feature-layout authors add new files anywhere under it.
+    public let testArea: String
+    public let recordedTestFiles: [String]
     public let leafTestLayout: LeafTestLayout
     /// Writable experiment space for this run, inside `directory` and excluded from its submission.
     public let scratchDirectory: URL
@@ -47,13 +49,16 @@ public struct AgentTask: Sendable {
                 expectedAPI: [String] = [], ticketKey: String? = nil, agentContext: AgentContext = AgentContext(),
                 unfinishedWork: [String] = [], draftCheck: String? = nil, earlierTestReviews: [[String]] = [],
                 earlierBrokenTests: [String] = [], approvedTestUpdates: [String] = [],
-                leafTestLayout: LeafTestLayout = .ticket) {
+                leafTestLayout: LeafTestLayout = .ticket, testArea: String? = nil,
+                recordedTestFiles: [String] = []) {
         self.spec = spec
         let inferredTicket = spec.id.hasPrefix("wn-") ? String(spec.id.dropFirst(3)) : spec.id
         self.identity = NodeIdentity(ticketKey: ticketKey ?? inferredTicket, nodeID: spec.id)
         self.run = run
         self.directory = directory
         self.testFolder = testFolder
+        self.testArea = testArea ?? testFolder.split(separator: "/").dropLast().joined(separator: "/") + "/"
+        self.recordedTestFiles = recordedTestFiles
         self.leafTestLayout = leafTestLayout
         self.scratchDirectory = scratchDirectory
         self.context = context

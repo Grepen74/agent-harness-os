@@ -123,7 +123,8 @@ extension Reconciler {
             agentContext: includeComments ? context : context.withoutComments(), unfinishedWork: unfinishedWork,
             draftCheck: draftCheck, earlierTestReviews: earlierTestReviews, earlierBrokenTests: earlierBrokenTests,
             approvedTestUpdates: node.approvedTestUpdates,
-            leafTestLayout: (state.nodes[node.id] ?? node).leafTestLayout)
+            leafTestLayout: (state.nodes[node.id] ?? node).leafTestLayout,
+            testArea: workspace.testArea, recordedTestFiles: node.recordedTests?.files ?? [])
     }
 
     static func newRunID() -> RunID { "run-" + UUID().uuidString.prefix(6).lowercased() }

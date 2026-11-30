@@ -31,15 +31,21 @@ extension Reconciler {
         if !continuesDraft { try? await workspace.forgetTestDraft(for: node.id) }
         let keep = !continuesDraft && keepsEarlier
         let kept = (node.recordedTests?.files ?? [workspace.testFolder(for: node.spec)]) + node.updatedOtherTests
+        let currentNode = await ledger.workingState().nodes[node.id] ?? node
+        let feature = currentNode.leafTestLayout == .feature
+        let area = workspace.testArea.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        var existingTestFiles: Set<String> = []
         var directory: URL
         let draft: [String]
         do {
             directory = keep
                 ? try await workspace.createWorktree(for: node.id, keeping: kept)
                 : try await workspace.createWorktree(for: node.id)
+            if feature { existingTestFiles = Set(try committedTestFiles(in: directory, folder: area)) }
             draft = continuesDraft ? try await workspace.restoreTestDraft(for: node.id, in: directory) : []
             if continuesDraft, draft.isEmpty, keepsEarlier {
                 directory = try await workspace.createWorktree(for: node.id, keeping: kept)
+                if feature { existingTestFiles = Set(try committedTestFiles(in: directory, folder: area)) }
             }
         } catch let problem as WorkspaceProblem {
             // The draft is still there for the next run, which the ledger has to know about.
@@ -51,7 +57,6 @@ extension Reconciler {
                                   for: .testAuthor, unfinishedWork: draft, draftCheck: draftCheck)
         let own = workspace.testFolder(for: node.spec) + "/"
         let recordedFiles = Set(node.recordedTests?.files ?? [])
-        let isOwn = { (file: String) in recordedFiles.contains(file) || file.hasPrefix(own) }
         let report: AgentReport
         do {
             report = try await withScratchDirectory(task.scratchDirectory) {
@@ -80,15 +85,24 @@ extension Reconciler {
         try await recordSuggestions(report.questions, on: node, role: .testAuthor, by: author)
         let assumptions = policy.assumptions(in: report)
         let testFiles: [String]
+        let testSuite: String
         let updatedOtherTests: [String]
         // Tests fixed in place keep the earlier runs' updates to other work's tests, even when this run doesn't
         // list them again: it was asked to fix something else.
         let updatable = updatableOtherTests(report.updatedTests + (keep || continuesDraft ? node.updatedOtherTests : []), of: node)
         do {
+            let added = feature
+                ? try committedTestFiles(in: directory, folder: area).filter { !existingTestFiles.contains($0) }
+                : []
+            let ownFiles = recordedFiles.union(added)
+            let isOwn = { (file: String) in
+                ownFiles.contains(file) || (!feature && file.hasPrefix(own))
+            }
             // The author may have added placeholder code so its tests build and run; only its tests, and other
             // work's tests it says this item deliberately changes, are committed.
             try await workspace.discardChanges(
-                keeping: [workspace.testFolder(for: node.spec)] + recordedFiles.sorted() + updatable, in: directory)
+                keeping: (feature ? [] : [workspace.testFolder(for: node.spec)]) + ownFiles.sorted() + updatable,
+                in: directory)
             let changed = try await workspace.commitAll(in: directory, message: "\(node.spec.id): acceptance tests", author: run)
             // After the commit, so the check sees everything the author wrote (changes are compared commit to commit).
             let changedFiles = try await workspace.changedFiles(in: directory)
@@ -100,15 +114,17 @@ extension Reconciler {
             guard outside.isEmpty, changed != nil else {
                 let none = report.questions.isEmpty ? "no tests written"
                     : "no tests written: it reported questions with suggested answers but didn't write tests on them"
-                throw AgentFailure(changed == nil ? none : "wrote outside its own test folder \(own): \(outside.joined(separator: ", "))")
+                let scope = feature ? "test scope" : "test folder"
+                throw AgentFailure(changed == nil ? none : "wrote outside its own \(scope) \(own): \(outside.joined(separator: ", "))")
             }
-            let folderFiles = try committedTestFiles(in: directory, folder: workspace.testFolder(for: node.spec))
-            let existingRecorded = try recordedFiles.filter {
+            let folderFiles = feature ? [] : try committedTestFiles(in: directory, folder: workspace.testFolder(for: node.spec))
+            let existingRecorded = try ownFiles.filter {
                 let file = directory.appending(path: $0)
                 guard FileManager.default.fileExists(atPath: file.path) else { return false }
                 return try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
             }
             testFiles = Set(folderFiles).union(existingRecorded).sorted()
+            testSuite = feature ? try declaredTestSuite(in: testFiles, directory: directory) : node.spec.testTarget
             // Committed: the draft is in the branch now.
             try? await workspace.forgetTestDraft(for: node.id)
         } catch let problem as WorkspaceProblem {
@@ -121,7 +137,7 @@ extension Reconciler {
             return "\(node.displayName) test authoring failed → escalated"
         }
 
-        try await write(node.id, by: author, [.testsRecorded(files: testFiles, suite: node.spec.testTarget)])
+        try await write(node.id, by: author, [.testsRecorded(files: testFiles, suite: testSuite)])
         let recordedNode = await ledger.workingState().nodes[node.id] ?? node
 
         let otherTestsEvent = EventKind.otherTestsUpdated(
@@ -193,7 +209,7 @@ extension Reconciler {
             or comment what to change and add harness:retry.
             """ : ""
         await tracker.comment(on: node.ticket, """
-            🧪 Acceptance tests written on branch \(workspace.branch(for: node.id)) in suite \(node.spec.testTarget):
+            🧪 Acceptance tests written on branch \(workspace.branch(for: node.id)) in suite \(testSuite):
             \(Self.testListing(testFiles, in: directory))\(Self.updatedTestsNote(updatedOtherTests))\(Self.assumptionsNote("Assumptions this work rests on", await ledger.workingState().assumptions(for: node.id)))\(reviewNote)
             """)
         return "\(node.displayName) acceptance tests written on branch \(workspace.branch(for: node.id)) → " + (review ? "waiting for review" : "Ready")

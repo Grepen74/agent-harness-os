@@ -603,6 +603,21 @@ public struct CopilotTestAuthor: TestAuthor {
     /// The instructions for one run.
     public static func prompt(for task: AgentTask) -> String {
         let suite = task.spec.testTarget
+        let feature = task.leafTestLayout == .feature
+        let placement = feature ? featurePlacement(for: task) : """
+            Write acceptance tests for the work item below in \(task.testFolder)/\(suite).swift, at least one test per \
+            acceptance criterion, in a test suite named exactly \(suite) (a Swift Testing `@Suite struct \(suite)`, or \
+            an `XCTestCase` subclass named \(suite) if the test target uses XCTest).
+            """
+        let writeScope = feature ? featureWriteScope(for: task)
+            : "Your tests and their helpers go under \(task.testFolder)/ only."
+        let helperNaming = feature ? "" : """
+            Name any other file you add there after the suite (e.g. \(suite)Support.swift): \
+            files in one test target need unique names, even in different folders.
+            """
+        let keptScope = feature
+            ? "new files under \(task.testArea) and your own earlier recorded files"
+            : "\(task.testFolder)/"
         let integration = task.spec.integration ? """
 
             This is an integration item. Its tests drive the siblings' landed work together through public entry \
@@ -618,7 +633,7 @@ public struct CopilotTestAuthor: TestAuthor {
             : "check that each failing test fails because the work item isn't built yet"
         // Set when earlier work came back: an implementer's broken-test report, compiler errors or a failed attempt.
         let feedback = task.previousFailure.map {
-            "\n\nEarlier work on this item ran into the problem below. If \(task.testFolder)/ already holds your " +
+            "\n\nEarlier work on this item ran into the problem below. If \(feature ? task.testArea : task.testFolder + "/") already holds your " +
             "earlier tests, they are the ones it is about: edit them there rather than starting over. If it lies " +
             "in the acceptance tests, fix it with the smallest change that does, and leave the rest of the tests " +
             "as they are: every line you rewrite risks a new mistake. A report may name several tests: fix each " +
@@ -648,9 +663,7 @@ public struct CopilotTestAuthor: TestAuthor {
         The work item is \(task.identity.displayName).
         \(integration)
 
-        Write acceptance tests for the work item below in \(task.testFolder)/\(suite).swift, at least one test per \
-        acceptance criterion, in a test suite named exactly \(suite) (a Swift Testing `@Suite struct \(suite)`, or \
-        an `XCTestCase` subclass named \(suite) if the test target uses XCTest). The code it tests may not exist yet \
+        \(placement) The code it tests may not exist yet \
         or lack the needed API: your tests define that API, so start the file with a short comment describing it. \
         Read the existing code to reuse what's there. Test behaviour users can observe through that API, \
         never the source text. \(Self.sourceOnlyCriteriaRule) Don't depend on timing: no fixed sleeps to make work overlap or finish, and no \
@@ -658,19 +671,18 @@ public struct CopilotTestAuthor: TestAuthor {
         explicit signals with a timeout instead. Other work will change timing and scheduling later, and \
         your tests must still hold. Test lasting behaviour, not this item's scope: never pin files by checksum \
         or assert that unrelated files stay unchanged, because that blocks every later change to them. \
-        Your tests and their helpers go under \(task.testFolder)/ only. The one exception: where a criterion of \
+        \(writeScope) The one exception: where a criterion of \
         this item deliberately changes behaviour another work item's existing test checks, update that test with \
         the smallest change that makes it expect the new behaviour (never delete it or loosen it beyond that), \
         and list its file in updatedTests. A reviewer checks every such change against the criteria or the explicit \
         approvals below. Where no criterion asks for the change and the test is not approved, leave the other test \
         alone and ask a question instead. \(Self.otherTestsRule)\(Self.approvedTests(task.approvedTestUpdates)) \
-        Name any other file you add there after the \
-        suite (e.g. \(suite)Support.swift): files in one test target need unique names, even in different folders. \
+        \(helperNaming) \
         Build and run your suite before finishing, as the repo's instructions say (only your suite, not every \
         test). Where the API your tests expect doesn't exist yet, add placeholders for it so they build: \
         declarations with the smallest body that compiles, returning empty or default values, never fatalError \
         or anything else that crashes the test run. The harness throws away everything you change outside \
-        \(task.testFolder)/ except the permitted other tests listed in updatedTests before your tests are committed, \
+        \(keptScope) except the permitted other tests listed in updatedTests before your tests are committed, \
         so placeholders never reach the implementer. Every \
         test must compile. \(failureRule) Your own helpers, fakes and renderers must work: when a test relies on one (say, it reads text \
         from a rendered view), check it once against something that already exists, because a broken helper \
