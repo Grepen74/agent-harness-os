@@ -513,6 +513,7 @@ is configured, Copilot CLI chooses its own default. Display titles are not confi
 | `leafTests` | Object naming the existing acceptance-test target and folder | Missing is a blocker for agents; not required for baseline alone | Agents need an existing test target; the harness does not restructure the repo |
 | `leafTests.target` | String: existing acceptance-test target name | Required when `leafTests` is present | Must identify the target leaves add their tests to |
 | `leafTests.folder` | String: repository-relative path to the acceptance-test folder | Required when `leafTests` is present | Each leaf writes only its own suite subfolder; approved tests are protected |
+| `leafTests.layout` | String: `"ticket"` or `"feature"` | Harness default `"ticket"` | Any other value is a `config.leafTests.layout` readiness blocker naming the invalid value and both allowed values; the effective layout stays `"ticket"` |
 | `leafTests.updatable` | Array of repository-relative folders holding other existing tests (say, other test targets) | Only `leafTests.folder` | Where the test author may update other work's tests a criterion deliberately changes or a person approved for this ticket; nobody else may change tests there. The repo's top folder, absolute paths and `..` are ignored |
 | `components` | Array of strings naming source components or repository paths for touch sets | Empty component list | None; declares existing components available to breakdown |
 | `landing` | Retired landing configuration object | Requirement-scoped branches | Remove this obsolete object |
@@ -640,6 +641,17 @@ diff: whole older suites can run to hundreds of kilobytes.
 The strictest level among the overall policy and every declared or actually changed area applies.
 A lower repo level, including an area below the overall level, is a start blocker. The effective
 Review level and Reviewer rows each retain their own harness/repo source.
+
+**Choosing a node's acceptance-test layout.** The Policy pane's **Leaf acceptance-test layout** row
+shows the effective `leafTests.layout` and its provenance: *repo* for an explicit valid `"ticket"` or
+`"feature"`, or *harness* for the omitted `"ticket"` default. An invalid value blocks readiness and
+leaves the effective layout at `"ticket"`; fix the config to use one of the allowed values, then rescan.
+When a node's first test author run starts, a ledger event records the layout in effect for that node.
+Retries, tests returned by preflight or review, replay after an app restart, `harness:retest` and later
+changes to `leafTests.layout` keep the recorded choice; changing the setting never moves started work.
+Nodes without a layout event, including nodes in older ledgers, use `"ticket"` without rewriting their
+history or hash chain. New nodes created by a replan choose independently at their own first test author
+run; retained nodes keep their choice. Simulator nodes always use `"ticket"`.
 
 Before the acceptance-test review, the Swift files in the leaf's test folder are checked against the test
 rules: no fixed sleeps, delayed dispatches, time limits or assertions on how long something took, and no

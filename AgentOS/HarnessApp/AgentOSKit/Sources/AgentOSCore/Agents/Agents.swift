@@ -11,6 +11,7 @@ public struct AgentTask: Sendable {
     /// The leaf's own test folder, relative to `directory`: only what the test author writes there is committed,
     /// and nobody changes it afterwards.
     public let testFolder: String
+    public let leafTestLayout: LeafTestLayout
     /// Writable experiment space for this run, inside `directory` and excluded from its submission.
     public let scratchDirectory: URL
     /// The repo's layout and rules for agents (from the workspace).
@@ -45,13 +46,15 @@ public struct AgentTask: Sendable {
                 clarifications: [Clarification] = [], guesswork: Guesswork = .assumeAndReport,
                 expectedAPI: [String] = [], ticketKey: String? = nil, agentContext: AgentContext = AgentContext(),
                 unfinishedWork: [String] = [], draftCheck: String? = nil, earlierTestReviews: [[String]] = [],
-                earlierBrokenTests: [String] = [], approvedTestUpdates: [String] = []) {
+                earlierBrokenTests: [String] = [], approvedTestUpdates: [String] = [],
+                leafTestLayout: LeafTestLayout = .ticket) {
         self.spec = spec
         let inferredTicket = spec.id.hasPrefix("wn-") ? String(spec.id.dropFirst(3)) : spec.id
         self.identity = NodeIdentity(ticketKey: ticketKey ?? inferredTicket, nodeID: spec.id)
         self.run = run
         self.directory = directory
         self.testFolder = testFolder
+        self.leafTestLayout = leafTestLayout
         self.scratchDirectory = scratchDirectory
         self.context = context
         self.attempt = attempt

@@ -106,6 +106,8 @@ public enum EventKind: Codable, Sendable {
     case acceptanceCriterionProofsRecorded([AcceptanceCriterionProof])
     /// The leaf's committed acceptance-test candidate, before preflight and review.
     case testsRecorded(files: [String], suite: String)
+    /// The node's durable layout, written with its first test-author claim.
+    case leafTestLayoutChosen(layout: LeafTestLayout)
     /// Fingerprint of the node's acceptance tests; nobody may change them afterwards.
     case testsFixed(digest: String)
     /// Repository-relative tests a person permits this node's test author to update.
@@ -296,6 +298,7 @@ extension EventKind {
                 (paths.isEmpty ? "components \(components.joined(separator: ", "))" : "paths \(paths.joined(separator: ", "))")
         case .testsRecorded(let files, let suite):
             "recorded acceptance tests \(suite): \(files.joined(separator: ", "))"
+        case .leafTestLayoutChosen(let layout): "acceptance-test layout chosen: \(layout.rawValue)"
         case .testsFixed(let digest): "acceptance tests fixed (\(digest.prefix(8)))"
         case .testUpdatesApproved(let files): "test updates approved: \(files.joined(separator: ", "))"
         case .requirementPushed(let branch, let commit): "pushed \(branch) at \(commit)"

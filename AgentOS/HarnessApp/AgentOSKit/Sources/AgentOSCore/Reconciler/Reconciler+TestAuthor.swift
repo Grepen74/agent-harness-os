@@ -7,7 +7,9 @@ extension Reconciler {
         let author = Participant.agent(run: run, role: .testAuthor)
         let leftover = node.testDraft == nil ? await leftUncommittedTests(node) : false
         let keepsEarlier = await keepsEarlierTests(node)
-        try await write(node.id, by: .reconciler, agentRunStarted(run, .testAuthor), expecting: node.version)
+        let layoutChoice: [EventKind] = node.needsLeafTestLayoutChoice
+            ? [.leafTestLayoutChosen(layout: policy.leafTestLayout)] : []
+        try await write(node.id, by: .reconciler, layoutChoice + agentRunStarted(run, .testAuthor), expecting: node.version)
         // A failed run's draft already holds the earlier tests it kept: a fresh worktree and the draft on top.
         var draftFiles = node.testDraft ?? []
         var continuesDraft = node.testDraft != nil

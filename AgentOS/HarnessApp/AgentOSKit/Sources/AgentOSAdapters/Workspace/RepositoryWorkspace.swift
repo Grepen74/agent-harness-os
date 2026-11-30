@@ -47,7 +47,7 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
         self.storage = storage
         self.config = config
         self.leafTests = RepoConfig.LeafTests(target: leafTests.target, folder: Self.trimmed(leafTests.folder),
-                                              updatable: leafTests.updatable?.map(Self.trimmed))
+                                              updatable: leafTests.updatable?.map(Self.trimmed), layout: leafTests.layout)
         self.landingBranch = landingBranch
         self.defaultBranch = defaultBranch
         self.protectedPaths = protectedPaths
