@@ -102,7 +102,7 @@ marked in Process. Node selection and the stage filter are shared window UI stat
 |---|---|---|
 | Repo | Created by the harness, `Package.swift` generated | Exists. The harness never restructures it, so it must **discover** how it's built |
 | Build and test | `swift test`, hard-coded | Commands from the repo config, e.g. `xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 14,OS=18.6'` |
-| A leaf's tests | A new test target per leaf | Files in an **existing** test target, in the leaf's own folder `<leafTests.folder>/<suite>`, as a suite named after the leaf (e.g. `WORK_1Tests`), run with `test.only` (e.g. `-only-testing:`; XCTest and Swift Testing). The protected-tests fingerprint covers that folder |
+| A leaf's tests | A new test target per leaf | Files in an **existing** test target: a ticket-named folder and suite by default, or a feature folder with a behaviour-named suite. `test.only` selects the suite; the protected-tests fingerprint covers the files recorded in the ledger (the ticket folder for older nodes without a record) |
 | Components (touch set) | `Sources/<Component>` folders | Detected: Swift package targets, Xcode targets, or top-level folders; listed in the repo config |
 | Agents | Scripted or Copilot CLI | Copilot CLI only. It already reads AGENTS.md and `.github/copilot-instructions.md` |
 | Working copies | Harness-owned folder | Git worktrees **outside** the repo folder; your own checkout is never touched |
@@ -512,8 +512,8 @@ is configured, Copilot CLI chooses its own default. Display titles are not confi
 | `checks[].command` | String: shell command for the check | Required for each check object | Runs after tests, in array order; failure stops the check run |
 | `leafTests` | Object naming the existing acceptance-test target and folder | Missing is a blocker for agents; not required for baseline alone | Agents need an existing test target; the harness does not restructure the repo |
 | `leafTests.target` | String: existing acceptance-test target name | Required when `leafTests` is present | Must identify the target leaves add their tests to |
-| `leafTests.folder` | String: repository-relative path to the acceptance-test folder | Required when `leafTests` is present | Each leaf writes only its own suite subfolder; approved tests are protected |
-| `leafTests.layout` | String: `"ticket"` or `"feature"` | Harness default `"ticket"` | Any other value is a `config.leafTests.layout` readiness blocker naming the invalid value and both allowed values; the effective layout stays `"ticket"` |
+| `leafTests.folder` | String: repository-relative path to the acceptance-test area | Required when `leafTests` is present | Holds ticket-named subfolders or shared feature folders; approved tests are protected |
+| `leafTests.layout` | String: `"ticket"` or `"feature"` | Harness default `"ticket"` | Chosen once per node. Any other value is a `config.leafTests.layout` readiness blocker naming the invalid value and both allowed values; the effective layout stays `"ticket"` |
 | `leafTests.updatable` | Array of repository-relative folders holding other existing tests (say, other test targets) | Only `leafTests.folder` | Where the test author may update other work's tests a criterion deliberately changes or a person approved for this ticket; nobody else may change tests there. The repo's top folder, absolute paths and `..` are ignored |
 | `components` | Array of strings naming source components or repository paths for touch sets | Empty component list | None; declares existing components available to breakdown |
 | `landing` | Retired landing configuration object | Requirement-scoped branches | Remove this obsolete object |
@@ -653,7 +653,15 @@ Nodes without a layout event, including nodes in older ledgers, use `"ticket"` w
 history or hash chain. New nodes created by a replan choose independently at their own first test author
 run; retained nodes keep their choice. Simulator nodes always use `"ticket"`.
 
-Before the acceptance-test review, the Swift files in the leaf's test folder are checked against the test
+In `"ticket"` layout the suite and folder are named after the ticket, for example
+`<leafTests.folder>/WORK_1Tests/`. In `"feature"` layout the author adds new files in a behaviour-named
+folder under `leafTests.folder`, reusing a fitting folder when possible. A suite such as `SlotRefillTests`
+is declared in `SlotRefillTests.swift` with its ticket key: `@Suite(.ticket("WORK-1"))` in Swift Testing
+or `// Ticket: WORK-1` directly above the declaration in XCTest. The ledger records the suite name and
+the leaf's own files in both layouts. Changing the setting doesn't migrate old tests: a person, not an
+agent, moves existing ticket folders and adds source markers.
+
+Before the acceptance-test review, the leaf's Swift test files are checked against the test
 rules: no fixed sleeps, delayed dispatches, time limits or assertions on how long something took, and no
 equality comparison of a whole `allCases` list. Such tests pass alone but fail on a busy machine, or fail
 every later ticket, so they go back to the test author ("break the test rules") without a review round,
@@ -669,7 +677,8 @@ tests passed, or that a review sent back, don't use it up.
 The test author builds and runs its own suite before finishing. Where the API its tests expect doesn't exist
 yet, it adds placeholders (minimal bodies that compile, never a crash). Its new-behaviour tests should fail
 against them, and its own helpers (fakes, renderers) must work. The harness then throws away everything it
-changed outside the leaf's test folder (ignored build output stays) and commits only the tests. So helper
+changed outside the leaf's own tests (ignored build output stays) and commits only the tests. In feature
+layout those are newly added files in the test area and the leaf's earlier recorded files. So helper
 defects are found while writing the tests, not one implementer run at a time.
 The one exception is other work's existing tests that this ticket's criteria deliberately supersede (say a
 default that flips), or tests a person explicitly approved for this node. The test author's prompt lists those
@@ -751,9 +760,12 @@ for them, fixtures and helpers included, and the reviewer counts a change to ano
 a report as required by the ticket rather than asking for it to be reverted: GH-88's fixture fix was undone
 twice that way.
 Whenever tests come back (compiler errors, review findings, a broken-test report), the leaf's new branch
-starts from the landing branch with its earlier test folder restored, so the author fixes those tests in
-place rather than rewriting them blind. Other work's tests the earlier runs updated are restored and kept
-too, even when the fixing run doesn't list them again. `harness:retest` or a replan starts the tests over; feedback with
+starts from the latest landing branch. Ticket layout restores the entire ticket folder. Feature layout
+restores only recorded files where the path is absent or the landed file has identical bytes. When the
+path is taken, the landed file stays unchanged, the path is removed from the leaf's record, and the next
+author is told to choose another name. Other work's tests the earlier runs deliberately updated are
+restored and kept too, even when the fixing run doesn't list them again. `harness:retest` or a replan
+clears the record and starts the tests over without restoring earlier files; feedback with
 `harness:retry` keeps them, so the author applies the feedback to the earlier tests. Once the
 tests are fixed again, the implementer no longer gets those reports about the earlier tests, so it doesn't
 report a problem that's already been fixed.

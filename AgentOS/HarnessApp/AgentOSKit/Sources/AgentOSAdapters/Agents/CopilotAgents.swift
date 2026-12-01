@@ -618,6 +618,9 @@ public struct CopilotTestAuthor: TestAuthor {
         let keptScope = feature
             ? "new files under \(task.testArea) and your own earlier recorded files"
             : "\(task.testFolder)/"
+        let takenPaths = task.takenTestPaths.map {
+            "\n\($0) is taken by landed work; choose another file name and leave the landed file unchanged."
+        }.joined()
         let integration = task.spec.integration ? """
 
             This is an integration item. Its tests drive the siblings' landed work together through public entry \
@@ -693,7 +696,7 @@ public struct CopilotTestAuthor: TestAuthor {
         same test target, so make helper types and functions `private` or nest them in the suite, and qualify a \
         name with its module when more than one imported module declares it (e.g. a type that Testing also has). \
         Call a static helper from inside a test as `Self.helper(…)`, or it won't compile. \
-        \(CopilotCLI.noScreenCaptureRule)\(feedback)\(draft)
+        \(CopilotCLI.noScreenCaptureRule)\(feedback)\(draft)\(takenPaths)
 
         \(CopilotCLI.guessingRules(task.guesswork, repositoryConventions: true)) Report them in \(AgentReportFile.name) at the top of your \
         working directory, as {"questions": [string or {"question": string, "suggestion": string}], \

@@ -30,21 +30,28 @@ extension Reconciler {
         }
         if !continuesDraft { try? await workspace.forgetTestDraft(for: node.id) }
         let keep = !continuesDraft && keepsEarlier
-        let kept = (node.recordedTests?.files ?? [workspace.testFolder(for: node.spec)]) + node.updatedOtherTests
-        let currentNode = await ledger.workingState().nodes[node.id] ?? node
+        var currentNode = await ledger.workingState().nodes[node.id] ?? node
         let feature = currentNode.leafTestLayout == .feature
         let area = workspace.testArea.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         var existingTestFiles: Set<String> = []
         var directory: URL
         let draft: [String]
+        var restoration: TestFileRestoration?
         do {
-            directory = keep
-                ? try await workspace.createWorktree(for: node.id, keeping: kept)
-                : try await workspace.createWorktree(for: node.id)
+            if feature, !keepsEarlier { try await workspace.forgetReturnedTestSource(for: node.id) }
+            if keep {
+                let returned = try await restoreReturnedTests(currentNode)
+                restoration = returned
+                directory = returned.directory
+            } else {
+                directory = try await workspace.createWorktree(for: node.id)
+            }
             if feature { existingTestFiles = Set(try committedTestFiles(in: directory, folder: area)) }
             draft = continuesDraft ? try await workspace.restoreTestDraft(for: node.id, in: directory) : []
             if continuesDraft, draft.isEmpty, keepsEarlier {
-                directory = try await workspace.createWorktree(for: node.id, keeping: kept)
+                let returned = try await restoreReturnedTests(currentNode)
+                restoration = returned
+                directory = returned.directory
                 if feature { existingTestFiles = Set(try committedTestFiles(in: directory, folder: area)) }
             }
         } catch let problem as WorkspaceProblem {
@@ -52,11 +59,20 @@ extension Reconciler {
             return try await stopForWorkspaceProblem(problem, on: node, run: run, by: author, keeping:
                 continuesDraft ? [.testDraftKept(run: run, files: draftFiles)] : [])
         }
+        if feature, let restoration, let record = currentNode.recordedTests {
+            let safe = Set(restoration.restoredFiles)
+            let files = record.files.filter { safe.contains($0) }
+            if files != record.files {
+                try await write(node.id, by: .reconciler, [.testsRecorded(files: files, suite: record.suite)])
+                currentNode = await ledger.workingState().nodes[node.id] ?? currentNode
+            }
+        }
         let draftCheck = draft.isEmpty ? nil : await checkDraft(node, run: run, in: directory)
-        let task = await makeTask(node, run: run, in: directory, log: agentLog(node, run),
-                                  for: .testAuthor, unfinishedWork: draft, draftCheck: draftCheck)
+        let task = await makeTask(currentNode, run: run, in: directory, log: agentLog(node, run),
+                                  for: .testAuthor, unfinishedWork: draft, draftCheck: draftCheck,
+                                  takenTestPaths: restoration?.takenPaths ?? [])
         let own = workspace.testFolder(for: node.spec) + "/"
-        let recordedFiles = Set(node.recordedTests?.files ?? [])
+        let recordedFiles = Set(currentNode.recordedTests?.files ?? [])
         let report: AgentReport
         do {
             report = try await withScratchDirectory(task.scratchDirectory) {
@@ -140,6 +156,7 @@ extension Reconciler {
 
         let testSuite = structure?.suite ?? node.spec.testTarget
         try await write(node.id, by: author, [.testsRecorded(files: testFiles, suite: testSuite)])
+        if feature, keepsEarlier { try await workspace.forgetReturnedTestSource(for: node.id) }
         let recordedNode = await ledger.workingState().nodes[node.id] ?? node
 
         let otherTestsEvent = EventKind.otherTestsUpdated(
@@ -224,6 +241,15 @@ extension Reconciler {
             \(Self.testListing(testFiles, in: directory))\(Self.updatedTestsNote(updatedOtherTests))\(Self.assumptionsNote("Assumptions this work rests on", await ledger.workingState().assumptions(for: node.id)))\(reviewNote)
             """)
         return "\(node.displayName) acceptance tests written on branch \(workspace.branch(for: node.id)) → " + (review ? "waiting for review" : "Ready")
+    }
+
+    private func restoreReturnedTests(_ node: NodeState) async throws -> TestFileRestoration {
+        if node.leafTestLayout == .feature {
+            return try await workspace.createWorktree(for: node.id, keepingTestFiles: node.testFiles ?? [],
+                                                      updatedTests: node.updatedOtherTests)
+        }
+        let paths = [workspace.testFolder(for: node.spec)] + node.updatedOtherTests
+        return TestFileRestoration(directory: try await workspace.createWorktree(for: node.id, keeping: paths))
     }
 
     /// A failed run (it ran out of time, say) keeps what it wrote as a draft the next run continues, rather than

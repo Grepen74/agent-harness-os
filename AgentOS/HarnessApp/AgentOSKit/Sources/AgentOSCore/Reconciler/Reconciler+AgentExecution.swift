@@ -88,7 +88,7 @@ extension Reconciler {
 
     func makeTask(_ node: NodeState, run: RunID, in directory: URL, log: URL?,
                           for role: AgentRole, includeComments: Bool = true, unfinishedWork: [String] = [],
-                          draftCheck: String? = nil) async -> AgentTask {
+                          draftCheck: String? = nil, takenTestPaths: [String] = []) async -> AgentTask {
         let labels = await tracker.ticket(node.ticket)?.labels.map(\.name) ?? []
         let state = await ledger.workingState()
         let context = await makeAgentContext(node.ticket)
@@ -124,7 +124,8 @@ extension Reconciler {
             draftCheck: draftCheck, earlierTestReviews: earlierTestReviews, earlierBrokenTests: earlierBrokenTests,
             approvedTestUpdates: node.approvedTestUpdates,
             leafTestLayout: (state.nodes[node.id] ?? node).leafTestLayout,
-            testArea: workspace.testArea, recordedTestFiles: node.recordedTests?.files ?? [])
+            testArea: workspace.testArea, recordedTestFiles: node.recordedTests?.files ?? [],
+            takenTestPaths: takenTestPaths)
     }
 
     static func newRunID() -> RunID { "run-" + UUID().uuidString.prefix(6).lowercased() }
