@@ -1,0 +1,49 @@
+{
+  "name": "Simulator sample app tickets",
+  "entries": [
+    {
+      "id": "weather-widget",
+      "repository": "https://github.com/Grepen74/agent-harness-os.git",
+      "commit": "3c6e7dce4644a462ec1e61be32601706f6a12c4b",
+      "ticket": {
+        "title": "Weather widget",
+        "description": "Users want to see today's weather at a glance on the home screen.",
+        "acceptanceCriteria": [
+          "Temperature unit: Celsius [WeatherService, WeatherUI]",
+          "Shows an icon matching the weather condition [WeatherUI]",
+          "Fetches the forecast from BACKEND-42 [WeatherAPIClient, WeatherService]"
+        ]
+      },
+      "category": "cross-cutting",
+      "budget": 10
+    },
+    {
+      "id": "dark-mode",
+      "repository": "https://github.com/Grepen74/agent-harness-os.git",
+      "commit": "3c6e7dce4644a462ec1e61be32601706f6a12c4b",
+      "ticket": {
+        "title": "Dark mode",
+        "description": "Someone mentioned dark mode in a meeting.",
+        "acceptanceCriteria": []
+      },
+      "category": "ui",
+      "budget": 5
+    },
+    {
+      "id": "trip-mode",
+      "repository": "https://github.com/Grepen74/agent-harness-os.git",
+      "commit": "3c6e7dce4644a462ec1e61be32601706f6a12c4b",
+      "ticket": {
+        "title": "Trip mode for US travel",
+        "description": "Travellers to the US want the widget to feel local.",
+        "acceptanceCriteria": [
+          "Temperature unit: Fahrenheit [WeatherService]",
+          "Shows the destination city name [WeatherUI]"
+        ]
+      },
+      "category": "small",
+      "budget": 5,
+      "blockedBy": ["weather-widget"]
+    }
+  ]
+}

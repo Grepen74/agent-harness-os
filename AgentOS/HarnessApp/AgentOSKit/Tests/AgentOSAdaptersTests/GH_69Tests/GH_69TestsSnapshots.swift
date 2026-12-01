@@ -140,6 +140,7 @@ extension GH_69Tests {
         private static func icon(_ participant: Participant) -> String {
             switch participant {
             case .human: "person.fill"
+            case .benchmark: "cpu"
             case .agent: "cpu"
             case .reconciler: "arrow.triangle.2.circlepath"
             case .adapter: "antenna.radiowaves.left.and.right"

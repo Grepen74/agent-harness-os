@@ -1,6 +1,7 @@
 import Foundation
 
 extension Reconciler {
+    static let acceptanceTestReviewPrompt = "Review the acceptance tests"
     /// Left side of the V: a fresh branch for the leaf, and its acceptance tests as the branch's first commit.
     func authorTests(_ node: NodeState) async throws -> String {
         let run = Self.newRunID()
@@ -219,7 +220,7 @@ extension Reconciler {
         let state = await ledger.workingState()
         let review = policy.guesswork == .assumeAndReport && (!assumptions.isEmpty
             || (!state.assumptions(for: node.id).isEmpty && state.clarifications(for: node.id).isEmpty))
-        let reviewReason = "Review the acceptance tests and assumptions, then add harness:build"
+        let reviewReason = "\(Self.acceptanceTestReviewPrompt) and assumptions, then add \(HarnessCommand.build.label)"
         // Failed test-author runs aren't the implementer's attempts.
         let reset = await onlyTestAuthorFailures(node)
         try await write(node.id, by: author, [

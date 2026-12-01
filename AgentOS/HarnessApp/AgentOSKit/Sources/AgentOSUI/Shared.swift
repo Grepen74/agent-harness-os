@@ -24,6 +24,7 @@ extension Participant {
     var icon: String {
         switch self {
         case .human: "person.fill"
+        case .benchmark: "gauge.with.dots.needle.67percent"
         case .agent: "cpu"
         case .reconciler: "arrow.triangle.2.circlepath"
         case .adapter: "antenna.radiowaves.left.and.right"

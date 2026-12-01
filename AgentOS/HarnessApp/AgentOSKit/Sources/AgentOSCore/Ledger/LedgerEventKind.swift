@@ -28,6 +28,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
     case landingBatchSplit, landingBatchOwnersRemoved
     case questionsRaised, assumptionsReported, suggestionsReported, questionsAnswered, externalDependencyResolved
     case ticketClosed, ticketReopened, readinessScanned, baselineChecked
+    case benchmarkSessionStarted
     case mainFetchWarningChanged, safeStopChanged, ledgerCutBack, harnessMoveSealed, harnessMoveImported
     case catchUpConflicted, catchUpSucceeded, caughtUp
 
@@ -119,6 +120,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
         case .ticketReopened: self = .ticketReopened
         case .readinessScanned: self = .readinessScanned
         case .baselineChecked: self = .baselineChecked
+        case .benchmarkSessionStarted: self = .benchmarkSessionStarted
         case .mainFetchWarningChanged: self = .mainFetchWarningChanged
         case .safeStopChanged: self = .safeStopChanged
         case .ledgerCutBack: self = .ledgerCutBack

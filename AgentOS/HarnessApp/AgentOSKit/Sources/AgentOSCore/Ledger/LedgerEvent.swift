@@ -43,6 +43,7 @@ public enum BrokenTestRoutingOutcome: String, Codable, Sendable {
 }
 
 public enum EventKind: Codable, Sendable {
+    case benchmarkSessionStarted(BenchmarkSessionContext)
     // Signals (doc 05): recorded whether accepted or not, for the audit trail.
     case signalAccepted(ticket: String, command: HarnessCommand, reply: String)
     case signalRejected(ticket: String, command: HarnessCommand, reason: String)
@@ -398,6 +399,8 @@ extension EventKind {
         case .questionsAnswered(let clarification): "answered: \(clarification.answer.prefix(120))"
         case .readinessScanned(let scan):
             "readiness scan of \(scan.branch ?? "?") at \((scan.commit ?? "?").prefix(8)): \(scan.summary)"
+        case .benchmarkSessionStarted(let session):
+            "Benchmark started by \(session.startedBy): \(session.pipelineVariant), \(session.aiCreditBudget) AI credits, harness \(session.harnessBuild.summary)"
         case .baselineChecked(let baseline):
             "baseline at \(baseline.commit.prefix(8)) \(baseline.passed ? "passed" : "FAILED") in \(baseline.seconds)s – \(baseline.summary)"
         case .mainFetchWarningChanged(let warning):

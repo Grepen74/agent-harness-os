@@ -190,12 +190,15 @@ public struct NodeState: Sendable, Identifiable {
 public struct WorkingState: Sendable {
     public private(set) var asOf = -1
     public private(set) var nodes: [NodeID: NodeState] = [:]
+    private(set) var totalRecordedAICredits: Double = 0
     public private(set) var creationOrder: [NodeID] = []
     /// Latest preview per ticket.
     public private(set) var previews: [String: Preview] = [:]
     /// Previews running now, by ticket.
     public private(set) var runningPreviews: [String: RunningPreview] = [:]
     public private(set) var runConfigurations: [RunID: RecordedRunConfiguration] = [:]
+    public private(set) var benchmarkSession: BenchmarkSessionContext?
+    public private(set) var benchmarkApprovals: [BenchmarkApproval] = []
     public private(set) var ticketDescriptions: [String: TicketDescription] = [:]
     private var pendingBreakdownWarnings: [String: [BreakdownFinding]] = [:]
     public private(set) var resolvedExternal: Set<String> = []
@@ -217,6 +220,14 @@ public struct WorkingState: Sendable {
     public private(set) var superseded: [String: String] = [:]
 
     public init() {}
+
+    /// Rebuilds the state from a ledger snapshot in ledger order.
+    public init(replaying records: [RecordedEvent]) {
+        self.init()
+        for record in records {
+            apply(record)
+        }
+    }
 
     public var roots: [NodeState] {
         creationOrder.compactMap { nodes[$0] }.filter { $0.spec.parent == nil }
@@ -311,6 +322,11 @@ public struct WorkingState: Sendable {
     mutating func apply(_ record: RecordedEvent) {
         asOf = record.position
         let event = record.event
+        switch event.kind {
+        case .agentCreditsRecorded(_, let credits), .runCostRecorded(_, let credits):
+            totalRecordedAICredits += credits
+        default: break
+        }
 
         if case .nodeCreated(let spec, let ticket) = event.kind {
             nodes[spec.id] = NodeState(spec: spec, ticket: ticket, version: record.position)
@@ -387,6 +403,8 @@ public struct WorkingState: Sendable {
             readiness = scan
         case .baselineChecked(let result):
             baseline = result
+        case .benchmarkSessionStarted(let context):
+            benchmarkSession = context
         case .mainFetchWarningChanged(let warning):
             mainFetchWarning = warning
         case .safeStopChanged(let reason):
@@ -406,6 +424,16 @@ public struct WorkingState: Sendable {
             lastCatchUpSuccess = CatchUpSuccess(mainSHA: main, newAgentOSMainTip: tip, method: method)
         default:
             break
+        }
+
+        if case .benchmark(let person) = event.by, benchmarkSession?.startedBy == person {
+            let gate: BenchmarkGate? = switch event.kind {
+            case .gateOpened(.breakdown): .breakdown
+            case .gateOpened(.build), .flagCleared(.needsInput): .build
+            case .humanReviewApproved: .humanReview
+            default: nil
+            }
+            if let gate { benchmarkApprovals.append(BenchmarkApproval(gate: gate, startedBy: person)) }
         }
 
         guard let id = event.node, var node = nodes[id] else { return }
@@ -552,7 +580,7 @@ public struct WorkingState: Sendable {
             node.pendingHumanReview = commit
             node.approvedReviewCommit = nil
         case .humanReviewApproved(let commit):
-            if event.by.isHuman, node.pendingHumanReview == commit {
+            if event.by.canApproveDesignedGates, node.pendingHumanReview == commit {
                 node.pendingHumanReview = nil
                 node.approvedReviewCommit = commit
             }

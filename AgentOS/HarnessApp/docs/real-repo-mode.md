@@ -182,15 +182,16 @@ Disabling a signal the harness doesn't know is a warning.
 
 Each agent run records its configuration in the ledger alongside its start: the harness build, the
 effective policy affecting agent work (without tokens, account names or other secrets), role, model,
-reasoning effort, agent runtime name and version, and pipeline variant (`relay` today). A SHA-256
+reasoning effort, agent runtime name and version, and pipeline variant (`relay` by default). A SHA-256
 fingerprint of these parts, encoded as canonical JSON with sorted keys, identifies matching configurations.
 
-The app build stamps the harness's source commit and marks it **modified** if that working copy has
+The app and `agentos` builds stamp the harness's source commit and mark it **modified** if that working copy has
 uncommitted changes, including untracked files. This is the harness build, not the repository the agent
-works on. Without a stamp, as in tests, `swift run agentos`, or an app built from a copy without git (like
-the baseline check's copy of `main`), the build is **unknown**. A real-repo
-Copilot session reads `copilot --version` once and records runtime `copilot` with that version for its
-runs; a failed command or output without a version records **unknown** instead.
+works on. Without a stamp, as in tests or builds from a copy without git (like the baseline check's copy
+of `main`), the build is **unknown**. When building `agentos` with SwiftPM's legacy native build system,
+pass `--disable-build-manifest-caching` so it reruns the stamp even when it can reuse the build plan.
+A real-repo Copilot session reads `copilot --version` once and records runtime `copilot` with that version
+for its runs; a failed command or output without a version records **unknown** instead.
 
 Use the records to compare runs only when their configurations are known, and to measure harness
 changes rather than guess what differed. Matching fingerprints identify matching recorded parts;

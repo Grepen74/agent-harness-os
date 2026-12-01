@@ -157,7 +157,7 @@ extension Reconciler {
         if let settings = recording.fellBack {
             try? await ledger.append([LedgerEvent(node: node, by: .reconciler, kind: .agentConfigured(run: run, settings: settings))])
         }
-        if let node, let credits = recording.recordedCredits {
+        if (node != nil || aiCreditBudget != nil), let credits = recording.recordedCredits {
             try await ledger.append([
                 LedgerEvent(node: node, by: .reconciler, kind: .agentCreditsRecorded(run: run, credits: credits)),
             ])

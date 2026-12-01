@@ -3,7 +3,9 @@ import Foundation
 extension Reconciler {
     func drainLandingQueue(_ report: inout RoundReport) async throws {
         guard quietLandings == 0 else { return }
-        let queue = await ledger.workingState().landingQueue
+        let state = await ledger.workingState()
+        guard !creditBudgetReached(in: state) else { return }
+        let queue = state.landingQueue
         var considered: Set<NodeID> = []
         for queued in queue {
             guard quietLandings == 0, shutdownReason == nil, !Task.isCancelled,
@@ -109,9 +111,10 @@ extension Reconciler {
         let name = "Landing batch \(run)"
         var candidate: LandingBatchWorkspace?
         do {
-            for node in nodes {
+            for (index, node) in nodes.enumerated() {
                 landingWaits.remove(node.id)
-                try await write(node.id, by: .reconciler, [.runStarted(run: run, role: .verifier)], expecting: node.version)
+                try await write(node.id, by: .reconciler, [.runStarted(run: run, role: .verifier)],
+                                expecting: node.version, continuingRun: index > 0)
             }
             var reviewed: [NodeState] = []
             for node in nodes {
@@ -153,6 +156,8 @@ extension Reconciler {
             await workspace.removeSnapshot(batch.directory)
             for node in nodes { ownedRuns[node.id] = nil }
             return "\(name) on \(batch.branch): checked"
+        } catch is Ledger.AICreditBudgetReached {
+            return nil
         } catch {
             if let candidate { await workspace.removeSnapshot(candidate.directory) }
             return await failLandingBatch(nodes, name: name, error: error)

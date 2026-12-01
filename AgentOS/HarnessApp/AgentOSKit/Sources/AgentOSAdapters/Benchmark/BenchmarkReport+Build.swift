@@ -1,0 +1,94 @@
+import AgentOSCore
+
+extension BenchmarkReport {
+    public static func build(from runs: [EntryRun], allowModified: Bool, harnessBuild: HarnessBuild) -> BenchmarkReport {
+        let scored = runs.map(score)
+        let categories = Category.allCases.map { category in
+            CategoryTotals(category: category, totals: totals(for: scored.filter { $0.entry.category == category }))
+        }
+        return BenchmarkReport(harnessBuild: harnessBuild, allowModified: allowModified,
+                               entryRuns: scored.map(\.entry), categories: categories, overall: totals(for: scored))
+    }
+
+    private struct ScoredRun {
+        let entry: EntryResult
+        let agentRuns: Int
+    }
+
+    private static func score(_ run: EntryRun) -> ScoredRun {
+        let history = BenchmarkLedgerHistory(records: run.ledger)
+        let overBudget = history.credits >= run.entry.budget
+        let baseline: String
+        let baselinePassed: Bool?
+        let leaves: [Leaf]
+        switch run.baseline {
+        case .passed:
+            baseline = "passed"
+            baselinePassed = true
+            let state = WorkingState(replaying: run.ledger)
+            let nodes = state.creationOrder.compactMap { state.nodes[$0] }.filter { $0.spec.kind == .leaf }
+            if nodes.isEmpty {
+                if let root = state.roots.first {
+                    leaves = [leaf(root, in: state, history: history, budget: run.entry.budget,
+                                   overBudget: overBudget, proven: false)]
+                } else {
+                    let reason = run.reason ?? state.safeStop ?? "No requirement recorded"
+                    leaves = [Leaf(nodeID: run.entry.id, ticket: run.entry.id, title: run.entry.title,
+                                   proven: false, completedUnattended: false, stopReason: overBudget ? "over budget" : reason,
+                                   integration: false, aiCredits: 0, agentRuns: 0, landingAttempts: 0,
+                                   configurationFingerprints: [])]
+                }
+            } else {
+                leaves = nodes.map {
+                    leaf($0, in: state, history: history, budget: run.entry.budget, overBudget: overBudget,
+                         proven: $0.phase == .proven)
+                }
+            }
+        case .failed:
+            baseline = "baseline fails"
+            baselinePassed = false
+            leaves = []
+        case .setupFailed(let reason):
+            baseline = reason
+            baselinePassed = nil
+            leaves = []
+        }
+        let entry = EntryResult(entryID: run.entry.id, title: run.entry.title, category: run.entry.category,
+                                runNumber: run.runNumber, baselineResult: baseline, budget: run.entry.budget,
+                                aiCredits: history.credits, overBudget: overBudget, wallTime: run.wallTime, leaves: leaves,
+                                repository: run.repository, storage: run.storage, baselinePassed: baselinePassed,
+                                reason: run.reason ?? (baselinePassed == true ? (overBudget ? "over budget" : nil) : baseline))
+        return ScoredRun(entry: entry, agentRuns: history.agentRuns)
+    }
+
+    private static func leaf(_ node: NodeState, in state: WorkingState, history: BenchmarkLedgerHistory,
+                             budget: Double, overBudget: Bool, proven: Bool) -> Leaf {
+        let work = history.nodes[node.id]
+        let completed = proven && work?.stoppedForPerson == false && work?.creditsAtProof.map { $0 < budget } == true
+        let reason: String
+        if proven {
+            reason = "Done"
+        } else if overBudget {
+            reason = "over budget"
+        } else {
+            let status = state.status(of: node)
+            let details = Flag.allCases.compactMap { node.flags[$0] }
+            reason = ([status] + details + [state.safeStop].compactMap { $0 }).joined(separator: ": ")
+        }
+        let runs = work?.agentRuns ?? []
+        let fingerprints = Set(runs.compactMap { state.runConfigurations[$0]?.fingerprint }).sorted()
+        return Leaf(nodeID: node.id, ticket: node.ticket, title: node.spec.title, proven: proven,
+                    completedUnattended: completed, stopReason: reason, integration: node.spec.integration,
+                    aiCredits: node.recordedAICredits, agentRuns: runs.count, landingAttempts: work?.landingAttempts ?? 0,
+                    configurationFingerprints: fingerprints)
+    }
+
+    private static func totals(for runs: [ScoredRun]) -> Totals {
+        let started = runs.reduce(0) { $0 + $1.entry.leaves.count }
+        let completed = runs.reduce(0) { $0 + $1.entry.leaves.count(where: \.completedUnattended) }
+        return Totals(leavesStarted: started, leavesCompletedUnattended: completed,
+                      shareCompletedUnattended: started == 0 ? nil : Double(completed) / Double(started),
+                      aiCredits: runs.reduce(0) { $0 + $1.entry.aiCredits },
+                      agentRuns: runs.reduce(0) { $0 + $1.agentRuns })
+    }
+}
