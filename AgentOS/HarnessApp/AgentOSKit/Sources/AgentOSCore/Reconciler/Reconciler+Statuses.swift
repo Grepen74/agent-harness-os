@@ -43,7 +43,8 @@ extension Reconciler {
         }
     }
 
-    func write(_ node: NodeID?, by who: Participant, _ kinds: [EventKind], expecting version: Int? = nil) async throws {
+    func write(_ node: NodeID?, by who: Participant, _ kinds: [EventKind], expecting version: Int? = nil,
+               continuingRun: Bool = false) async throws {
         try Task.checkCancellation()
         let at = now()
         let events = kinds.map { LedgerEvent(node: node, by: who, kind: $0, at: at) }
@@ -52,9 +53,11 @@ extension Reconciler {
             if case .runStarted(let run, _) = kind { return run }
             return nil
         }.first
+        let isPreviewStart = kinds.contains { if case .previewStarted = $0 { return true }; return false }
+        let budget = !continuingRun && (starting != nil || isPreviewStart) ? aiCreditBudget : nil
         if let node, let starting { ownedRuns[node] = starting }
         do {
-            try await ledger.append(events, expecting: expecting)
+            try await ledger.append(events, expecting: expecting, aiCreditBudget: budget)
         } catch {
             if let node, starting != nil { ownedRuns[node] = nil }
             throw error

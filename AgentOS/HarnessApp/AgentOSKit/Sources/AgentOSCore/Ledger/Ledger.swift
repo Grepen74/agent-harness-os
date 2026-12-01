@@ -131,6 +131,22 @@ public actor Ledger: HarnessLedgerRefreshSource {
     /// - Events whose id is already in the ledger are skipped (idempotent retries).
     @discardableResult
     public func append(_ events: [LedgerEvent], expecting: [NodeID: Int] = [:]) throws -> [RecordedEvent] {
+        try append(events, expecting: expecting, aiCreditBudget: nil)
+    }
+
+    struct AICreditBudgetReached: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    func checkAICreditBudget(_ budget: Double) throws {
+        if state.totalRecordedAICredits >= budget {
+            throw AICreditBudgetReached(description:
+                "AI-credit budget reached (\(state.totalRecordedAICredits) of \(budget) AI credits); no new agent runs will start.")
+        }
+    }
+
+    @discardableResult
+    func append(_ events: [LedgerEvent], expecting: [NodeID: Int], aiCreditBudget: Double?) throws -> [RecordedEvent] {
         var seen: Set<UUID> = []
         var ignored = ignoredCommentIDs
         let fresh = events.filter { event in
@@ -146,6 +162,7 @@ public actor Ledger: HarnessLedgerRefreshSource {
             throw LedgerError.notAllowed("the ledger's chain is broken at #\(problem.position) (\(problem.reason)); "
                                          + "nothing more is written until a person repairs it")
         }
+        if let aiCreditBudget { try checkAICreditBudget(aiCreditBudget) }
 
         for (node, expected) in expecting {
             let current = state.nodes[node]?.version ?? -1
@@ -177,7 +194,9 @@ public actor Ledger: HarnessLedgerRefreshSource {
     private func validate(_ event: LedgerEvent) throws {
         switch event.kind {
         case .gateOpened:
-            guard event.by.isHuman else { throw LedgerError.notAllowed("only humans can open gates") }
+            guard event.by.canApproveDesignedGates else {
+                throw LedgerError.notAllowed("only humans or benchmarks acting on their behalf can open gates")
+            }
         case .testUpdatesApproved:
             guard event.by.isHuman else { throw LedgerError.notAllowed("only humans can approve test updates") }
         case .requirementVerificationRetryRequested:

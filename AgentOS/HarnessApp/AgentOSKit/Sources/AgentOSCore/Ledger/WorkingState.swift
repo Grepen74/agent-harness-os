@@ -185,6 +185,7 @@ public struct NodeState: Sendable, Identifiable {
 public struct WorkingState: Sendable {
     public private(set) var asOf = -1
     public private(set) var nodes: [NodeID: NodeState] = [:]
+    private(set) var totalRecordedAICredits: Double = 0
     public private(set) var creationOrder: [NodeID] = []
     /// Latest preview per ticket.
     public private(set) var previews: [String: Preview] = [:]
@@ -302,6 +303,11 @@ public struct WorkingState: Sendable {
     mutating func apply(_ record: RecordedEvent) {
         asOf = record.position
         let event = record.event
+        switch event.kind {
+        case .agentCreditsRecorded(_, let credits), .runCostRecorded(_, let credits):
+            totalRecordedAICredits += credits
+        default: break
+        }
 
         if case .nodeCreated(let spec, let ticket) = event.kind {
             nodes[spec.id] = NodeState(spec: spec, ticket: ticket, version: record.position)
@@ -531,7 +537,7 @@ public struct WorkingState: Sendable {
             node.pendingHumanReview = commit
             node.approvedReviewCommit = nil
         case .humanReviewApproved(let commit):
-            if event.by.isHuman, node.pendingHumanReview == commit {
+            if event.by.canApproveDesignedGates, node.pendingHumanReview == commit {
                 node.pendingHumanReview = nil
                 node.approvedReviewCommit = commit
             }

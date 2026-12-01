@@ -46,6 +46,8 @@ public actor Reconciler {
     let agentRuntimeVersion: String
     let effectivePolicyJSON: String?
     let pipelineVariant: String
+    let benchmarkPerson: String?
+    let aiCreditBudget: Double?
     public private(set) var team: AgentTeam
     /// Watched intervals, including finished intervals still needed by an overlapping watch.
     var agentRuns: [RunID: AgentRunSpan] = [:]
@@ -97,12 +99,16 @@ public actor Reconciler {
                 agentRuntimeName: String? = nil,
                 agentRuntimeVersion: String? = nil,
                 effectivePolicyJSON: String? = nil,
-                pipelineVariant: String = "relay") {
+                pipelineVariant: String = "relay",
+                benchmarkPerson: String? = nil,
+                aiCreditBudget: Double? = nil) {
         self.harnessBuild = harnessBuild ?? HarnessBuild(commit: nil, modified: false)
         self.agentRuntimeName = agentRuntimeName ?? "unknown"
         self.agentRuntimeVersion = agentRuntimeVersion ?? "unknown"
         self.effectivePolicyJSON = effectivePolicyJSON
         self.pipelineVariant = pipelineVariant
+        self.benchmarkPerson = benchmarkPerson
+        self.aiCreditBudget = aiCreditBudget
         self.beforeStep = beforeStep
         self.now = now
         self.ledger = ledger
@@ -357,7 +363,8 @@ public actor Reconciler {
     private func scheduleAvailableSteps(in state: WorkingState, order: [NodeID]? = nil, excluding: Set<NodeID> = [],
                                         reportCompletion: Bool = true) async throws -> [(NodeID, Task<String?, Never>)] {
         guard quietLandings == 0, !isCatchingUpRequirements else { return [] }
-        let waitingToLand = !isLanding && state.landingQueue.contains {
+        let budgetReached = creditBudgetReached(in: state)
+        let waitingToLand = !budgetReached && !isLanding && state.landingQueue.contains {
             tasks[$0.id] == nil && !$0.awaitingHumanReview && !landingWaits.contains($0.id)
         }
         let limit = max(1, policy.maxParallelAgents) - (waitingToLand ? 1 : 0)
@@ -365,7 +372,7 @@ public actor Reconciler {
         for id in order ?? state.creationOrder {
             guard shutdownReason == nil, !Task.isCancelled else { break }
             guard !excluding.contains(id), tasks[id] == nil, let node = state.nodes[id],
-                  canAdvance(node, in: state) else { continue }
+                  canAdvance(node, in: state), !budgetReached || advancesWithoutRun(node, in: state) else { continue }
             let hold = overlapHold(for: node, in: state)
             // Updating the hold awaits, so a landing may have asked for quiet meanwhile.
             guard try await updateOverlapHold(node, to: hold, in: state), hold == nil, quietLandings == 0,
@@ -414,6 +421,8 @@ public actor Reconciler {
             } else {
                 result = try await advance(node, in: state)
             }
+        } catch is Ledger.AICreditBudgetReached {
+            return nil
         } catch LedgerError.conflict {
             failure = "ledger changed during the run"
         } catch let problem as WorkspaceProblem {
@@ -478,6 +487,20 @@ public actor Reconciler {
             return true
         default:
             return false
+        }
+    }
+
+    func creditBudgetReached(in state: WorkingState) -> Bool {
+        guard let aiCreditBudget else { return false }
+        return state.totalRecordedAICredits >= aiCreditBudget
+    }
+
+    private func advancesWithoutRun(_ node: NodeState, in state: WorkingState) -> Bool {
+        guard !wantsDiagnosis(node) else { return false }
+        switch (node.spec.kind, node.phase) {
+        case (.composite, .split): return true
+        case (.leaf, .ready): return !unresolvedDependencies(of: node, in: state).isEmpty
+        default: return false
         }
     }
 
