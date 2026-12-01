@@ -717,6 +717,38 @@ struct RepositoryWorkspaceTests {
         #expect(try await workspace.restoreUnfinishedWork(for: "wn-1", in: directory) == ["app.txt"])
     }
 
+    @Test("Rework whose tests conflict with the landing branch leaves no rebase behind and names the files")
+    func reworkConflictAbortsTheRebase() async throws {
+        let repo = try await makeRepo()
+        let storage = FileManager.default.temporaryDirectory.appending(path: "agentos-storage-\(UUID().uuidString)")
+        let workspace = try RepositoryWorkspace(root: repo, storage: storage, config: Self.config,
+                                                landingBranch: "agentos/GH-1", defaultBranch: "main")
+        try await workspace.prepare()
+        _ = try await workspace.prepareRequirementBranch(for: NodeIdentity(ticketKey: "GH-1", nodeID: "wn-1"), leaves: ["wn-1"])
+        let directory = try await workspace.createWorktree(for: "wn-1")
+        let shared = "Tests/AppTests/Existing/check.sh"
+        try "test -f a\n".write(to: directory.appending(path: shared), atomically: true, encoding: .utf8)
+        try #require(try await workspace.commitAll(in: directory, message: "tests", author: "run-1") != nil)
+        try "a\n".write(to: directory.appending(path: "app.txt"), atomically: true, encoding: .utf8)
+        try #require(try await workspace.commitAll(in: directory, message: "implementation", author: "run-2") != nil)
+        let tests = try await git(["rev-parse", "HEAD~1"], in: directory)
+        // Newer work on the landing branch changed the same file.
+        let other = repo.deletingLastPathComponent().appending(path: "agentos-other-\(UUID().uuidString)")
+        try await git(["worktree", "add", "-q", other.path, "agentos/GH-1"], in: repo)
+        try "test -f b\n".write(to: other.appending(path: shared), atomically: true, encoding: .utf8)
+        try await git(["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-am", "other"], in: other)
+        try await git(["worktree", "remove", "--force", other.path], in: repo)
+
+        let error = await #expect(throws: RepositoryWorkspace.ReworkConflict.self) {
+            try await workspace.resetForRework(directory)
+        }
+        #expect(error?.files == [shared])
+        let gitDir = try await git(["rev-parse", "--absolute-git-dir"], in: directory)
+        #expect(!FileManager.default.fileExists(atPath: gitDir + "/rebase-merge"))
+        #expect(try await git(["status", "--porcelain"], in: directory).isEmpty)
+        #expect(try await git(["rev-parse", "HEAD"], in: directory) == tests)
+    }
+
     @Test("Landing waits, and refuses to move the requirement branch, while a checkout has it checked out")
     func refusesToMoveACheckedOutBranch() async throws {
         let repo = try await makeRepo()

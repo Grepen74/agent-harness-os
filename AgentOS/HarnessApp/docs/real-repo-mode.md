@@ -986,7 +986,9 @@ config-driven checks, the local tracker (project key `WORK`) and the repo's ledg
   discarded before a rebase or rework. Every implementer run starts by rebasing the leaf onto the latest
   landing branch: its tests may have been written long before, and work landed since (often a dependency
   it waited for) must be there to build on. On a conflict the branch stays as it was and the landing queue
-  sends it to rework.
+  sends it to rework. If rework itself can't put the leaf's tests on the landing branch (they changed
+  files that conflict with work landed since), the rebase is aborted, the working copy is left clean on its
+  tests commit, and the leaf waits for a person with the conflicting files named; `harness:retry` tries again.
 - **Agents** get the repo's context in their prompt: the configured commands, where their tests go, and the
   protected paths. Only the test author's files in the leaf's own test folder, and older tests it updated
   and listed, are committed; whatever else it changed (placeholders to run its tests against) is thrown

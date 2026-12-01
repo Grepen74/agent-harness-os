@@ -394,7 +394,28 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
         let commits = try await git(["rev-list", "--reverse", "\(base)..HEAD"], in: directory).split(separator: "\n")
         guard let testsCommit = commits.first else { return }
         try await git(["reset", "-q", "--hard", String(testsCommit)], in: directory)
-        try await git(["rebase", "-q", "--onto", landingBranch, base], in: directory)
+        let rebase = try await ProcessRunner.run(
+            "/usr/bin/env", ["git", "rebase", "-q", "--onto", landingBranch, base], in: directory
+        )
+        guard rebase.status != 0 else { return }
+        // The tests commit touched files that changed on the landing branch since: a person decides. Abort, so the
+        // working copy isn't left in the middle of a rebase (which no later run, landing or move could get past).
+        let files = (try? await git(["diff", "--name-only", "--diff-filter=U"], in: directory))?
+            .split(separator: "\n").map(String.init) ?? []
+        try await abortRebase(directory)
+        throw ReworkConflict(leaf: directory.lastPathComponent, landingBranch: landingBranch, files: files)
+    }
+
+    /// Rework couldn't move a leaf's acceptance tests onto its landing branch.
+    public struct ReworkConflict: Error, CustomStringConvertible {
+        public let leaf: String
+        public let landingBranch: String
+        public let files: [String]
+        public var description: String {
+            "the acceptance tests of \(leaf) conflict with \(landingBranch)"
+                + (files.isEmpty ? "" : " in \(files.joined(separator: ", "))")
+                + ", so rework can't start from them. Fix the tests (on the leaf's branch or on \(landingBranch))"
+        }
     }
 
     // MARK: Unfinished work
