@@ -428,7 +428,7 @@ struct GH_30_1Tests {
             _ = try await team.testAuthor.writeAcceptanceTests(task)
         case .implementer:
             _ = try await team.implementer.implement(task)
-        case .verifier, .diagnoser:
+        case .verifier, .diagnoser, .owner:
             throw AgentFailure("The \(role) is not a role this fixture captures")
         }
         return (

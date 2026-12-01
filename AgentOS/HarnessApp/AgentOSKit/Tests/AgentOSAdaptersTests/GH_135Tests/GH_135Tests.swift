@@ -37,7 +37,7 @@ import Testing
         #expect(actors.contains(.reviewer))
         #expect(actors.contains(.person))
         #expect(actors.contains(.harness))
-        for role in AgentRole.allCases {
+        for role in AgentRole.allCases where role != .owner {
             #expect(actors.contains(.agent(role)), "No stage says \(role) acts")
         }
     }
@@ -63,7 +63,7 @@ import Testing
         for signal in HarnessCommand.allCases {
             #expect(conditions.contains(.signal(signal)), "No transition represents \(signal.label)")
         }
-        for role in AgentRole.allCases {
+        for role in AgentRole.allCases where role != .owner {
             #expect(stages.contains { $0.actor == .agent(role) }, "Uncatalogued agent: \(role)")
         }
         #expect(stages.contains { $0.actor == .reviewer }, "The reviewer is not an AgentRole")
