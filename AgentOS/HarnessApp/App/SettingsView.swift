@@ -53,6 +53,7 @@ struct SettingsView: View {
                     Ask: any assumption is a question too. Assume and report: assumptions are posted, and a leaf resting on \
                     them waits for you to see its tests before build. Autonomous: assumptions are posted, nothing waits.
                     """)
+                PipelinePicker(settings: $model.settings)
             }
             Section {
                 AvoidOverlappingWorkToggle(settings: $model.settings)

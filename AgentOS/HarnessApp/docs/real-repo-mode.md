@@ -169,6 +169,7 @@ read from `main` only.
 | Landing batch size | 4; 1 lands one at a time | Choose from 1 through the current harness setting |
 | Avoid building overlapping work at the same time | On | Turn on, but not off |
 | Guesswork | `assume and report`: carry on and post assumptions; a leaf whose work rests on assumptions waits for a person to see its acceptance tests before build, even under `harness:go`. Guesses about what users observe (what to check, which screen, which behaviour) always stop the node; guesses about implementation don't. Other levels: `ask` (assumptions are questions too), `autonomous` (assumptions are posted, nothing waits) | Choose a stricter level (`agents.guesswork`) |
+| Pipeline | `relay`; the harness may allow `single-owner` | Require `relay` with `agents.pipeline`, but never enable `single-owner` on its own |
 | Signals people may use (doc 05 §3) | All, including `harness:go` | Switch some off, e.g. `go` to force a breakdown review |
 | Required checks | Build + the leaf's tests on branch; all tests at landing | Add more (lint, snapshot tests…) |
 | Protected paths | Tests of proven leaves, `.agentos/`, AGENTS.md, CONTRIBUTING, CODEOWNERS, copilot-instructions | Add more |
@@ -182,8 +183,9 @@ Disabling a signal the harness doesn't know is a warning.
 
 Each agent run records its configuration in the ledger alongside its start: the harness build, the
 effective policy affecting agent work (without tokens, account names or other secrets), role, model,
-reasoning effort, agent runtime name and version, and pipeline variant (`relay` today). A SHA-256
-fingerprint of these parts, encoded as canonical JSON with sorted keys, identifies matching configurations.
+reasoning effort, agent runtime name and version, and the effective pipeline variant (`relay` or
+`single-owner`). A SHA-256 fingerprint of these parts, encoded as canonical JSON with sorted keys,
+identifies matching configurations.
 
 The app build stamps the harness's source commit and marks it **modified** if that working copy has
 uncommitted changes, including untracked files. This is the harness build, not the repository the agent
@@ -607,6 +609,7 @@ is configured, Copilot CLI chooses its own default. Display titles are not confi
 | `agents.efforts.implementer` | String: reasoning effort for the implementation role | Inherit harness implementer effort; otherwise CLI default | At most the harness's cap, or the role's harness effort if higher |
 | `agents.timeouts` | Object from agent role (`decomposer`, `testAuthor`, `implementer`, `reviewer`, `diagnoser`) to seconds | Each role's harness timeout; built-in 1200 for each role, 600 for the diagnoser | 60 seconds to the harness's longest timeout (built-in 3600); may raise as well as lower the harness's value; unknown roles and values out of range are refused, and that role keeps the harness's timeout |
 | `agents.guesswork` | String: `ask`, `assume-and-report`, or `autonomous` | Inherit harness setting; built-in `assume-and-report` | Same or stricter than current harness setting; strictest to loosest: `ask`, `assume-and-report`, `autonomous` |
+| `agents.pipeline` | String: `relay` or `single-owner` | Inherit harness setting; built-in `relay` | `relay` always applies when requested. A `single-owner` request is refused unless the harness already allows it. Refused or unknown values are blockers; the harness setting still applies |
 | `agents.context` | Array of repository-relative tracked file paths or globs; only tracked matches are read | `["README.md", "AGENTS.md"]` | None beyond tracked-file selection; explicit list replaces default context, and an empty list selects none |
 | `protectedPaths` | Array of strings: additional protected file paths, folder prefixes or globs | No additions to harness protected paths | Additive union; cannot remove harness protection or approved leaf-test protection |
 | `tracker` | Object selecting the tracker and optional GitHub project | Local tracker | Supported tracker types only; GitHub requires usable `gh` authentication |

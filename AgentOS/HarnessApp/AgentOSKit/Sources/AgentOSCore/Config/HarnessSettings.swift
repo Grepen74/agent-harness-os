@@ -36,6 +36,7 @@ public struct HarnessSettings: Codable, Sendable, Equatable {
     public var review = ReviewSettings()
     /// How much agents may guess before asking (a repo may only choose a stricter level).
     public var guesswork = Guesswork.assumeAndReport
+    public var pipeline = LeafPipeline.relay
     /// The `gh` account the harness uses for GitHub Issues, when several are logged in (nil: the active one).
     public var githubAccount: String?
 
@@ -76,6 +77,7 @@ public struct HarnessSettings: Codable, Sendable, Equatable {
         modelCatalog = try container.decodeIfPresent(ModelCatalog.self, forKey: .modelCatalog)
         review = try container.decodeIfPresent(ReviewSettings.self, forKey: .review) ?? defaults.review
         guesswork = try container.decodeIfPresent(Guesswork.self, forKey: .guesswork) ?? defaults.guesswork
+        pipeline = try container.decodeIfPresent(LeafPipeline.self, forKey: .pipeline) ?? defaults.pipeline
         githubAccount = try container.decodeIfPresent(String.self, forKey: .githubAccount)
     }
 }
@@ -271,6 +273,29 @@ public struct EffectivePolicy: Sendable, Equatable {
             overrides: guessworkChoices.map {
                 RepoConfigOverride(value: $0.rawValue, json: "{ \"agents\": { \"guesswork\": \"\($0.rawValue)\" } }")
             }))
+
+        result.policy.pipeline = harness.pipeline
+        var pipelineSource = EffectiveSetting.Source.harness
+        var pipelineNote: String?
+        if let requested = repo?.agents?.pipeline {
+            switch LeafPipeline(rawValue: requested) {
+            case .relay:
+                result.policy.pipeline = .relay
+                pipelineSource = .repo
+            case .singleOwner:
+                if harness.pipeline == .relay {
+                    refuse("Repo config agents.pipeline single-owner is refused",
+                           "The harness requires relay. Set agents.pipeline to relay or remove it.")
+                    pipelineNote = "repo asked for \(requested): refused"
+                }
+            case nil:
+                let known = LeafPipeline.allCases.map(\.rawValue).joined(separator: ", ")
+                refuse("Repo config has an unknown agents.pipeline value: \(requested)", "Known values: \(known).")
+                pipelineNote = "repo asked for \(requested): invalid"
+            }
+        }
+        result.settings.append(EffectiveSetting(name: "Pipeline", value: result.policy.pipeline.rawValue,
+                                                source: pipelineSource, note: pipelineNote))
 
         // Signals: the repo may only switch off what the harness offers.
         var signals = harness.offeredSignals

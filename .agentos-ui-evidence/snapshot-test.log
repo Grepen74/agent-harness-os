@@ -1,0 +1,9 @@
+◇ Suite GH_184Tests started.
+◇ Test thePolicyPaneShowsWhichPipelineAppliesItsSourceAndWhyARepoValueWasIgnored(choice:) started.
+◇ Test theSettingsPickerOffersEachPipelineAndTheSelectionSurvivesSaving(choice:) started.
+✔ Test thePolicyPaneShowsWhichPipelineAppliesItsSourceAndWhyARepoValueWasIgnored(choice:) with 6 test cases passed after 28.382 seconds.
+✔ Test theSettingsPickerOffersEachPipelineAndTheSelectionSurvivesSaving(choice:) with 2 test cases passed after 28.552 seconds.
+✔ Suite GH_184Tests passed after 28.558 seconds.
+
+Settings window opened and closed.
+Policy window opened and closed.
