@@ -217,7 +217,7 @@ extension GH_80Tests {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try """
             import Testing
-            @Suite struct \(task.spec.testTarget) {
+            \(task.leafTestLayout == .feature ? "// Ticket: \(node.ticket)\n" : "")@Suite struct \(task.spec.testTarget) {
                 @Test func remembersTheLayout() { #expect(true) }
             }
             // Fixture revision \(observations.count)
