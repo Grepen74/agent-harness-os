@@ -26,6 +26,27 @@ public struct BenchmarkSet: Codable, Sendable {
                 throw BenchmarkInputError("\(label): blockedBy refers to '\(missing)', which is not an entry id in the set.")
             }
         }
+        _ = try executionOrder()
+    }
+
+    func executionOrder() throws -> [Int] {
+        var ids = Set<String>()
+        for id in entries.compactMap(\.id) where !ids.insert(id).inserted {
+            throw BenchmarkInputError("Duplicate benchmark entry id '\(id)'.")
+        }
+        var remaining = Array(entries.indices)
+        var finished = Set<String>()
+        var ordered: [Int] = []
+        while !remaining.isEmpty {
+            guard let next = remaining.firstIndex(where: { finished.isSuperset(of: entries[$0].blockedBy) }) else {
+                let blocked = remaining.map { Self.entryLabel(index: $0, id: entries[$0].id, title: nil) }
+                throw BenchmarkInputError("Cyclic or unresolved blockedBy entries: \(blocked.joined(separator: ", ")).")
+            }
+            let index = remaining.remove(at: next)
+            if let id = entries[index].id { finished.insert(id) }
+            ordered.append(index)
+        }
+        return ordered
     }
 
     static func entryLabel(index: Int, id: String?, title: String?) -> String {
@@ -63,8 +84,9 @@ public struct BenchmarkTicket: Codable, Sendable {
     public let acceptanceCriteria: [String]
 }
 
-struct BenchmarkInputError: Error {
+struct BenchmarkInputError: LocalizedError {
     let message: String
+    var errorDescription: String? { message }
 
     init(_ message: String) { self.message = message }
 }

@@ -14,32 +14,34 @@ public enum BenchmarkCommand {
     /// Validates the whole invocation before handing off to the runner, which owns all writes.
     public static func run(
         arguments: [String], workingDirectory: URL, harnessBuild: HarnessBuild,
-        start: @escaping @Sendable (BenchmarkPlan) async -> Void
+        start: @escaping @Sendable (BenchmarkPlan) async throws -> Void
     ) async -> BenchmarkCommandResult {
-        let plan: BenchmarkPlan
         do {
-            let options = try Options(arguments)
-            let setURL = fileURL(options.setPath, in: workingDirectory)
-            let set = try decodeSet(readSet(at: setURL))
-            try set.validate()
-
-            guard options.allowModified || (harnessBuild.commit != nil && !harnessBuild.modified) else {
-                throw BenchmarkInputError("Harness build \(harnessBuild.summary). Use --allow-modified to run it anyway.")
-            }
-            let output = fileURL(options.outputPath, in: workingDirectory)
-            try validateOutput(output)
-            plan = BenchmarkPlan(set: set, outputDirectory: output, variant: options.variant, runs: options.runs,
-                                 harnessBuild: harnessBuild, allowModified: options.allowModified)
+            let plan = try plan(arguments: arguments, workingDirectory: workingDirectory, harnessBuild: harnessBuild)
+            try await start(plan)
+            return BenchmarkCommandResult(status: 0, output: "")
         } catch let error as UsageError {
             return BenchmarkCommandResult(status: 2, output: "\(error.message)\n\(usage)")
         } catch let error as BenchmarkInputError {
             return BenchmarkCommandResult(status: 1, output: error.message)
         } catch {
-            return BenchmarkCommandResult(status: 1, output: "Benchmark preflight failed: \(error.localizedDescription)")
+            return BenchmarkCommandResult(status: 1, output: "Benchmark failed: \(error.localizedDescription)")
         }
+    }
 
-        await start(plan)
-        return BenchmarkCommandResult(status: 0, output: "")
+    static func plan(arguments: [String], workingDirectory: URL, harnessBuild: HarnessBuild) throws -> BenchmarkPlan {
+        let options = try Options(arguments)
+        let setURL = fileURL(options.setPath, in: workingDirectory)
+        let set = try decodeSet(readSet(at: setURL))
+        try set.validate()
+
+        guard options.allowModified || (harnessBuild.commit != nil && !harnessBuild.modified) else {
+            throw BenchmarkInputError("Harness build \(harnessBuild.summary). Use --allow-modified to run it anyway.")
+        }
+        let output = fileURL(options.outputPath, in: workingDirectory)
+        try validateOutput(output)
+        return BenchmarkPlan(set: set, outputDirectory: output, variant: options.variant, runs: options.runs,
+                             harnessBuild: harnessBuild, allowModified: options.allowModified)
     }
 
     private static func fileURL(_ path: String, in directory: URL) -> URL {
@@ -81,9 +83,10 @@ public enum BenchmarkCommand {
         BenchmarkInputError("--out '\(url.path)': \(detail) Choose a new or empty output folder.")
     }
 
-    private struct UsageError: Error {
+    private struct UsageError: LocalizedError {
         let message: String
         init(_ message: String) { self.message = message }
+        var errorDescription: String? { message }
     }
 
     private struct Options {

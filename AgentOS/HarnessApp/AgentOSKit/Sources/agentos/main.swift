@@ -216,12 +216,12 @@ case "baseline":
     exit(baseline.passed ? 0 : 1)
 
 case "bench":
-    let result = await BenchmarkCommand.run(
-        arguments: arguments, workingDirectory: .currentDirectory(), harnessBuild: try recordedAgentOSBuild()
-    ) { plan in
-        print("Validated '\(plan.set.name)' (\(plan.set.entries.count) entries, \(plan.runs) run(s), \(plan.variant), harness \(plan.harnessBuild.summary)).")
-        print("Benchmark execution is not yet available; nothing was run.")
-    }
+    let keepingAwake = ProcessInfo.processInfo.beginActivity(
+        options: [.userInitiated, .idleSystemSleepDisabled], reason: "agentos bench is running")
+    let result = await BenchmarkRunner.runCopilot(
+        arguments: arguments, workingDirectory: .currentDirectory(), harnessBuild: try recordedAgentOSBuild(),
+        login: NSUserName())
+    ProcessInfo.processInfo.endActivity(keepingAwake)
     if !result.output.isEmpty { print(result.output) }
     exit(result.status)
 

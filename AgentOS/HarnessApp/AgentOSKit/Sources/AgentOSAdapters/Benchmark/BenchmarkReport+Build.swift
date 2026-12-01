@@ -19,10 +19,12 @@ extension BenchmarkReport {
         let history = BenchmarkLedgerHistory(records: run.ledger)
         let overBudget = history.credits >= run.entry.budget
         let baseline: String
+        let baselinePassed: Bool?
         let leaves: [Leaf]
         switch run.baseline {
         case .passed:
             baseline = "passed"
+            baselinePassed = true
             let state = WorkingState(replaying: run.ledger)
             let nodes = state.creationOrder.compactMap { state.nodes[$0] }.filter { $0.spec.kind == .leaf }
             if nodes.isEmpty {
@@ -30,7 +32,7 @@ extension BenchmarkReport {
                     leaves = [leaf(root, in: state, history: history, budget: run.entry.budget,
                                    overBudget: overBudget, proven: false)]
                 } else {
-                    let reason = state.safeStop ?? "No requirement recorded"
+                    let reason = run.reason ?? state.safeStop ?? "No requirement recorded"
                     leaves = [Leaf(nodeID: run.entry.id, ticket: run.entry.id, title: run.entry.title,
                                    proven: false, completedUnattended: false, stopReason: overBudget ? "over budget" : reason,
                                    integration: false, aiCredits: 0, agentRuns: 0, landingAttempts: 0,
@@ -44,14 +46,18 @@ extension BenchmarkReport {
             }
         case .failed:
             baseline = "baseline fails"
+            baselinePassed = false
             leaves = []
         case .setupFailed(let reason):
             baseline = reason
+            baselinePassed = nil
             leaves = []
         }
         let entry = EntryResult(entryID: run.entry.id, title: run.entry.title, category: run.entry.category,
                                 runNumber: run.runNumber, baselineResult: baseline, budget: run.entry.budget,
-                                aiCredits: history.credits, overBudget: overBudget, wallTime: run.wallTime, leaves: leaves)
+                                aiCredits: history.credits, overBudget: overBudget, wallTime: run.wallTime, leaves: leaves,
+                                repository: run.repository, storage: run.storage, baselinePassed: baselinePassed,
+                                reason: run.reason ?? (baselinePassed == true ? (overBudget ? "over budget" : nil) : baseline))
         return ScoredRun(entry: entry, agentRuns: history.agentRuns)
     }
 

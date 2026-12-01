@@ -220,7 +220,12 @@ extension Reconciler {
             guard node.phase != .specified || node.spec.kind != .composite else {
                 throw Rejection(reason: "The breakdown isn't finished yet. Try again when the child tickets exist.")
             }
-            let reviews = waitingForReview(under: node.id, in: state, for: author)
+            let reviews: [NodeState]
+            if case .benchmark = author, state.benchmarkSession != nil {
+                reviews = benchmarkReviews(under: node.id, in: state, onBehalfOf: person).filter { !$0.awaitingHumanReview }
+            } else {
+                reviews = waitingForReview(under: node.id, in: state, for: author)
+            }
             guard !node.gates.contains(.build) || !reviews.isEmpty else { throw Rejection(reason: "Build is already approved.") }
             if !node.gates.contains(.build) { try await write(node.id, by: author, [.gateOpened(.build)]) }
             return "build approved for \(node.spec.id) and everything below it" + (try await approve(reviews, by: author))
@@ -274,6 +279,13 @@ extension Reconciler {
             // Both gates at once: the readiness checks for both run now, so nothing stops halfway for lack
             // of permission. Production: also checks the build budget is set (doc 05 §5).
             if let node {
+                if case .benchmark = author, state.benchmarkSession != nil {
+                    guard node.awaitingHumanReview, node.flags[.needsInput] == nil,
+                          node.flags[.escalated] == nil, !node.ticketClosed else {
+                        throw Rejection(reason: "This ticket has no pending change review to approve.")
+                    }
+                    return "change review approved" + (try await approve([node], by: author))
+                }
                 let missing = [Gate.breakdown, .build].filter { !node.gates.contains($0) }
                 let reviews = waitingForReview(under: node.id, in: state, for: author).filter { !$0.awaitingHumanReview }
                 guard !missing.isEmpty || !reviews.isEmpty else { throw Rejection(reason: "Breakdown and build are already approved.") }
@@ -342,7 +354,7 @@ extension Reconciler {
     }
 
     /// Leaves below `id` (or `id` itself) whose acceptance tests wait for a person's review before build.
-    private func waitingForReview(under id: NodeID, in state: WorkingState, for author: Participant) -> [NodeState] {
+    func waitingForReview(under id: NodeID, in state: WorkingState, for author: Participant) -> [NodeState] {
         state.subtree(of: id).filter { node in
             if node.awaitingHumanReview { return true }
             guard let reason = node.flags[.needsInput], node.openQuestions.isEmpty, node.phase == .ready else { return false }

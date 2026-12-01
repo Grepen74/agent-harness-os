@@ -23,7 +23,8 @@ public final class RepositorySession: Sendable {
     public init(location: RepositoryLocation, storage: URL, ledger: Ledger, config: RepoConfig, policy: EffectivePolicy,
                 team: AgentTeam, checks: (any CheckRunner)? = nil, tracker: (any TicketBoard)? = nil,
                 harnessBuild: HarnessBuild = HarnessBuildStamp.current,
-                pipelineVariant: String = "relay", lease: RepositoryLease? = nil) throws {
+                pipelineVariant: String = "relay", lease: RepositoryLease? = nil,
+                benchmark: BenchmarkSessionContext? = nil) throws {
         self.storage = storage
         self.lease = lease
         self.ledger = ledger
@@ -32,10 +33,10 @@ public final class RepositorySession: Sendable {
             root: location.root, storage: storage, config: config, landingBranch: policy.landingBranch,
             defaultBranch: location.branch, protectedPaths: policy.protectedPaths)
         catchUp = CatchUpCoordinator(workspace: workspace, ledger: ledger, tracker: self.tracker)
-        let publication = PullRequestPublicationCoordinator(
+        let publication = benchmark == nil ? PullRequestPublicationCoordinator(
             ledger: ledger, tracker: self.tracker.adapter, repository: "", policy: policy,
             transport: PublicationTransport(account: policy.githubAccount),
-            git: { [workspace] arguments in try await workspace.git(arguments, in: workspace.root) })
+            git: { [workspace] arguments in try await workspace.git(arguments, in: workspace.root) }) : nil
         let copilot = (team.decomposer as? CopilotDecomposer)?.cli
         let runtimeVersion = copilot.map { CopilotRuntimeVersion.read(executable: $0.executable, in: location.root) }
         reconciler = Reconciler(
@@ -43,13 +44,13 @@ public final class RepositorySession: Sendable {
             artifacts: FileArtifactStore(directory: workspace.artifactsDirectory),
             checks: checks ?? CommandCheckRunner(config: config, simulators: SimulatorPool(size: policy.maxParallelAgents)),
             team: team, policy: policy.policy, requirementBranches: workspace,
-            acceptanceTestPreflight: SwiftAcceptanceTestPreflight(), publisher: publication,
-            pullRequests: publication,
-            harnessBuild: harnessBuild,
+            acceptanceTestPreflight: SwiftAcceptanceTestPreflight(), publisher: publication, pullRequests: publication,
+            harnessBuild: benchmark?.harnessBuild ?? harnessBuild,
             agentRuntimeName: copilot == nil ? "unknown" : "copilot",
             agentRuntimeVersion: runtimeVersion,
             effectivePolicyJSON: try RepositoryRunPolicy(policy: policy, config: config).json(),
-            pipelineVariant: pipelineVariant)
+            pipelineVariant: benchmark?.pipelineVariant ?? pipelineVariant,
+            benchmarkPerson: benchmark?.startedBy, aiCreditBudget: benchmark?.aiCreditBudget)
     }
 
     private struct PublicationTransport: GitHubTransport {
