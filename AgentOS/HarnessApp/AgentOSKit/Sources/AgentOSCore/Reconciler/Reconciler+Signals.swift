@@ -321,7 +321,8 @@ extension Reconciler {
     private func waitingForReview(under id: NodeID, in state: WorkingState) -> [NodeState] {
         state.subtree(of: id).filter {
             $0.awaitingHumanReview
-                || ($0.flags[.needsInput] != nil && $0.openQuestions.isEmpty && $0.phase == .ready)
+                || ($0.flags[.needsInput] != nil && $0.openQuestions.isEmpty &&
+                    ($0.phase == .ready || ($0.phase == .checking && $0.latestRun?.role == .owner)))
         }
     }
 

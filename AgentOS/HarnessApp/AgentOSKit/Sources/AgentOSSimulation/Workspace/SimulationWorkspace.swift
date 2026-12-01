@@ -161,8 +161,19 @@ public struct SimulationWorkspace: Workspace, MainTipRepository {
     /// Every file this branch changed since it left `main`.
     public func changedFiles(in directory: URL) async throws -> [String] {
         let branch = try landingBranch(for: directory.lastPathComponent)
-        return try await git(["diff", "--name-only", "--no-renames", "-z", "\(branch)...HEAD"], in: directory)
+        return try await changedFiles(in: directory, against: branch)
+    }
+
+    private func changedFiles(in directory: URL, against branch: String) async throws -> [String] {
+        try await git(["diff", "--name-only", "--no-renames", "-z", "\(branch)...HEAD"], in: directory)
             .split(separator: "\0").map(String.init)
+    }
+
+    public func reviewContext(in directory: URL, against branch: String) async throws -> ReviewContext {
+        let diff = try await git(["diff", "--no-renames", "\(branch)...HEAD"], in: directory)
+        return try await ReviewContext(baseBranch: branch, commit: head(of: directory), fullDiff: diff,
+                                       changedFiles: changedFiles(in: directory, against: branch),
+                                       recentChanges: [], uiEvidence: nil)
     }
 
     public var testArea: String { "Tests/" }

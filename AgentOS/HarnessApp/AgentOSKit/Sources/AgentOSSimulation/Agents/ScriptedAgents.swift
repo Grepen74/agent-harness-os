@@ -99,6 +99,10 @@ public struct ScriptedTestAuthor: TestAuthor {
     public init() {}
 
     public func writeAcceptanceTests(_ task: AgentTask) async throws -> AgentReport {
+        try writeAcceptanceTests(task, attribution: "test author run \(task.run) before implementation. Nobody may change them afterwards.")
+    }
+
+    func writeAcceptanceTests(_ task: AgentTask, attribution: String) throws -> AgentReport {
         if task.simulationHints.contains("sim:ask") && task.clarifications.isEmpty {
             AgentLog.append("Unclear what users should observe: asking", to: task.log)
             return AgentReport(questions: [
@@ -118,7 +122,7 @@ public struct ScriptedTestAuthor: TestAuthor {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try """
         // Acceptance tests for \(task.spec.id): \(task.spec.title)
-        // Written by test author run \(task.run) before implementation. Nobody may change them afterwards.
+        // Written by \(attribution)
         import Testing
         \(task.spec.touches.map { "import \($0)" }.joined(separator: "\n"))
 
@@ -160,8 +164,36 @@ public struct ScriptedImplementer: Implementer {
     }
 }
 
+public struct ScriptedOwner: Owner {
+    public init() {}
+
+    public func build(_ task: AgentTask) async throws -> AgentReport {
+        let report = task.acceptanceTestsLocked ? AgentReport() : try ScriptedTestAuthor()
+            .writeAcceptanceTests(task, attribution: "owner run \(task.run) alongside implementation. Locked after acceptance review.")
+        if report.questions.isEmpty { _ = try await ScriptedImplementer().implement(task) }
+        return report
+    }
+}
+
+private struct ScriptedOwnerReviewer: Reviewer {
+    func review(_ request: ReviewRequest) async throws -> ReviewResult {
+        if request.acceptanceTests.isEmpty {
+            return ReviewResult(passed: false, findings: ["No acceptance tests were submitted."])
+        }
+        if request.stage == .change,
+           request.checkResults.isEmpty || request.checkResults.contains(where: { !$0.passed }) {
+            return ReviewResult(passed: false, findings: ["The change needs a passing acceptance-suite check."])
+        }
+        return ReviewResult(passed: true, findings: [])
+    }
+}
+
 extension AgentTeam {
-    public static let scripted = AgentTeam(
-        name: "Scripted", decomposer: ScriptedDecomposer(), testAuthor: ScriptedTestAuthor(),
-        implementer: ScriptedImplementer())
+    public static let scripted: AgentTeam = {
+        var team = AgentTeam(name: "Scripted", decomposer: ScriptedDecomposer(), testAuthor: ScriptedTestAuthor(),
+                             implementer: ScriptedImplementer())
+        team.owner = ScriptedOwner()
+        team.singleOwnerReviewer = ScriptedOwnerReviewer()
+        return team
+    }()
 }

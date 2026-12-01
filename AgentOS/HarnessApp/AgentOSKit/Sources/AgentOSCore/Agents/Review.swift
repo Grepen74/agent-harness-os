@@ -162,12 +162,14 @@ public struct ReviewRequest: Sendable {
     public let clarifications: [Clarification]
     /// Tests a person approved for this ticket's test author to update.
     public let approvedTestUpdates: [String]
+    /// Results of the harness checks that ran on the candidate before this review.
+    public let checkResults: [CheckResult]
 
     public init(stage: ReviewStage, spec: NodeSpec, acceptanceTests: [String: String],
                 context: ReviewContext, instructions: String = "", directory: URL = URL(filePath: "."),
                 earlierFindings: [[String]] = [], testFolder: String = "", log: URL? = nil,
                 brokenTestReports: [String] = [], clarifications: [Clarification] = [],
-                approvedTestUpdates: [String] = [], testFiles: [String]? = nil) {
+                approvedTestUpdates: [String] = [], testFiles: [String]? = nil, checkResults: [CheckResult] = []) {
         self.stage = stage
         self.spec = spec
         self.acceptanceTests = acceptanceTests
@@ -181,6 +183,7 @@ public struct ReviewRequest: Sendable {
         self.brokenTestReports = brokenTestReports
         self.clarifications = clarifications
         self.approvedTestUpdates = approvedTestUpdates
+        self.checkResults = checkResults
     }
 
     /// 1 for the first review of this work at this stage.

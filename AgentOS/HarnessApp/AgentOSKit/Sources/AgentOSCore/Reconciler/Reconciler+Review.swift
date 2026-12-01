@@ -1,9 +1,21 @@
 import Foundation
 
 extension Reconciler {
+    var leafReviewer: (any Reviewer)? {
+        team.reviewer ?? (policy.pipeline == .singleOwner ? team.singleOwnerReviewer : nil)
+    }
+
+    var reviewsLeafChanges: Bool {
+        policy.pipeline == .singleOwner || (leafReviewer != nil && policy.review.requiresReview)
+    }
+
+    func reviewsLeafChange(at level: ReviewLevel) -> Bool {
+        policy.pipeline == .singleOwner || level != .none
+    }
+
     func review(_ node: NodeState, stage: ReviewStage, context: ReviewContext,
-                        in directory: URL, run: RunID) async throws -> ReviewResult {
-        guard let reviewer = team.reviewer else { throw AgentFailure("No reviewer is assigned.") }
+                in directory: URL, run: RunID, checkResults: [CheckResult] = []) async throws -> ReviewResult {
+        guard let reviewer = leafReviewer else { throw AgentFailure("No reviewer is assigned.") }
         let testFolder = workspace.testFolder(for: node.spec)
         let folder = testFolder + "/"
         let ownFiles = try node.recordedTests?.files ?? committedTestFiles(in: directory, folder: testFolder)
@@ -25,14 +37,35 @@ extension Reconciler {
             }
             instructions = try String(contentsOf: directory.appending(path: path), encoding: .utf8)
         }
-        let earlier = await failedReviews(of: node.id, stage: stage).map(\.result.allFindings)
-        let reports = stage == .acceptanceTests ? await brokenTestsSinceTestsStarted(node.id) : []
+        let singleOwner = policy.pipeline == .singleOwner
+        let earlier = singleOwner ? [] : await failedReviews(of: node.id, stage: stage).map(\.result.allFindings)
+        let reports = stage == .acceptanceTests && !singleOwner
+            ? await brokenTestsSinceTestsStarted(node.id) : []
+        let reviewContext = singleOwner
+            ? ReviewContext(baseBranch: context.baseBranch, commit: context.commit, fullDiff: context.fullDiff,
+                            changedFiles: context.changedFiles, recentChanges: [], uiEvidence: context.uiEvidence)
+            : context
+        var results = checkResults
+        // A rebase can require another change review in the landing queue. Include the recorded own-suite
+        // result from before queueing, identifying which commit was actually checked.
+        if results.isEmpty, stage == .change, singleOwner,
+           let ownCheck = node.evidence.last(where: { $0.check == "own acceptance tests on branch" }) {
+            results = ownCheck.checks ?? [CheckResult(name: ownCheck.check, passed: ownCheck.passed,
+                                                      summary: ownCheck.summary)]
+            if ownCheck.commit != context.commit {
+                results = results.map {
+                    CheckResult(name: $0.name, passed: $0.passed, summary: "Checked \(ownCheck.commit) before rebase: \($0.summary)",
+                                failingTests: $0.failingTests)
+                }
+            }
+        }
         let request = ReviewRequest(
-            stage: stage, spec: node.spec, acceptanceTests: tests, context: context,
+            stage: stage, spec: node.spec, acceptanceTests: tests, context: reviewContext,
             instructions: instructions, directory: directory, earlierFindings: earlier, testFolder: folder,
             log: try? artifacts.liveFile(named: "\(node.id)-\(run)-\(stage.rawValue)-review.log"),
-            brokenTestReports: reports, clarifications: await ledger.workingState().clarifications(for: node.id),
-            approvedTestUpdates: node.approvedTestUpdates, testFiles: node.recordedTests?.files)
+            brokenTestReports: reports, clarifications: await reviewClarifications(for: node.id),
+            approvedTestUpdates: node.approvedTestUpdates, testFiles: node.recordedTests?.files,
+            checkResults: results)
         var result = try await watchingUserGitState(node, run: run) { try await reviewer.review(request) }
         try Task.checkCancellation()
         let after = try await workspace.reviewContext(in: directory, against: context.baseBranch)
@@ -83,6 +116,25 @@ extension Reconciler {
         return result
     }
 
+    private func reviewClarifications(for id: NodeID) async -> [Clarification] {
+        let clarifications = await ledger.workingState().clarifications(for: id)
+        guard policy.pipeline == .singleOwner, !clarifications.isEmpty else { return clarifications }
+        // Clarifications pair human answers with the original questions, which may quote the owner's report.
+        let ownerQuestions = Set(await ledger.records(for: id).flatMap { record -> [String] in
+            switch record.event.kind {
+            case .questionsRaised(.owner, let questions), .suggestionsReported(.owner, let questions):
+                return questions.map(\.question)
+            default:
+                return []
+            }
+        })
+        return clarifications.map { clarification in
+            var answer = clarification
+            answer.questions.removeAll(where: ownerQuestions.contains)
+            return answer
+        }
+    }
+
     /// This stage's failed reviews of the node's current work, oldest first. Rounds start over when a person
     /// steps in (resets attempts, answers or retries from "needs input", has the tests rewritten with
     /// harness:retest, or replans or corrects the node): earlier reviews were of work they changed or discarded.
@@ -99,7 +151,8 @@ extension Reconciler {
             && failures.count < Self.convergingRoundLimit(policy.review.maxRounds)
         // Problems in the tests go back to the test author even in the last round: the implementer can't fix them,
         // and a person would only send them there too. The ticket's run budget bounds the rounds.
-        let testProblems = stage == .change && !(result.testFindings ?? []).isEmpty
+        let singleOwner = policy.pipeline == .singleOwner
+        let testProblems = !singleOwner && stage == .change && !(result.testFindings ?? []).isEmpty
         let escalated = failures.count >= policy.review.maxRounds && !converging && !testProblems
         let findings = result.allFindings.joined(separator: "\n")
         // Each round repeats the earlier findings still unfixed, so only the last round's are open.
@@ -118,7 +171,7 @@ extension Reconciler {
                     + "every earlier finding was fixed and no more new ones were found than in the round before, so it carries on.\n" : "")
                 + "Comment with guidance, then add harness:retry."
         // The implementer may not change the ticket's acceptance tests: problems in them go to the test author.
-        let toTestAuthor = stage == .acceptanceTests || (result.testFindings != nil && !escalated)
+        let toTestAuthor = !singleOwner && (stage == .acceptanceTests || (result.testFindings != nil && !escalated))
         var keptImplementation: [String] = []
         if stage == .change, toTestAuthor, let directory {
             // The implementation may be fine: the implementer continues from it once the tests are fixed.
@@ -138,7 +191,7 @@ extension Reconciler {
         }
         var kinds: [EventKind] = [
             .runFinished(run: run, outcome: "review findings"),
-            .phaseChanged(to: toTestAuthor ? .specified : .ready),
+            .phaseChanged(to: stage == .acceptanceTests || toTestAuthor ? .specified : .ready),
         ]
         if escalated { kinds.append(.flagSet(.escalated, reason: reason)) }
         try await write(node.id, by: .reconciler, kinds)
@@ -150,7 +203,8 @@ extension Reconciler {
         } else {
             await tracker.comment(on: node.ticket, reason)
         }
-        return "\(node.displayName) review findings → \(escalated ? "Needs human" : toTestAuthor ? "test author" : "implementer")"
+        let writer = singleOwner ? "owner" : toTestAuthor ? "test author" : "implementer"
+        return "\(node.displayName) review findings → \(escalated ? "Needs human" : writer)"
     }
 
     /// Whether reviews are converging: the latest round repeated none of the earlier findings (each was fixed, so

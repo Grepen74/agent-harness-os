@@ -78,7 +78,7 @@ public struct Policy: Sendable, Equatable {
             return report.questions + report.assumptions.map { AgentQuestion(question: $0) }
         }
         let citationQuestions: [AgentQuestion]
-        if guesswork == .autonomous && (role == .decomposer || role == .testAuthor) {
+        if guesswork == .autonomous && (role == .decomposer || role == .testAuthor || role == .owner) {
             citationQuestions = report.assumptions.filter(Self.hasMissingConventionPath).map {
                 AgentQuestion(question: "\($0) - Which repository file and symbol or section establishes this convention? " +
                     "Provide '<choice> (follows <path>: <symbol or section>)'.")

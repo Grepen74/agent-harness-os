@@ -28,7 +28,7 @@ extension WorkflowCatalog {
         switch run.role {
         case .decomposer: .breakdown
         case .testAuthor: .testAuthoring
-        case .implementer: .implementation
+        case .implementer, .owner: .implementation
         case .diagnoser: .diagnosis
         case .verifier:
             if run.isFinalVerification { .finalVerification }

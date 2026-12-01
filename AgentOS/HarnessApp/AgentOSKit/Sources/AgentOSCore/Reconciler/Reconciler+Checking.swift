@@ -39,8 +39,22 @@ extension Reconciler {
         let evidence = try makeEvidence(node, check: "own acceptance tests on branch", output: output,
                                         builtBy: submission.run, checkedBy: run, commit: submission.commit,
                                         failureClassification: output.passed ? nil : .ownMistake)
-        try await write(node.id, by: .agent(run: run, role: .verifier), [
-            .evidenceRecorded(evidence), .runFinished(run: run, outcome: output.passed ? "passed" : "failed"),
+        let verifier = Participant.agent(run: run, role: .verifier)
+        var kinds: [EventKind] = [.evidenceRecorded(evidence)]
+        if output.passed, policy.pipeline == .singleOwner {
+            let context = try await workspace.reviewContext(in: directory, against: requirementBranch(for: node.id))
+            try await write(node.id, by: verifier, kinds)
+            kinds = []
+            let results = evidence.checks
+                ?? [CheckResult(name: evidence.check, passed: evidence.passed, summary: evidence.summary)]
+            let result = try await review(node, stage: .change, context: context, in: directory, run: run,
+                                          checkResults: results)
+            if !result.passed {
+                return try await returnReviewFindings(result, stage: .change, node: node, run: run)
+            }
+        }
+        try await write(node.id, by: verifier, kinds + [
+            .runFinished(run: run, outcome: output.passed ? "passed" : "failed"),
             .phaseChanged(to: output.passed ? .landing : .ready)])
         if output.passed { return "\(node.displayName) pre-checked by \(run) → Landing queue" }
         await tracker.comment(on: node.ticket, "🔁 Pre-check failed; this is the agent's own mistake: \(output.summary)")

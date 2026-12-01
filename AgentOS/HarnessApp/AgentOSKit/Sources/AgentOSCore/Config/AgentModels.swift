@@ -28,7 +28,7 @@ public struct AgentRoleValues<Value: Codable & Sendable & Equatable>: Codable, S
             case .decomposer: decomposer
             case .testAuthor: testAuthor
             case .implementer: implementer
-            case .verifier, .diagnoser: nil
+            case .owner, .verifier, .diagnoser: nil
             }
         }
         set {
@@ -36,7 +36,7 @@ public struct AgentRoleValues<Value: Codable & Sendable & Equatable>: Codable, S
             case .decomposer: decomposer = newValue
             case .testAuthor: testAuthor = newValue
             case .implementer: implementer = newValue
-            case .verifier, .diagnoser: break
+            case .owner, .verifier, .diagnoser: break
             }
         }
     }
@@ -101,6 +101,7 @@ extension AgentRole {
         case .decomposer: "Breakdown"
         case .testAuthor: "Acceptance tests"
         case .implementer: "Implementation"
+        case .owner: "Acceptance tests and implementation"
         case .verifier: "Verification"
         case .diagnoser: "Diagnosis"
         }

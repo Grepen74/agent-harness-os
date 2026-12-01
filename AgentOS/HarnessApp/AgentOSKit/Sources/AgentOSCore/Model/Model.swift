@@ -47,9 +47,12 @@ public enum AgentRole: String, Codable, Sendable, CaseIterable {
     case decomposer, testAuthor, implementer, verifier
     /// Reads why a ticket went to a person and suggests what to do; never changes the work.
     case diagnoser
+    case owner
 
     /// For people: "test author" rather than "testAuthor".
     public var title: String { self == .testAuthor ? "test author" : rawValue }
+
+    var countsTowardLeafRunBudget: Bool { self == .testAuthor || self == .implementer || self == .owner }
 }
 
 /// Lifecycle phases (doc 02 §6).
