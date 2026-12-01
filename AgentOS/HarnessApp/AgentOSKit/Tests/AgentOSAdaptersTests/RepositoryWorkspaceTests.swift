@@ -2145,7 +2145,7 @@ struct RepositoryWorkspaceTests {
         #expect(try await git(["diff", "--name-only", "--diff-filter=U"], in: repo) == "app.txt")
     }
 
-    private func makeRepo() async throws -> URL {
+    func makeRepo() async throws -> URL {
         let repo = FileManager.default.temporaryDirectory.appending(path: "agentos-repo-\(UUID().uuidString)")
         let files = ["app.txt": "hi\n", "run-tests.sh": Self.runner, "AGENTS.md": "# Rules\n", "Tests/AppTests/Existing/check.sh": "true\n"]
         for (path, text) in files {
