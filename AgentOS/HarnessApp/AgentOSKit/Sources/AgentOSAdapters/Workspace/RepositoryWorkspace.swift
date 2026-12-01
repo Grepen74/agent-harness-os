@@ -175,6 +175,9 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
 
     /// The harness's refs that aren't branches. Another leaf's setup changes them while agents work.
     static let harnessRefPrefix = "refs/agentos/"
+    /// Where the GitHub Copilot app saves each session's turn snapshots. Sessions in other worktrees of the repo
+    /// write them while agents work; they move no branch, tag, config or hook.
+    static let copilotCheckpointRefPrefix = "refs/copilot/checkpoints/"
 
     /// The commit a ref points at, or nil when there is none. A git that ran out of time is a problem, not "none".
     private func commit(at ref: String) async throws -> String? {
@@ -698,7 +701,7 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
             guard let space = line.firstIndex(of: " ") else { continue }
             let ref = String(line[line.index(after: space)...])
             if ref.hasPrefix("refs/heads/agentos/") || ref.hasPrefix(Self.harnessRefPrefix)
-                || Self.tracksHarnessBranch(ref, refspecs: originFetch) { continue }
+                || ref.hasPrefix(Self.copilotCheckpointRefPrefix) || Self.tracksHarnessBranch(ref, refspecs: originFetch) { continue }
             state.append(ref.hasPrefix("refs/heads/") ? "branch \(ref)" : String(line))
         }
         let common = URL(filePath: try await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], in: root)
