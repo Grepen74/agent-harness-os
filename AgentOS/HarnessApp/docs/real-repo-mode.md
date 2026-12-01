@@ -1169,7 +1169,9 @@ config-driven checks, the local tracker (project key `WORK`) and the repo's ledg
   since you may commit while agents work), and the shared git config, hooks and `info/` files (not `info/refs`, which git's own housekeeping —
   `gc --auto` after a commit — rewrites). Origin's tracking refs for `agentos/` branches (wherever its fetch refspec
   puts them) don't count either: the harness's own push moves them when it publishes a requirement while agents
-  work; nor does `origin/<default branch>` moving to a commit the harness's own fetch brought in. Worktrees share all of these with your repo. Any change escalates the leaf instead of retrying it, naming what
+  work; nor does `origin/<default branch>` moving to a commit the harness's own fetch brought in. Worktrees share all of these with your repo. Nor do the GitHub Copilot app's checkpoint refs
+  (`refs/copilot/checkpoints/`): the app saves one after each turn of a session working in any worktree of the repo,
+  and they move no branch, tag, config or hook; other refs under `refs/copilot/` still count. Any change escalates the leaf instead of retrying it, naming what
   changed; if it was you (e.g. you fetched meanwhile), add `harness:retry`. When agents ran side by side,
   the change can't be pinned on one: each of them is escalated and names the others it ran with.
 - **Parallel work.** Up to *max parallel agents* nodes take their step at the same time (breakdown,
