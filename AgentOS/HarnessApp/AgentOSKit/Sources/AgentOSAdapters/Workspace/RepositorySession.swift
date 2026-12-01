@@ -18,7 +18,8 @@ public final class RepositorySession: Sendable {
 
     public init(location: RepositoryLocation, storage: URL, ledger: Ledger, config: RepoConfig, policy: EffectivePolicy,
                 team: AgentTeam, checks: (any CheckRunner)? = nil, tracker: (any TicketBoard)? = nil,
-                harnessBuild: HarnessBuild = HarnessBuildStamp.current) throws {
+                harnessBuild: HarnessBuild = HarnessBuildStamp.current,
+                pipelineVariant: String = "relay") throws {
         self.storage = storage
         self.ledger = ledger
         self.tracker = tracker ?? Self.tracker(storage: storage)
@@ -42,7 +43,8 @@ public final class RepositorySession: Sendable {
             harnessBuild: harnessBuild,
             agentRuntimeName: copilot == nil ? "unknown" : "copilot",
             agentRuntimeVersion: runtimeVersion,
-            effectivePolicyJSON: try RepositoryRunPolicy(policy: policy, config: config).json())
+            effectivePolicyJSON: try RepositoryRunPolicy(policy: policy, config: config).json(),
+            pipelineVariant: pipelineVariant)
     }
 
     private struct PublicationTransport: GitHubTransport {

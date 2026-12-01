@@ -227,10 +227,14 @@ case "work":
         exit(1)
     }
     let storage = RepositoryStorage.directory(for: location.identity)
+    let harnessBuild = try agentosBuildStamp.map {
+        try JSONDecoder().decode(HarnessBuild.self, from: Data($0.utf8))
+    } ?? HarnessBuild(commit: nil, modified: false)
     let session = try RepositorySession(
         location: location, storage: storage, ledger: ledger, config: config,
         policy: scanned.policy, team: RepositorySession.copilotTeam(executable: copilot, policy: scanned.policy),
-        tracker: RepositorySession.tracker(scanned.tracker, storage: storage, githubAccount: option("--github-account")))
+        tracker: RepositorySession.tracker(scanned.tracker, storage: storage, githubAccount: option("--github-account")),
+        harnessBuild: harnessBuild)
     say("Tracker: \(session.tracker.name)")
     let you = Participant.human(NSUserName())
     if let title = option("--ticket") {

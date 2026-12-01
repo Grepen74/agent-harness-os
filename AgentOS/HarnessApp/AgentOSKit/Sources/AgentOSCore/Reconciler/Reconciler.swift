@@ -45,6 +45,7 @@ public actor Reconciler {
     let agentRuntimeName: String
     let agentRuntimeVersion: String
     let effectivePolicyJSON: String?
+    let pipelineVariant: String
     public private(set) var team: AgentTeam
     /// Watched intervals, including finished intervals still needed by an overlapping watch.
     var agentRuns: [RunID: AgentRunSpan] = [:]
@@ -95,11 +96,13 @@ public actor Reconciler {
                 harnessBuild: HarnessBuild? = nil,
                 agentRuntimeName: String? = nil,
                 agentRuntimeVersion: String? = nil,
-                effectivePolicyJSON: String? = nil) {
+                effectivePolicyJSON: String? = nil,
+                pipelineVariant: String = "relay") {
         self.harnessBuild = harnessBuild ?? HarnessBuild(commit: nil, modified: false)
         self.agentRuntimeName = agentRuntimeName ?? "unknown"
         self.agentRuntimeVersion = agentRuntimeVersion ?? "unknown"
         self.effectivePolicyJSON = effectivePolicyJSON
+        self.pipelineVariant = pipelineVariant
         self.beforeStep = beforeStep
         self.now = now
         self.ledger = ledger
