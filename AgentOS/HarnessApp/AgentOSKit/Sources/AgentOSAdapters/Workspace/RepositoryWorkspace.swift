@@ -18,6 +18,7 @@ import Synchronization
 public struct RepositoryWorkspace: Workspace, MainTipRepository {
     public static let branchPrefix = "agentos/leaf/"
 
+    public var usesPerRequirementBranches: Bool { true }
     public let root: URL
     public let storage: URL
     public let config: RepoConfig

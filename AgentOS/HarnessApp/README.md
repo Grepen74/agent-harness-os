@@ -206,8 +206,9 @@ including failed attempts, retries and earlier runs of retained nodes; removed n
 A parent proven again after a replan gets a new summary without changing its historical comments.
 
 With overlap avoidance on, a ready leaf waits for overlapping work that is building, being checked,
-in review or landing. The harness compares predicted paths with the active work's changed files when
-known, or its predictions otherwise; missing paths fall back to shared touch-set components. The leaf
+in review or landing on the same requirement branch. Workspaces with a shared landing branch also hold
+overlapping work across requirements. The harness compares predicted paths with the active work's changed
+files when known, or its predictions otherwise; missing paths fall back to shared touch-set components. The leaf
 stays **Ready**. Its ticket and work-pane detail explain which node and paths or components it waits
 for, that it starts by itself once the other work lands or stops being in progress, and that nothing
 needs to be done. An unchanged explanation is not posted again, even after a restart. Holds and their

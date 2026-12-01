@@ -475,9 +475,13 @@ keeps **On** with `repo asked for false: refused` and a `config.policy` readines
 Remove `limits.avoidOverlappingWork` or set it to `true` to clear that blocker.
 
 With overlap avoidance on, a ready leaf is held while its predicted repository-relative paths overlap
-work that is building, being checked, in review (including human review), or landing. The comparison uses
-the in-progress node's actual changed files once its implementer has submitted work, and its predicted
-paths otherwise. The whole branch diff is recorded in the ledger at submission and replaces predictions,
+work that is building, being checked, in review (including human review), or landing. When requirements
+have their own branches, only work within the same top-level requirement can hold the leaf. Workspaces
+with a shared landing branch still hold overlapping work across requirements. Conflicts between
+separate requirement branches are handled when those branches catch up with `main`.
+
+The comparison uses the in-progress node's actual changed files once its implementer has submitted work,
+and its predicted paths otherwise. The whole branch diff is recorded in the ledger at submission and replaces predictions,
 including when the diff is empty (which holds no other work). A reset for rework clears that recorded diff
 until the next submission. Paths overlap when they name the same file or one is a directory prefix of the
 other, on whole path components. If either node has no paths (except a known empty actual diff), the
