@@ -1,5 +1,12 @@
 import Foundation
 
+extension NodeState {
+    var awaitingOwnerAssumptionApproval: Bool {
+        phase == .checking && flags[.needsInput] != nil && openQuestions.isEmpty
+            && !(assumptions[.owner] ?? []).isEmpty
+    }
+}
+
 extension Reconciler {
     func buildAsOwner(_ node: NodeState) async throws -> String {
         guard let owner = team.owner else {
@@ -36,7 +43,7 @@ extension Reconciler {
         let task = await makeTask(current, run: run, in: directory, log: agentLog(node, run), for: .owner)
         let report = try await withScratchDirectory(task.scratchDirectory) {
             try await recordingFallback(node.id, run: run) {
-                try await watchingUserGitState(node, run: run) { try await owner.build(task) }
+                try await watchingUserGitState(node, run: run) { try await owner.own(task) }
             }
         }
         try Task.checkCancellation()
@@ -131,15 +138,11 @@ extension Reconciler {
         kinds += [.runFinished(run: run, outcome: "submitted"), .assumptionsReported(role: .owner, assumptions: assumptions),
                   .changeSubmitted(run: run, commit: commit), .actualChangedFilesRecorded(files: changed),
                   .phaseChanged(to: .checking)]
-        let hold = policy.guesswork == .assumeAndReport && !assumptions.isEmpty
-        let reason = "Review the owner's tests, change and assumptions, then add harness:build to approve them."
-        if hold { kinds.append(.flagSet(.needsInput, reason: reason)) }
         try await write(node.id, by: author, kinds)
-        if hold {
-            await tracker.comment(on: node.ticket, "\(Self.needsInputMarker): \(reason)"
-                + Self.assumptionsNote("Assumptions this work rests on", assumptions))
+        if policy.guesswork == .autonomous && !assumptions.isEmpty {
+            await tracker.comment(on: node.ticket, Self.assumptionsNote("Assumptions this work rests on", assumptions))
         }
-        return "\(node.displayName) submitted by owner → \(hold ? "Needs input" : "Checking")"
+        return "\(node.displayName) submitted by owner → Checking"
     }
 
     private func ownerPreflightFailed(

@@ -52,6 +52,16 @@ extension Reconciler {
             if !result.passed {
                 return try await returnReviewFindings(result, stage: .change, node: node, run: run)
             }
+            if policy.guesswork == .assumeAndReport, let assumptions = node.assumptions[.owner], !assumptions.isEmpty {
+                let reason = "Review the owner's tests, change and assumptions, then add \(HarnessCommand.build.label) to approve them."
+                try await write(node.id, by: verifier, [
+                    .runFinished(run: run, outcome: "waiting for assumption approval"),
+                    .flagSet(.needsInput, reason: reason),
+                ])
+                await tracker.comment(on: node.ticket, "\(Self.needsInputMarker): \(reason)"
+                    + Self.assumptionsNote("Assumptions this work rests on", assumptions))
+                return "\(node.displayName) change review passed → Needs input"
+            }
         }
         try await write(node.id, by: verifier, kinds + [
             .runFinished(run: run, outcome: output.passed ? "passed" : "failed"),

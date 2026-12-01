@@ -253,7 +253,9 @@ extension Reconciler {
             // of permission. Production: also checks the build budget is set (doc 05 §5).
             if let node {
                 let missing = [Gate.breakdown, .build].filter { !node.gates.contains($0) }
-                let reviews = waitingForReview(under: node.id, in: state).filter { !$0.awaitingHumanReview }
+                let reviews = waitingForReview(under: node.id, in: state).filter {
+                    !$0.awaitingHumanReview && !$0.awaitingOwnerAssumptionApproval
+                }
                 guard !missing.isEmpty || !reviews.isEmpty else { throw Rejection(reason: "Breakdown and build are already approved.") }
                 if !missing.isEmpty {
                     try await write(node.id, by: .human(person), missing.map { .gateOpened($0) } + Self.answerEvents(on: ticket, for: node))
@@ -317,22 +319,29 @@ extension Reconciler {
             "Add \(HarnessCommand.preview.label) to see the breakdown with them first.")
     }
 
-    /// Leaves below `id` (or `id` itself) whose acceptance tests wait for a person's review before build.
+    /// Leaves below `id` (or `id` itself) waiting for build, assumption, or landing approval.
     private func waitingForReview(under id: NodeID, in state: WorkingState) -> [NodeState] {
         state.subtree(of: id).filter {
             $0.awaitingHumanReview
-                || ($0.flags[.needsInput] != nil && $0.openQuestions.isEmpty &&
-                    ($0.phase == .ready || ($0.phase == .checking && $0.latestRun?.role == .owner)))
+                || $0.awaitingOwnerAssumptionApproval
+                || ($0.flags[.needsInput] != nil && $0.openQuestions.isEmpty && $0.phase == .ready)
         }
     }
 
-    /// `harness:build` or `harness:go` approves the tests of the leaves waiting for review.
+    /// Approves the leaves waiting for review; a checked owner submission can go straight to landing.
     private func approve(_ reviews: [NodeState], by person: String) async throws -> String {
         for node in reviews {
             if let commit = node.pendingHumanReview {
                 try await write(node.id, by: .human(person), [.humanReviewApproved(commit: commit)])
             } else {
-                try await write(node.id, by: .human(person), [.flagCleared(.needsInput)])
+                var kinds: [EventKind] = [.flagCleared(.needsInput)]
+                // Older owner holds were recorded before checking; those still need their own checks and review.
+                if node.awaitingOwnerAssumptionApproval, let submission = node.lastSubmission,
+                   let review = node.reviews.last(where: { $0.stage == .change }),
+                   review.commit == submission.commit, review.result.passed {
+                    kinds.append(.phaseChanged(to: .landing))
+                }
+                try await write(node.id, by: .human(person), kinds)
             }
         }
         return reviews.isEmpty ? "" : "; review approved for \(reviews.map(\.ticket).joined(separator: ", "))"

@@ -62,6 +62,9 @@ extension Reconciler {
     /// Without open questions it was waiting for a review of its tests, so the answer is feedback on them and
     /// the tests are written again with it.
     func resume(_ node: NodeState, answeredOn ticket: Ticket, by person: String) async throws -> String {
+        if node.awaitingOwnerAssumptionApproval {
+            throw Rejection(reason: "The owner's assumptions need approval. Review the tests and change, then add \(HarnessCommand.build.label).")
+        }
         if await isWaitingOnOtherTest(node) {
             // The person may have fixed the other test instead of answering.
             var kinds: [EventKind] = [.flagCleared(.needsInput)]

@@ -352,7 +352,20 @@ public protocol Implementer: Sendable {
 
 /// Writes a leaf's acceptance tests and implementation together.
 public protocol Owner: Sendable {
+    func own(_ task: AgentTask) async throws -> AgentReport
+
+    /// Legacy entry point for owner implementations that predate `own`.
     func build(_ task: AgentTask) async throws -> AgentReport
+}
+
+extension Owner {
+    public func own(_ task: AgentTask) async throws -> AgentReport {
+        try await build(task)
+    }
+
+    public func build(_ task: AgentTask) async throws -> AgentReport {
+        throw AgentFailure("This owner implements own(_:); call that entry point instead.")
+    }
 }
 
 /// Reads why a ticket went to a person (the escalation, the ledger history, the agents' logs and the work so far)
