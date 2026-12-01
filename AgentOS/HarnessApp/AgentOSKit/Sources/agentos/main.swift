@@ -18,6 +18,7 @@ let usage = """
                   [--github-account <gh login>]
                                            run Copilot agents on the repo's local tracker until nothing is left
                                            to do without a human; proven work lands on requirement branches
+           \(BenchmarkCommand.usage.dropFirst("usage: ".count))
     """
 
 let arguments = Array(CommandLine.arguments.dropFirst())
@@ -45,6 +46,12 @@ let directory = URL(filePath: option("--dir") ?? FileManager.default.temporaryDi
 /// An absolute folder URL: git runs with it as its working directory, where a relative path doesn't resolve.
 func repoURL(_ path: String) -> URL {
     URL(filePath: path, directoryHint: .isDirectory, relativeTo: .currentDirectory()).absoluteURL.standardized
+}
+
+func recordedAgentOSBuild() throws -> HarnessBuild {
+    try agentosBuildStamp.map {
+        try JSONDecoder().decode(HarnessBuild.self, from: Data($0.utf8))
+    } ?? HarnessBuild(commit: nil, modified: false)
 }
 
 func makeTeam() -> AgentTeam {
@@ -204,6 +211,16 @@ case "baseline":
     }
     exit(baseline.passed ? 0 : 1)
 
+case "bench":
+    let result = await BenchmarkCommand.run(
+        arguments: arguments, workingDirectory: .currentDirectory(), harnessBuild: try recordedAgentOSBuild()
+    ) { plan in
+        print("Validated '\(plan.set.name)' (\(plan.set.entries.count) entries, \(plan.runs) run(s), \(plan.variant), harness \(plan.harnessBuild.summary)).")
+        print("Benchmark execution is not yet available; nothing was run.")
+    }
+    if !result.output.isEmpty { print(result.output) }
+    exit(result.status)
+
 case "work":
     // Uses the default harness settings (the app's Settings window doesn't apply here).
     let path = positional() ?? FileManager.default.currentDirectoryPath
@@ -227,9 +244,7 @@ case "work":
         exit(1)
     }
     let storage = RepositoryStorage.directory(for: location.identity)
-    let harnessBuild = try agentosBuildStamp.map {
-        try JSONDecoder().decode(HarnessBuild.self, from: Data($0.utf8))
-    } ?? HarnessBuild(commit: nil, modified: false)
+    let harnessBuild = try recordedAgentOSBuild()
     let session = try RepositorySession(
         location: location, storage: storage, ledger: ledger, config: config,
         policy: scanned.policy, team: RepositorySession.copilotTeam(executable: copilot, policy: scanned.policy),
