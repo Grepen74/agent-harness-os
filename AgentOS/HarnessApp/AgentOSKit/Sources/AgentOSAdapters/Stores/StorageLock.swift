@@ -42,7 +42,12 @@ public final class StorageLock: Sendable {
     /// Lets another window or app open the repo. Also done when the lock goes away.
     public func release() {
         descriptor.withLock { descriptor in
-            if let open = descriptor { close(open) }
+            // Unlocked explicitly: the lock belongs to the open file, and a process this one is starting at the same
+            // moment shares it until its exec drops the descriptor. Closing alone would leave the repo locked till then.
+            if let open = descriptor {
+                flock(open, LOCK_UN)
+                close(open)
+            }
             descriptor = nil
         }
     }
