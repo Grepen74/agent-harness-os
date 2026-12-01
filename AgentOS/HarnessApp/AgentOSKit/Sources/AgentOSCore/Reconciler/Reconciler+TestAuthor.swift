@@ -85,7 +85,7 @@ extension Reconciler {
         try await recordSuggestions(report.questions, on: node, role: .testAuthor, by: author)
         let assumptions = policy.assumptions(in: report)
         let testFiles: [String]
-        let testSuite: String
+        let structure: (suite: String, diagnostics: [CompilerDiagnostic])?
         let updatedOtherTests: [String]
         // Tests fixed in place keep the earlier runs' updates to other work's tests, even when this run doesn't
         // list them again: it was asked to fix something else.
@@ -124,7 +124,8 @@ extension Reconciler {
                 return try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
             }
             testFiles = Set(folderFiles).union(existingRecorded).sorted()
-            testSuite = feature ? try declaredTestSuite(in: testFiles, directory: directory) : node.spec.testTarget
+            structure = feature
+                ? try featureTestStructure(in: testFiles, directory: directory, ticket: node.ticket) : nil
             // Committed: the draft is in the branch now.
             try? await workspace.forgetTestDraft(for: node.id)
         } catch let problem as WorkspaceProblem {
@@ -137,6 +138,7 @@ extension Reconciler {
             return "\(node.displayName) test authoring failed → escalated"
         }
 
+        let testSuite = structure?.suite ?? node.spec.testTarget
         try await write(node.id, by: author, [.testsRecorded(files: testFiles, suite: testSuite)])
         let recordedNode = await ledger.workingState().nodes[node.id] ?? node
 
@@ -148,6 +150,15 @@ extension Reconciler {
             if !updatedOtherTests.isEmpty || !node.updatedOtherTests.isEmpty {
                 try await write(node.id, by: author, [otherTestsEvent])
             }
+        }
+
+        if let structure, !structure.diagnostics.isEmpty {
+            try await rememberOtherTests()
+            return try await returnAcceptanceTests(
+                structure.diagnostics,
+                fullLog: structure.diagnostics.map { "\($0.file):\($0.line): \($0.message)" }.joined(separator: "\n"),
+                report: report, assumptions: assumptions, node: recordedNode, run: run, author: author,
+                directory: directory, structural: true)
         }
 
         // Before the review: tests that can't compile come straight back, without using up a review round.
@@ -378,7 +389,8 @@ extension Reconciler {
         node: NodeState,
         run: RunID,
         author: Participant,
-        directory: URL
+        directory: URL,
+        structural: Bool = false
     ) async throws -> String {
         let mistakes = diagnostics.filter { $0.classification == .testAuthorMistake }
         guard let first = mistakes.first else {
@@ -392,20 +404,34 @@ extension Reconciler {
         let summary = "\(first.file):\(first.line): \(first.message)"
         // Tests that compile but would fail on a busy machine come back the same way as tests that don't compile.
         let breaksRules = mistakes.allSatisfy(\.breaksTestRules)
-        let problem = breaksRules ? "break the test rules" : "don't compile"
+        let problem: String
+        let detailsHeading: String
+        let outcome: String
+        if structural {
+            problem = "fail the feature-layout checks"
+            detailsHeading = "The acceptance tests fail the feature-layout checks:"
+            outcome = "acceptance tests failed feature-layout checks"
+        } else if breaksRules {
+            problem = "break the test rules"
+            detailsHeading = "The acceptance tests break the test rules (they must pass on a busy machine):"
+            outcome = "acceptance tests broke the test rules"
+        } else {
+            problem = "don't compile"
+            detailsHeading = "The acceptance tests didn't compile:"
+            outcome = "acceptance tests did not compile"
+        }
         let own = workspace.testFolder(for: node.spec) + "/"
-        let clashes = mistakes.contains { diagnostic in
+        let clashes = !structural && mistakes.contains { diagnostic in
             node.recordedTests.map { !Set($0.files).contains(diagnostic.file) } ?? !diagnostic.file.hasPrefix(own)
         }
             ? "\n\nErrors in other test files mean your tests declare names those files also declare. All test files "
                 + "compile together: make your helper types `private`, or nest them inside your suite."
             : ""
-        let details = (breaksRules ? "The acceptance tests break the test rules (they must pass on a busy machine):\n"
-                                   : "The acceptance tests didn't compile:\n")
-            + Self.uniqueLines(mistakes.map { "\($0.file):\($0.line): \($0.message)" }).prefix(20).joined(separator: "\n")
-            + clashes
+        let lines = Self.uniqueLines(mistakes.map { "\($0.file):\($0.line): \($0.message)" })
+        let listed = (structural ? lines[...] : lines.prefix(20)).joined(separator: "\n")
+        let details = "\(detailsHeading)\n\(listed)\(clashes)"
         let evidence = Evidence(
-            check: "acceptance-test compilation",
+            check: structural ? "acceptance-test structure" : "acceptance-test compilation",
             passed: false,
             summary: summary,
             specHash: node.spec.specHash,
@@ -436,7 +462,7 @@ extension Reconciler {
         let reachedLimit = earlierFailures + 1 >= policy.maxAttempts
         let reason = "Acceptance tests \(problem). First error: \(summary)"
         var kinds: [EventKind] = [
-            .runFinished(run: run, outcome: breaksRules ? "acceptance tests broke the test rules" : "acceptance tests did not compile"),
+            .runFinished(run: run, outcome: outcome),
             .expectedAPIReported(report.expectedAPI),
             .assumptionsReported(role: .testAuthor, assumptions: assumptions),
             .acceptanceTestPreflightFailed(evidence),
@@ -447,7 +473,6 @@ extension Reconciler {
         try await write(node.id, by: author, kinds)
 
         let files = Set(mistakes.map(\.file)).sorted()
-        let listed = Self.uniqueLines(mistakes.map { "\($0.file):\($0.line): \($0.message)" }).prefix(20).joined(separator: "\n")
         let heading = reachedLimit
             ? "\(Self.needsInputMarker): Acceptance tests \(problem)."
             : "↩️ Acceptance tests \(problem); returned to the test author."
@@ -455,7 +480,7 @@ extension Reconciler {
             \(heading)
             Affected test files: \(files.joined(separator: ", "))
             \(listed)
-            Full \(breaksRules ? "preflight" : "compiler") log: \(artifact.path)
+            Full \(structural || breaksRules ? "preflight" : "compiler") log: \(artifact.path)
             \(reachedLimit ? "Fix the tests or comment with guidance, then add harness:retry." : "The test author will rerun with these diagnostics.")
             """)
         return reachedLimit
