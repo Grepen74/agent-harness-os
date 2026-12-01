@@ -8,9 +8,13 @@ public struct AgentTask: Sendable {
     public let run: RunID
     /// The leaf's own working copy (its branch). The only place the agent may write.
     public let directory: URL
-    /// The leaf's own test folder, relative to `directory`: only what the test author writes there is committed,
-    /// and nobody changes it afterwards.
+    /// The ticket layout's own test folder, relative to `directory`.
     public let testFolder: String
+    /// The test area's root; feature-layout authors add new files anywhere under it.
+    public let testArea: String
+    public let recordedTestFiles: [String]
+    public let takenTestPaths: [String]
+    public let leafTestLayout: LeafTestLayout
     /// Writable experiment space for this run, inside `directory` and excluded from its submission.
     public let scratchDirectory: URL
     /// The repo's layout and rules for agents (from the workspace).
@@ -45,13 +49,19 @@ public struct AgentTask: Sendable {
                 clarifications: [Clarification] = [], guesswork: Guesswork = .assumeAndReport,
                 expectedAPI: [String] = [], ticketKey: String? = nil, agentContext: AgentContext = AgentContext(),
                 unfinishedWork: [String] = [], draftCheck: String? = nil, earlierTestReviews: [[String]] = [],
-                earlierBrokenTests: [String] = [], approvedTestUpdates: [String] = []) {
+                earlierBrokenTests: [String] = [], approvedTestUpdates: [String] = [],
+                leafTestLayout: LeafTestLayout = .ticket, testArea: String? = nil,
+                recordedTestFiles: [String] = [], takenTestPaths: [String] = []) {
         self.spec = spec
         let inferredTicket = spec.id.hasPrefix("wn-") ? String(spec.id.dropFirst(3)) : spec.id
         self.identity = NodeIdentity(ticketKey: ticketKey ?? inferredTicket, nodeID: spec.id)
         self.run = run
         self.directory = directory
         self.testFolder = testFolder
+        self.testArea = testArea ?? testFolder.split(separator: "/").dropLast().joined(separator: "/") + "/"
+        self.recordedTestFiles = recordedTestFiles
+        self.takenTestPaths = takenTestPaths
+        self.leafTestLayout = leafTestLayout
         self.scratchDirectory = scratchDirectory
         self.context = context
         self.attempt = attempt

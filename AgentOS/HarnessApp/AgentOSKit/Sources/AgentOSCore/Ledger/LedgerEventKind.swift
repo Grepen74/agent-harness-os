@@ -7,6 +7,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
     case gateOpened, phaseChanged, flagSet, flagCleared, attemptsReset
     case overlapHoldStarted, overlapHoldEnded
     case testsRecorded, testsFixed, testUpdatesApproved, otherTestsUpdated, reviewRecorded, humanReviewRequested, humanReviewApproved
+    case leafTestLayoutChosen
     case requirementBranchCreated
     case requirementBranchObserved, requirementCatchUpConflicted
     case requirementBranchContainmentObserved
@@ -55,6 +56,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
         case .overlapHoldStarted: self = .overlapHoldStarted
         case .overlapHoldEnded: self = .overlapHoldEnded
         case .testsRecorded: self = .testsRecorded
+        case .leafTestLayoutChosen: self = .leafTestLayoutChosen
         case .testsFixed: self = .testsFixed
         case .testUpdatesApproved: self = .testUpdatesApproved
         case .requirementBranchCreated: self = .requirementBranchCreated

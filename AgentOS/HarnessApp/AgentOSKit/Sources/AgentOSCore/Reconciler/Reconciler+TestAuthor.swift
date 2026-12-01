@@ -7,7 +7,9 @@ extension Reconciler {
         let author = Participant.agent(run: run, role: .testAuthor)
         let leftover = node.testDraft == nil ? await leftUncommittedTests(node) : false
         let keepsEarlier = await keepsEarlierTests(node)
-        try await write(node.id, by: .reconciler, agentRunStarted(run, .testAuthor), expecting: node.version)
+        let layoutChoice: [EventKind] = node.needsLeafTestLayoutChoice
+            ? [.leafTestLayoutChosen(layout: policy.leafTestLayout)] : []
+        try await write(node.id, by: .reconciler, layoutChoice + agentRunStarted(run, .testAuthor), expecting: node.version)
         // A failed run's draft already holds the earlier tests it kept: a fresh worktree and the draft on top.
         var draftFiles = node.testDraft ?? []
         var continuesDraft = node.testDraft != nil
@@ -28,28 +30,49 @@ extension Reconciler {
         }
         if !continuesDraft { try? await workspace.forgetTestDraft(for: node.id) }
         let keep = !continuesDraft && keepsEarlier
-        let kept = (node.recordedTests?.files ?? [workspace.testFolder(for: node.spec)]) + node.updatedOtherTests
+        var currentNode = await ledger.workingState().nodes[node.id] ?? node
+        let feature = currentNode.leafTestLayout == .feature
+        let area = workspace.testArea.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        var existingTestFiles: Set<String> = []
         var directory: URL
         let draft: [String]
+        var restoration: TestFileRestoration?
         do {
-            directory = keep
-                ? try await workspace.createWorktree(for: node.id, keeping: kept)
-                : try await workspace.createWorktree(for: node.id)
+            if feature, !keepsEarlier { try await workspace.forgetReturnedTestSource(for: node.id) }
+            if keep {
+                let returned = try await restoreReturnedTests(currentNode)
+                restoration = returned
+                directory = returned.directory
+            } else {
+                directory = try await workspace.createWorktree(for: node.id)
+            }
+            if feature { existingTestFiles = Set(try committedTestFiles(in: directory, folder: area)) }
             draft = continuesDraft ? try await workspace.restoreTestDraft(for: node.id, in: directory) : []
             if continuesDraft, draft.isEmpty, keepsEarlier {
-                directory = try await workspace.createWorktree(for: node.id, keeping: kept)
+                let returned = try await restoreReturnedTests(currentNode)
+                restoration = returned
+                directory = returned.directory
+                if feature { existingTestFiles = Set(try committedTestFiles(in: directory, folder: area)) }
             }
         } catch let problem as WorkspaceProblem {
             // The draft is still there for the next run, which the ledger has to know about.
             return try await stopForWorkspaceProblem(problem, on: node, run: run, by: author, keeping:
                 continuesDraft ? [.testDraftKept(run: run, files: draftFiles)] : [])
         }
+        if feature, let restoration, let record = currentNode.recordedTests {
+            let safe = Set(restoration.restoredFiles)
+            let files = record.files.filter { safe.contains($0) }
+            if files != record.files {
+                try await write(node.id, by: .reconciler, [.testsRecorded(files: files, suite: record.suite)])
+                currentNode = await ledger.workingState().nodes[node.id] ?? currentNode
+            }
+        }
         let draftCheck = draft.isEmpty ? nil : await checkDraft(node, run: run, in: directory)
-        let task = await makeTask(node, run: run, in: directory, log: agentLog(node, run),
-                                  for: .testAuthor, unfinishedWork: draft, draftCheck: draftCheck)
+        let task = await makeTask(currentNode, run: run, in: directory, log: agentLog(node, run),
+                                  for: .testAuthor, unfinishedWork: draft, draftCheck: draftCheck,
+                                  takenTestPaths: restoration?.takenPaths ?? [])
         let own = workspace.testFolder(for: node.spec) + "/"
-        let recordedFiles = Set(node.recordedTests?.files ?? [])
-        let isOwn = { (file: String) in recordedFiles.contains(file) || file.hasPrefix(own) }
+        let recordedFiles = Set(currentNode.recordedTests?.files ?? [])
         let report: AgentReport
         do {
             report = try await withScratchDirectory(task.scratchDirectory) {
@@ -78,15 +101,24 @@ extension Reconciler {
         try await recordSuggestions(report.questions, on: node, role: .testAuthor, by: author)
         let assumptions = policy.assumptions(in: report)
         let testFiles: [String]
+        let structure: (suite: String, diagnostics: [CompilerDiagnostic])?
         let updatedOtherTests: [String]
         // Tests fixed in place keep the earlier runs' updates to other work's tests, even when this run doesn't
         // list them again: it was asked to fix something else.
         let updatable = updatableOtherTests(report.updatedTests + (keep || continuesDraft ? node.updatedOtherTests : []), of: node)
         do {
+            let added = feature
+                ? try committedTestFiles(in: directory, folder: area).filter { !existingTestFiles.contains($0) }
+                : []
+            let ownFiles = recordedFiles.union(added)
+            let isOwn = { (file: String) in
+                ownFiles.contains(file) || (!feature && file.hasPrefix(own))
+            }
             // The author may have added placeholder code so its tests build and run; only its tests, and other
             // work's tests it says this item deliberately changes, are committed.
             try await workspace.discardChanges(
-                keeping: [workspace.testFolder(for: node.spec)] + recordedFiles.sorted() + updatable, in: directory)
+                keeping: (feature ? [] : [workspace.testFolder(for: node.spec)]) + ownFiles.sorted() + updatable,
+                in: directory)
             let changed = try await workspace.commitAll(in: directory, message: "\(node.spec.id): acceptance tests", author: run)
             // After the commit, so the check sees everything the author wrote (changes are compared commit to commit).
             let changedFiles = try await workspace.changedFiles(in: directory)
@@ -98,15 +130,18 @@ extension Reconciler {
             guard outside.isEmpty, changed != nil else {
                 let none = report.questions.isEmpty ? "no tests written"
                     : "no tests written: it reported questions with suggested answers but didn't write tests on them"
-                throw AgentFailure(changed == nil ? none : "wrote outside its own test folder \(own): \(outside.joined(separator: ", "))")
+                let scope = feature ? "test scope" : "test folder"
+                throw AgentFailure(changed == nil ? none : "wrote outside its own \(scope) \(own): \(outside.joined(separator: ", "))")
             }
-            let folderFiles = try committedTestFiles(in: directory, folder: workspace.testFolder(for: node.spec))
-            let existingRecorded = try recordedFiles.filter {
+            let folderFiles = feature ? [] : try committedTestFiles(in: directory, folder: workspace.testFolder(for: node.spec))
+            let existingRecorded = try ownFiles.filter {
                 let file = directory.appending(path: $0)
                 guard FileManager.default.fileExists(atPath: file.path) else { return false }
                 return try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
             }
             testFiles = Set(folderFiles).union(existingRecorded).sorted()
+            structure = feature
+                ? try featureTestStructure(in: testFiles, directory: directory, ticket: node.ticket) : nil
             // Committed: the draft is in the branch now.
             try? await workspace.forgetTestDraft(for: node.id)
         } catch let problem as WorkspaceProblem {
@@ -119,7 +154,9 @@ extension Reconciler {
             return "\(node.displayName) test authoring failed → escalated"
         }
 
-        try await write(node.id, by: author, [.testsRecorded(files: testFiles, suite: node.spec.testTarget)])
+        let testSuite = structure?.suite ?? node.spec.testTarget
+        try await write(node.id, by: author, [.testsRecorded(files: testFiles, suite: testSuite)])
+        if feature, keepsEarlier { try await workspace.forgetReturnedTestSource(for: node.id) }
         let recordedNode = await ledger.workingState().nodes[node.id] ?? node
 
         let otherTestsEvent = EventKind.otherTestsUpdated(
@@ -130,6 +167,15 @@ extension Reconciler {
             if !updatedOtherTests.isEmpty || !node.updatedOtherTests.isEmpty {
                 try await write(node.id, by: author, [otherTestsEvent])
             }
+        }
+
+        if let structure, !structure.diagnostics.isEmpty {
+            try await rememberOtherTests()
+            return try await returnAcceptanceTests(
+                structure.diagnostics,
+                fullLog: structure.diagnostics.map { "\($0.file):\($0.line): \($0.message)" }.joined(separator: "\n"),
+                report: report, assumptions: assumptions, node: recordedNode, run: run, author: author,
+                directory: directory, structural: true)
         }
 
         // Before the review: tests that can't compile come straight back, without using up a review round.
@@ -191,10 +237,19 @@ extension Reconciler {
             or comment what to change and add harness:retry.
             """ : ""
         await tracker.comment(on: node.ticket, """
-            🧪 Acceptance tests written on branch \(workspace.branch(for: node.id)) in suite \(node.spec.testTarget):
+            🧪 Acceptance tests written on branch \(workspace.branch(for: node.id)) in suite \(testSuite):
             \(Self.testListing(testFiles, in: directory))\(Self.updatedTestsNote(updatedOtherTests))\(Self.assumptionsNote("Assumptions this work rests on", await ledger.workingState().assumptions(for: node.id)))\(reviewNote)
             """)
         return "\(node.displayName) acceptance tests written on branch \(workspace.branch(for: node.id)) → " + (review ? "waiting for review" : "Ready")
+    }
+
+    private func restoreReturnedTests(_ node: NodeState) async throws -> TestFileRestoration {
+        if node.leafTestLayout == .feature {
+            return try await workspace.createWorktree(for: node.id, keepingTestFiles: node.testFiles ?? [],
+                                                      updatedTests: node.updatedOtherTests)
+        }
+        let paths = [workspace.testFolder(for: node.spec)] + node.updatedOtherTests
+        return TestFileRestoration(directory: try await workspace.createWorktree(for: node.id, keeping: paths))
     }
 
     /// A failed run (it ran out of time, say) keeps what it wrote as a draft the next run continues, rather than
@@ -360,7 +415,8 @@ extension Reconciler {
         node: NodeState,
         run: RunID,
         author: Participant,
-        directory: URL
+        directory: URL,
+        structural: Bool = false
     ) async throws -> String {
         let mistakes = diagnostics.filter { $0.classification == .testAuthorMistake }
         guard let first = mistakes.first else {
@@ -374,20 +430,34 @@ extension Reconciler {
         let summary = "\(first.file):\(first.line): \(first.message)"
         // Tests that compile but would fail on a busy machine come back the same way as tests that don't compile.
         let breaksRules = mistakes.allSatisfy(\.breaksTestRules)
-        let problem = breaksRules ? "break the test rules" : "don't compile"
+        let problem: String
+        let detailsHeading: String
+        let outcome: String
+        if structural {
+            problem = "fail the feature-layout checks"
+            detailsHeading = "The acceptance tests fail the feature-layout checks:"
+            outcome = "acceptance tests failed feature-layout checks"
+        } else if breaksRules {
+            problem = "break the test rules"
+            detailsHeading = "The acceptance tests break the test rules (they must pass on a busy machine):"
+            outcome = "acceptance tests broke the test rules"
+        } else {
+            problem = "don't compile"
+            detailsHeading = "The acceptance tests didn't compile:"
+            outcome = "acceptance tests did not compile"
+        }
         let own = workspace.testFolder(for: node.spec) + "/"
-        let clashes = mistakes.contains { diagnostic in
+        let clashes = !structural && mistakes.contains { diagnostic in
             node.recordedTests.map { !Set($0.files).contains(diagnostic.file) } ?? !diagnostic.file.hasPrefix(own)
         }
             ? "\n\nErrors in other test files mean your tests declare names those files also declare. All test files "
                 + "compile together: make your helper types `private`, or nest them inside your suite."
             : ""
-        let details = (breaksRules ? "The acceptance tests break the test rules (they must pass on a busy machine):\n"
-                                   : "The acceptance tests didn't compile:\n")
-            + Self.uniqueLines(mistakes.map { "\($0.file):\($0.line): \($0.message)" }).prefix(20).joined(separator: "\n")
-            + clashes
+        let lines = Self.uniqueLines(mistakes.map { "\($0.file):\($0.line): \($0.message)" })
+        let listed = (structural ? lines[...] : lines.prefix(20)).joined(separator: "\n")
+        let details = "\(detailsHeading)\n\(listed)\(clashes)"
         let evidence = Evidence(
-            check: "acceptance-test compilation",
+            check: structural ? "acceptance-test structure" : "acceptance-test compilation",
             passed: false,
             summary: summary,
             specHash: node.spec.specHash,
@@ -418,7 +488,7 @@ extension Reconciler {
         let reachedLimit = earlierFailures + 1 >= policy.maxAttempts
         let reason = "Acceptance tests \(problem). First error: \(summary)"
         var kinds: [EventKind] = [
-            .runFinished(run: run, outcome: breaksRules ? "acceptance tests broke the test rules" : "acceptance tests did not compile"),
+            .runFinished(run: run, outcome: outcome),
             .expectedAPIReported(report.expectedAPI),
             .assumptionsReported(role: .testAuthor, assumptions: assumptions),
             .acceptanceTestPreflightFailed(evidence),
@@ -429,7 +499,6 @@ extension Reconciler {
         try await write(node.id, by: author, kinds)
 
         let files = Set(mistakes.map(\.file)).sorted()
-        let listed = Self.uniqueLines(mistakes.map { "\($0.file):\($0.line): \($0.message)" }).prefix(20).joined(separator: "\n")
         let heading = reachedLimit
             ? "\(Self.needsInputMarker): Acceptance tests \(problem)."
             : "↩️ Acceptance tests \(problem); returned to the test author."
@@ -437,7 +506,7 @@ extension Reconciler {
             \(heading)
             Affected test files: \(files.joined(separator: ", "))
             \(listed)
-            Full \(breaksRules ? "preflight" : "compiler") log: \(artifact.path)
+            Full \(structural || breaksRules ? "preflight" : "compiler") log: \(artifact.path)
             \(reachedLimit ? "Fix the tests or comment with guidance, then add harness:retry." : "The test author will rerun with these diagnostics.")
             """)
         return reachedLimit

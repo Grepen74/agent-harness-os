@@ -337,7 +337,7 @@ import Testing
 
     private func supportedPaths() throws -> Set<String> {
         let config = try RepoConfig.parse(Self.completeConfig).config
-        return Self.paths(in: try object(config.json))
+        return Self.paths(in: try object(config.json)).union(["leafTests.layout"])
     }
 
     private static func paths(

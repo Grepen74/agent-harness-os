@@ -84,7 +84,7 @@ a human (doc 02 §8, pushing back).
 
 | Question | Answer |
 |---|---|
-| Where do the leaf's acceptance tests live? | In a test target that belongs to **the node** (not to one component) and may use all components in its touch set. It tests the behaviour across them. |
+| Where do the leaf's acceptance tests live? | They belong to **the node** and may exercise all components in its touch set. In a shared test target, `leafTests.layout` chooses a ticket-named folder (`ticket`, the default) or a behaviour-named feature folder (`feature`). |
 | What may the implementer not change? | That node's test files, and the test files of every other node. Their fingerprint is fixed when they are written. |
 | What does the evidence record? | The exact commit it was checked on. A commit covers every component at once, so "which versions were tested together" is never ambiguous. |
 | What happens to a node's tests after it is proven? | They stay. From then on they guard that behaviour against every later change (§5). |
@@ -239,6 +239,14 @@ The [simulator](AgentOS/HarnessApp) shows this in miniature with a real git repo
 
 Not simulated: scheduling by touch set (layer 1), multiple repos and their integration nodes, batching, and
 review gates before landing.
+
+In an existing repo with a shared test target, the harness records `leafTests.layout` once, when a
+node first authors tests. `ticket` (the default, also used by older nodes) puts them in a ticket-named
+folder and suite. `feature` puts them in a behaviour-named folder and suite, with a ticket marker on
+the suite declaration. The ledger records the suite and the files it owns in either layout. Returned
+feature tests are carried forward only where the latest landing branch has no file or identical
+content; for a taken path, the author chooses a new name. A person, not an agent, moves existing ticket
+folders and adds markers if the repo adopts feature layout.
 
 ## 10. Open questions
 

@@ -126,6 +126,15 @@ and policy: no restart needed, and agents continue with the new config after the
 `main`. It writes into your checkout only when you ask it to, never commits, and agents never edit the files
 that steer the harness (the config, AGENTS.md, CONTRIBUTING, CODEOWNERS): otherwise they could raise their own limits.
 
+**Leaf acceptance-test layout** in the Policy pane shows the effective `leafTests.layout` and its source.
+In `.agentos/config.json`, `"ticket"` and `"feature"` are accepted; omission uses the harness default
+`"ticket"`, while either explicit value is repo-sourced. Any other value produces a readiness blocker
+naming the invalid value and both allowed values; the effective layout stays `"ticket"`.
+Each node records its layout in the ledger when its first test author run starts. Retries, tests returned
+by preflight or review, app restarts, `harness:retest` and later config changes keep that choice.
+Nodes without a recorded choice, including older ledgers, use `"ticket"`; new nodes from a replan choose
+when their own first test author run starts. The simulator stays on `"ticket"`.
+
 **Avoid building overlapping work at the same time** is on by default in **Settings**, including when
 loading settings saved before it existed. A repo may turn it on with `limits.avoidOverlappingWork: true`,
 but cannot turn it off when the harness has it on. The Policy pane shows **On** or **Off** and its source:
