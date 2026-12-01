@@ -92,6 +92,11 @@ public struct NodeState: Sendable, Identifiable {
     public var links: [TypedLink] = []
     public var children: [NodeID] = []
     public var recordedTests: AcceptanceTestRecord?
+    fileprivate var chosenLeafTestLayout: LeafTestLayout?
+    fileprivate var hasStartedTestAuthor = false
+    /// Older nodes without a layout event keep the historical ticket layout.
+    public var leafTestLayout: LeafTestLayout { chosenLeafTestLayout ?? .ticket }
+    var needsLeafTestLayoutChoice: Bool { chosenLeafTestLayout == nil && !hasStartedTestAuthor }
     public var testsDigest: String?
     public var requirementBranch: String?
     public var requirementBranchObservation: RequirementBranchObservation?
@@ -202,6 +207,10 @@ public struct WorkingState: Sendable {
     public private(set) var mainFetchWarning: String?
     /// Why the last round stopped the harness, until a later round runs without stopping.
     public private(set) var safeStop: String?
+    /// The move this ledger was sealed for: the harness for the repo now runs on another Mac.
+    public private(set) var movedAway: String?
+    /// Where storage paths the ledger recorded on earlier Macs are now.
+    public private(set) var storagePaths = StoragePaths()
     public private(set) var catchUpConflict: CatchUpConflict?
     public private(set) var lastCatchUpSuccess: CatchUpSuccess?
 
@@ -322,6 +331,8 @@ public struct WorkingState: Sendable {
             var node = NodeState(spec: spec, ticket: old.ticket, version: record.position)
             node.clarifications = old.clarifications
             node.latestRun = old.latestRun
+            node.chosenLeafTestLayout = old.chosenLeafTestLayout
+            node.hasStartedTestAuthor = old.hasStartedTestAuthor
             node.children = old.children
             node.overlapHold = old.overlapHold
             node.requirementBranch = old.requirementBranch
@@ -386,6 +397,14 @@ public struct WorkingState: Sendable {
             mainFetchWarning = warning
         case .safeStopChanged(let reason):
             safeStop = reason
+        case .harnessMoveSealed(let move, let root):
+            movedAway = move
+            storagePaths.sealed(at: root)
+        case .harnessMoveImported(_, let root, _):
+            movedAway = nil
+            storagePaths.moved(to: root)
+            // Checked on the other Mac: its log isn't here, and this Mac's tools may differ.
+            baseline = nil
         case .catchUpConflicted(let main, let files, let tickets):
             catchUpConflict = CatchUpConflict(mainSHA: main, files: files, tickets: tickets)
         case .catchUpSucceeded(let main, let tip, let method):
@@ -502,6 +521,8 @@ public struct WorkingState: Sendable {
         case .testsRecorded(let files, let suite):
             node.recordedTests = AcceptanceTestRecord(files: files, suite: suite)
             node.testsDigest = nil
+        case .leafTestLayoutChosen(let layout):
+            if node.chosenLeafTestLayout == nil { node.chosenLeafTestLayout = layout }
         case .testsFixed(let digest):
             node.testsDigest = digest
             node.testDraft = nil
@@ -556,7 +577,10 @@ public struct WorkingState: Sendable {
             if role != .verifier { node.startedAgentRuns.insert(run) }
             if role == .testAuthor || role == .implementer { node.agentRunsSinceHuman += 1 }
             // The new run took the draft over: it keeps its own if it fails too.
-            if role == .testAuthor { node.testDraft = nil }
+            if role == .testAuthor {
+                node.testDraft = nil
+                node.hasStartedTestAuthor = true
+            }
         case .runFinished(let run, let outcome):
             if node.latestRun?.run == run { node.latestRun?.outcome = outcome }
             if let active = node.activeRun, active.run == run, active.role == .testAuthor || active.role == .implementer,

@@ -6,6 +6,12 @@ import Foundation
 public protocol HarnessSession: AnyObject, Sendable {
     var reconciler: Reconciler { get }
     func step() async -> RoundReport
+    /// Nothing runs any more: Run is off and every step has finished, or the window is closing.
+    func becameIdle() async
+}
+
+extension HarnessSession {
+    public func becameIdle() async {}
 }
 
 extension Reconciler: HarnessSession {
@@ -137,6 +143,7 @@ public final class HarnessLifecycleController {
         await waitForRound()
         await session?.reconciler.waitForAgents()
         letMacSleep()
+        await session?.becameIdle()
     }
 
     private func keepAwake() {
@@ -152,15 +159,16 @@ public final class HarnessLifecycleController {
     private func keepAwakeUntilIdle() {
         guard keepingAwake != nil, awakeUntilIdle == nil else { return }
         let round = roundTask
-        let reconciler = session?.reconciler
+        let session = session
         awakeUntilIdle = Task { [weak self] in
             await round?.value
             await self?.waitForRound()
-            await reconciler?.waitForAgents()
+            await session?.reconciler.waitForAgents()
             guard !Task.isCancelled, let self else { return }
             self.awakeUntilIdle = nil
             guard !self.isRunning, !self.isBusy else { return }
             self.letMacSleep()
+            await session?.becameIdle()
         }
     }
 

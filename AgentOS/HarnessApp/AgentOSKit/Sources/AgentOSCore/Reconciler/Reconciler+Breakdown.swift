@@ -161,6 +161,7 @@ extension Reconciler {
         var unmatched = old
         var specs: [NodeSpec] = []
         var kept: [NodeSpec] = []
+        var newIndices: [Int] = []
         for spec in proposed {
             if proposed.count > 1, let match = unmatched.firstIndex(where: { $0.spec.specHash == spec.specHash }) {
                 var revised = spec
@@ -169,12 +170,17 @@ extension Reconciler {
                 specs.append(revised)
                 unmatched.remove(at: match)
             } else {
+                newIndices.append(specs.count)
                 specs.append(spec)
             }
         }
-        var used = Set(kept.map(\.id))
+        // A dropped node's ledger history still belongs to it, including its chosen test layout.
+        var used = Set(await ledger.allRecords().flatMap { record -> [String] in
+            guard case .nodeCreated(let spec, let ticket) = record.event.kind else { return [] }
+            return [spec.id, ticket]
+        })
         var next = proposed.count + old.count
-        for index in specs.indices where !kept.contains(where: { $0.id == specs[index].id }) {
+        for index in newIndices {
             while used.contains(specs[index].id) {
                 next += 1
                 specs[index].id = "\(node.id).\(next)"

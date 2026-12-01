@@ -24,6 +24,7 @@ final class RepositoryModel: HarnessActions {
     var canWork: Bool { session != nil }
     /// Only a missing or old baseline keeps agents from starting, so Run can run the baseline first.
     private(set) var canRunAfterBaseline = false
+    @ObservationIgnored private var storagePaths = StoragePaths()
     @ObservationIgnored private var location: RepositoryLocation?
     /// Settings changed while a scan was running.
     @ObservationIgnored private var rescanAgain = false
@@ -37,11 +38,15 @@ final class RepositoryModel: HarnessActions {
     /// What `tracker` was made for: the scan's choice and the GitHub account from Settings.
     @ObservationIgnored private var trackerMadeFor: (choice: TrackerChoice, account: String?)?
     @ObservationIgnored private var session: RepositorySession?
+    /// One harness runs the repo at a time while its tickets are on GitHub, where other Macs read them too.
+    @ObservationIgnored private var lease: RepositoryLease?
     @ObservationIgnored private var recovered = false
     /// A scan is under way (until its session has started and tickets are read); `view.isScanning` only covers the
     /// readiness scan itself, so the findings don't wait for GitHub.
     @ObservationIgnored private var scanInProgress = false
     @ObservationIgnored private var isClosed = false
+    /// An export or import has the repo's storage: no scan opens the ledger until it is finished.
+    private(set) var isMoving = false
     /// Owns Run and the session's agents across rounds: pausing, draining before a new session, closing.
     @ObservationIgnored private let lifecycle = HarnessLifecycleController(session: nil)
     @ObservationIgnored private let scanner = ReadinessScanner()
@@ -60,7 +65,7 @@ final class RepositoryModel: HarnessActions {
     private var human: Participant { .human(view.you.isEmpty ? NSUserName() : view.you) }
 
     func rescan() async {
-        guard !isClosed else { return }
+        guard !isClosed, !isMoving else { return }
         guard !scanInProgress else {
             rescanAgain = true
             return
@@ -102,6 +107,17 @@ final class RepositoryModel: HarnessActions {
         root = location.root
         do {
             let ledger = try await openLedger(location.identity)
+            let unfinishedMove = storage.flatMap { HarnessMove.importBlocker(storage: $0) }
+            let sealedMove = HarnessMove.blocker(await ledger.workingState())
+            if let moved = unfinishedMove ?? sealedMove {
+                // Sealed, or a move still coming in: nothing is recorded or recovered, no scan or session.
+                view.isScanning = false
+                startBlockers = [moved]
+                canRunAfterBaseline = false
+                view.unrecordedSafeStop = moved
+                log("⛔️ \(moved)")
+                return
+            }
             let chainProblem = await ledger.chainProblem()?.problem
             if !recovered, chainProblem == nil {
                 let notes = try await RepositorySession.recoverInterruptedRuns(in: ledger)
@@ -150,20 +166,29 @@ final class RepositoryModel: HarnessActions {
             try await lifecycle.replaceSession { [self] in
                 session = nil
                 canRunAfterBaseline = false
-                guard !isClosed, let storage else { return nil }
+                guard !isClosed, let storage else {
+                    await lease?.release()
+                    return nil
+                }
                 var blockers = RepositorySession.blockers(result.scan)
                 let copilot = CopilotCLI.locate()
                 if copilot == nil { blockers.append("Copilot CLI not found") }
                 if let chainBlocker { blockers.append(chainBlocker) }
                 guard blockers.isEmpty, let config = result.config, let copilot else {
+                    // No session to run the repo, so another Mac's harness may.
+                    await lease?.release()
                     startBlockers = blockers
                     canRunAfterBaseline = copilot != nil && result.config != nil && chainBlocker == nil
                         && RepositorySession.onlyBaselineBlocks(result.scan, baseline: baseline)
                     return nil
                 }
+                let shared = tracker is GitHubIssuesTracker
+                if !shared { await lease?.release() }
+                if shared, lease == nil { lease = await RepositoryLease.forRepository(at: location.root, storage: storage) }
                 session = try RepositorySession(
                     location: location, storage: storage, ledger: ledger, config: config, policy: result.policy,
-                    team: RepositorySession.copilotTeam(executable: copilot, policy: result.policy), tracker: tracker)
+                    team: RepositorySession.copilotTeam(executable: copilot, policy: result.policy), tracker: tracker,
+                    lease: shared ? lease : nil)
                 startBlockers = []
                 return session
             }
@@ -190,6 +215,8 @@ final class RepositoryModel: HarnessActions {
         showsActivity = false
         isBusy = false
         view.unrecordedSafeStop = report.safeStop
+        let heldElsewhere = await session?.runHeldElsewhere()
+        view.offersRunTakeOver = report.safeStop != nil && heldElsewhere != nil
         if let stop = report.safeStop {
             log("⛔️ \(stop)")
             setRunning(false)
@@ -235,6 +262,21 @@ final class RepositoryModel: HarnessActions {
         do { try await session.reconciler.stopRun(run, by: person) }
         catch { log("Couldn't stop \(run): \(error)") }
         await refresh()
+    }
+
+    /// A person takes the repo over from the harness on another Mac (Needs attention, after confirming), then Run.
+    func takeOverRun() async {
+        guard let session else { return }
+        do {
+            try await session.takeOverLease()
+        } catch {
+            log("⛔️ \(error)")
+            return
+        }
+        log("🧑‍🔧 \(view.you) took this repo over from the harness on the other Mac.")
+        view.unrecordedSafeStop = nil
+        view.offersRunTakeOver = false
+        setRunning(true)
     }
 
     /// Stops Run and waits for a round already under way and for every agent the session started.
@@ -317,7 +359,71 @@ final class RepositoryModel: HarnessActions {
         await rescan()
     }
 
-    func open(_ path: String) { NSWorkspace.shared.open(URL(filePath: path)) }
+    /// Recorded paths name the storage folder of the Mac they were recorded on; after a move, the files are here.
+    func open(_ path: String) { NSWorkspace.shared.open(URL(filePath: storagePaths.resolve(path))) }
+
+    // MARK: Moving to another Mac
+
+    /// Why this window can't hand the repo's storage to an export or import right now.
+    func moveRefusal() async -> String? {
+        if isMoving { return "A move is already under way in this window." }
+        if isClosed { return "The window is closing." }
+        if location == nil || scanInProgress { return "The repo is being scanned: try again in a moment." }
+        if view.isRunningBaseline { return "The baseline is running: wait for it to finish." }
+        if let busy = await session?.reconciler.busyNodes, !busy.isEmpty {
+            return "Agents are working on \(busy.sorted().joined(separator: ", ")): stop Run and let them finish first."
+        }
+        return nil
+    }
+
+    /// Seals this Mac's ledger for the repo and writes a move folder into `parent` (File → Export Harness…).
+    func exportHarness(to parent: URL) async throws -> HarnessMove.Exported {
+        let person = person
+        return try await withStorageReleased { try await HarnessMove.export($0, to: parent, by: person) }
+    }
+
+    /// Brings the move in `folder` into this window's clone (File → Import Harness…).
+    func importHarness(from folder: URL) async throws -> HarnessMove.Imported {
+        let person = person
+        return try await withStorageReleased { try await HarnessMove.importFolder(folder, into: $0, by: person) }
+    }
+
+    private var person: String { view.you.isEmpty ? NSUserName() : view.you }
+
+    /// Drains the session and lets go of the ledger and the storage lock while `work` (an export or import, which
+    /// takes the lock itself) runs, then opens the repo's ledger again (the moved one, after an import) and rescans.
+    private func withStorageReleased<T>(_ work: (RepositoryLocation) async throws -> T) async throws -> T {
+        if let refusal = await moveRefusal() { throw HarnessMove.Refused(refusal) }
+        guard let location else { throw HarnessMove.Refused("The repo hasn't been scanned yet.") }
+        isMoving = true
+        startBlockers = ["Moving the harness…"]
+        canRunAfterBaseline = false
+        log("🧑‍🔧 \(person) is moving the harness for \(location.root.lastPathComponent): agents stopped.")
+        await stopAndWait()
+        try? await lifecycle.replaceSession { [self] in
+            await lease?.release()
+            lease = nil
+            session = nil
+            return nil
+        }
+        // Writes already handed to the ledger finish before the move reads it.
+        _ = await ledger?.chainProblem()
+        ledger = nil
+        tracker = nil
+        trackerMadeFor = nil
+        recovered = false
+        storageLock?.release()
+        storageLock = nil
+        let result: Result<T, any Error>
+        do { result = .success(try await work(location)) } catch { result = .failure(error) }
+        isMoving = false
+        view.unrecordedSafeStop = nil
+        if !isClosed, let reopened = try? await openLedger(location.identity) {
+            await ledgerSession?.restore(from: reopened)
+        }
+        await rescan()
+        return try result.get()
+    }
 
     func openRepoConfig() {
         guard let root else { return }
@@ -373,6 +479,7 @@ final class RepositoryModel: HarnessActions {
             throw error
         }
         adopt(ledger, identity: identity)
+        storagePaths = await ledger.workingState().storagePaths
         if let report = await ledger.chainProblem(), let problem = report.problem {
             view.chain = report
             view.unrecordedSafeStop = Reconciler.integritySafeStop(problem)
@@ -413,6 +520,7 @@ final class RepositoryModel: HarnessActions {
             for problem in await tracker.takeProblems() { log("⚠️ Tracker: \(problem)") }
         }
         await ledgerSession?.refresh()
+        if let ledger { storagePaths = await ledger.workingState().storagePaths }
     }
 
     private func log(_ message: String) {

@@ -143,6 +143,7 @@ public struct EffectivePolicy: Sendable, Equatable {
         result.maxParallelAgents = harness.maxParallelAgents
         result.overrideHarness = harness
         result.repoDisabledTokens = repo?.signals?.disable ?? []
+        result.resolveLeafTestLayout(repo?.leafTests?.layout)
 
         func refuse(_ title: String, _ detail: String) {
             result.problems.append(Finding(check: "config.policy", severity: .blocker, title: title, detail: detail,

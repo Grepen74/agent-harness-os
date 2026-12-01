@@ -7,6 +7,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
     case gateOpened, phaseChanged, flagSet, flagCleared, attemptsReset
     case overlapHoldStarted, overlapHoldEnded
     case testsRecorded, testsFixed, testUpdatesApproved, otherTestsUpdated, reviewRecorded, humanReviewRequested, humanReviewApproved
+    case leafTestLayoutChosen
     case requirementBranchCreated
     case requirementBranchObserved, requirementCatchUpConflicted
     case requirementBranchContainmentObserved
@@ -27,7 +28,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
     case landingBatchSplit, landingBatchOwnersRemoved
     case questionsRaised, assumptionsReported, suggestionsReported, questionsAnswered, externalDependencyResolved
     case ticketClosed, ticketReopened, readinessScanned, baselineChecked
-    case mainFetchWarningChanged, safeStopChanged, ledgerCutBack
+    case mainFetchWarningChanged, safeStopChanged, ledgerCutBack, harnessMoveSealed, harnessMoveImported
     case catchUpConflicted, catchUpSucceeded, caughtUp
 
     public init(_ kind: EventKind) {
@@ -55,6 +56,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
         case .overlapHoldStarted: self = .overlapHoldStarted
         case .overlapHoldEnded: self = .overlapHoldEnded
         case .testsRecorded: self = .testsRecorded
+        case .leafTestLayoutChosen: self = .leafTestLayoutChosen
         case .testsFixed: self = .testsFixed
         case .testUpdatesApproved: self = .testUpdatesApproved
         case .requirementBranchCreated: self = .requirementBranchCreated
@@ -120,6 +122,8 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
         case .mainFetchWarningChanged: self = .mainFetchWarningChanged
         case .safeStopChanged: self = .safeStopChanged
         case .ledgerCutBack: self = .ledgerCutBack
+        case .harnessMoveSealed: self = .harnessMoveSealed
+        case .harnessMoveImported: self = .harnessMoveImported
         case .catchUpConflicted: self = .catchUpConflicted
         case .catchUpSucceeded: self = .catchUpSucceeded
         case .caughtUp: self = .caughtUp

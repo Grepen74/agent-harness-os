@@ -45,6 +45,11 @@ public protocol Workspace: Sendable {
     /// Like `createWorktree(for:)`, but `paths` (folders or files) hold what the leaf's branch last had there:
     /// tests that came back are fixed where they are, not rewritten from nothing.
     func createWorktree(for id: NodeID, keeping paths: [String]) async throws -> URL
+    /// Keeps recorded tests only where they do not replace different landed content.
+    func createWorktree(for id: NodeID, keepingTestFiles files: [String], updatedTests: [String]) async throws
+        -> TestFileRestoration
+    /// Releases the earlier committed version once returned tests have been recommitted or abandoned.
+    func forgetReturnedTestSource(for id: NodeID) async throws
     func removeWorktree(for id: NodeID) async throws
 
     /// Commits everything in the working copy as the given run. Returns the new commit, or nil if nothing changed.
@@ -152,6 +157,13 @@ public extension Workspace {
         updatableTestAreas.contains { !$0.isEmpty && path.hasPrefix($0) }
     }
     func createWorktree(for id: NodeID, keeping paths: [String]) async throws -> URL { try await createWorktree(for: id) }
+    func createWorktree(for id: NodeID, keepingTestFiles files: [String], updatedTests: [String]) async throws
+        -> TestFileRestoration {
+        // Workspaces without independent landing changes can keep their existing retention behavior.
+        let directory = try await createWorktree(for: id, keeping: files + updatedTests)
+        return TestFileRestoration(directory: directory, restoredFiles: files)
+    }
+    func forgetReturnedTestSource(for id: NodeID) async throws {}
     func discardChanges(keeping paths: [String], in directory: URL) async throws {}
     func saveUnfinishedWork(_ directory: URL, for id: NodeID) async throws -> [String] { [] }
     func restoreUnfinishedWork(for id: NodeID, in directory: URL) async throws -> [String] { [] }

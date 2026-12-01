@@ -50,6 +50,7 @@ private actor FakeGitHub: GitHubTransport {
         update(number) { $0["updated_at"] = "2025-01-02T00:00:0\(id % 10)Z" }
     }
 
+    func setUpdated(_ number: Int, _ value: String) { update(number) { $0["updated_at"] = value } }
     func setFailCreating(_ value: Bool) { failCreating = value }
     func answerEdits(yieldsPerRequest yields: Int = 0) {
         answersEdits = true
@@ -355,6 +356,18 @@ private actor FakeGitHub: GitHubTransport {
         #expect(comments.map(\.author) == [.human("alice"), .reconciler])
         #expect(comments.map(\.text) == ["Please make it blue", "On it"])
         #expect(comments.first?.id == UUID(uuidString: "00000000-0000-0000-0000-0000000001F4"))
+    }
+
+    @Test func aCommentTheHarnessPostsIsReadBackEvenIfTheIssueSeemsUnchanged() async {
+        let github = FakeGitHub()
+        await github.add(issue: 1, body: "x")
+        let tracker = tracker(github)
+        #expect(await tracker.ticket("GH-1")?.comments.isEmpty == true)
+
+        await tracker.comment(on: "GH-1", "Claimed")
+        // GitHub's updated_at has a one-second grain: a comment in the same second leaves it as it was.
+        await github.setUpdated(1, "2025-01-01T00:00:00Z")
+        #expect(await tracker.ticket("GH-1")?.comments.map(\.text) == ["Claimed"])
     }
 
     @Test func statusIsALabelChangedOnlyWhenItChanges() async {

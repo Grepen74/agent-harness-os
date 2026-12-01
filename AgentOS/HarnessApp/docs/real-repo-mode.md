@@ -102,7 +102,7 @@ marked in Process. Node selection and the stage filter are shared window UI stat
 |---|---|---|
 | Repo | Created by the harness, `Package.swift` generated | Exists. The harness never restructures it, so it must **discover** how it's built |
 | Build and test | `swift test`, hard-coded | Commands from the repo config, e.g. `xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 14,OS=18.6'` |
-| A leaf's tests | A new test target per leaf | Files in an **existing** test target, in the leaf's own folder `<leafTests.folder>/<suite>`, as a suite named after the leaf (e.g. `WORK_1Tests`), run with `test.only` (e.g. `-only-testing:`; XCTest and Swift Testing). The protected-tests fingerprint covers that folder |
+| A leaf's tests | A new test target per leaf | Files in an **existing** test target: a ticket-named folder and suite by default, or a feature folder with a behaviour-named suite. `test.only` selects the suite; the protected-tests fingerprint covers the files recorded in the ledger (the ticket folder for older nodes without a record) |
 | Components (touch set) | `Sources/<Component>` folders | Detected: Swift package targets, Xcode targets, or top-level folders; listed in the repo config |
 | Agents | Scripted or Copilot CLI | Copilot CLI only. It already reads AGENTS.md and `.github/copilot-instructions.md` |
 | Working copies | Harness-owned folder | Git worktrees **outside** the repo folder; your own checkout is never touched |
@@ -256,9 +256,76 @@ latest stop of this session is shown before an older recorded one.
 
 A repo can be open in only one AgentOS window at a time: the first window takes a lock on the repo's storage
 (`harness.lock`). Another window or app instance opening the same repo shows "This repo is open in another
-AgentOS window or app" under the scan findings and can't run; close the repo there, then rescan. (Two
+AgentOS window or app" under the scan findings and can't run; close the repo there, then rescan. `agentos work`
+takes the same lock and exits while a window has the repo open. (Two
 harnesses writing to one ledger fork its chain.) The lock is released when the window closes or the app quits,
 also after a crash.
+
+**One harness per repo.** The same holds across Macs: with GitHub Issues as the tracker, only one harness runs
+a repo at a time, even when several Macs have it open with the same GitHub account. Each Mac keeps its own
+ledger, so two harnesses running one repo would both pick up the same `harness:go`, and neither would see the
+other's work, dependencies, or budgets. Before its first round, a harness takes the repo's lease: the ref
+`refs/agentos/lease` on `origin`, a commit naming the harness (`harness-id` in its storage) and its Mac, pushed
+with `--force-with-lease`, so only one of two harnesses taking it at once gets it. The harness renews the lease
+every 3 minutes while it runs, also while its agents finish after **Pause**, and gives it back when nothing
+runs any more or the window closes. A lease not renewed for 15 minutes (the Mac slept or was switched off) may
+be taken by another harness. Expiry compares the lease's time with the other Mac's clock, so it assumes the
+Macs' clocks agree to within a few minutes (macOS sets them from the network).
+
+When another Mac holds the lease, **Run** stops with "The harness on *Mac* runs this repo (it renewed its lease
+at *time*). One harness runs a repo at a time: take over Run only if that Mac no longer does." This stop isn't
+recorded in the ledger. **Take over Run…** under it takes the lease at once, after confirmation: the other
+harness stops at its next renewal (within 3 minutes), agents already running there finish there, and its
+ledger, with the work it recorded, stays on that Mac. If the remote can't be reached, the round does nothing and
+says why, and the next round tries again. Without GitHub Issues or an `origin` remote there's no lease. This
+keeps two Macs from working on one repo; working from several Macs on shared state needs one harness serving
+them (phase 11).
+
+**Moving to another Mac.** A repo's harness (its ledger, evidence, local tracker tickets, harness branches and
+leaves' working copies) can move to a Mac that wasn't restored from this one, with the repo cloned into any
+folder there. In the app, with the repo's window in front: **File → Export Harness to Another Mac…** on the old
+Mac, then **File → Import Harness from Another Mac…** on the new one (into the window in front, or a clone you
+choose, which then opens). The window stops Run and lets go of the repo's storage while the command runs, and
+refuses while agents or the baseline are running; a sheet with a spinner shows until the move is done, which can
+take minutes. Or, with AgentOS quit (or the repo's window closed) on both
+Macs:
+
+```
+old Mac:  agentos move export [<clone>] --to <folder>
+new Mac:  agentos move import <folder>/<repo>-<id>.agentos-move [<clone>]
+```
+
+Export first checks that every leaf's working copy has nothing that wouldn't move (uncommitted or untracked
+changes, a merge or rebase under way, commits no harness branch or remote-tracking branch holds), then seals this Mac's ledger with a
+`harnessMoveSealed` event of yours: from then on this Mac records nothing for the repo and its window says the
+harness moved. It writes a move folder: `manifest.json` (the move, the repo's first commit and remote, the seal's
+position and hash, every file's size and SHA-256, the refs, where each leaf started, the working copies), the
+ledger as it is, `tracker.json`, `artifacts/`, and `refs.bundle` (a git bundle of `refs/heads/agentos/*` and
+`refs/agentos/keeping/*`, plus the commit of each detached working copy, since the new clone may not get it
+from `origin`). It also records the move as pending on `origin` (`refs/agentos/moves/<move>`).
+
+Import checks the folder (only listed files, apart from `.DS_Store` and `._*` files macOS adds, which are
+ignored and never imported or exported; no links; sizes and hashes match), that the ledger's chain is intact
+and ends with the seal, and that the clone has the same first commit and `origin`. It refuses a clone whose
+harness already has work on this Mac (an earlier ledger without work is kept beside the new one as
+`ledger.before-move-<id>.jsonl`; differing tickets likewise as `tracker.before-move-<id>.json`) and refs,
+working-copy folders or evidence files in the way. Then it writes `move-in.json` (the move and this Mac's harness
+id) in the repo's storage, claims the move on `origin` with `--force-with-lease`, so only one Mac can bring a
+move in, and only after that installs the evidence, the refs (each leaf branch started again at its recorded
+starting commit, so landing finds it), the working copies and the ledger, and records `harnessMoveImported` with the new storage folder and harness id.
+Paths the ledger recorded under the old Mac's storage folder (check logs, screenshots) open from the new one.
+Both commands need `origin`; nothing is decided without it.
+
+Not moved: the baseline (run it again on the new Mac), harness settings (set them again), snapshots, trash and
+caches. Run either one again after an interruption: export reuses or rewrites the folder for the same
+move. While `move-in.json` is there, neither the app nor `agentos work` runs the repo; running the same import
+again finishes it (a leaf branch still at its start, a working copy git didn't finish and set-asides are done
+again; a working copy that was here before the import is never removed, and the import stops if it has
+changes) and removes the file. A file whose import never claimed its move is dropped when you import any folder
+of it again; if `origin` answers that the move isn't this Mac's, the file is removed and nothing of the move was
+installed. A sealed Mac can't be unsealed: if the folder is lost, export again on
+the old Mac. The old Mac's lease is released when its harness stops; if it was still held, the new Mac's first
+round waits until it expires (15 minutes) or you take over Run.
 
 If the ledger's chain is broken anyway (for example, by two writers before this lock existed), or a line can't be
 read, the **Ledger** pane offers **Cut back to intact part…**. After confirmation, the harness stops, keeps the
@@ -513,7 +580,8 @@ is configured, Copilot CLI chooses its own default. Display titles are not confi
 | `checks[].command` | String: shell command for the check | Required for each check object | Runs after tests, in array order; failure stops the check run |
 | `leafTests` | Object naming the existing acceptance-test target and folder | Missing is a blocker for agents; not required for baseline alone | Agents need an existing test target; the harness does not restructure the repo |
 | `leafTests.target` | String: existing acceptance-test target name | Required when `leafTests` is present | Must identify the target leaves add their tests to |
-| `leafTests.folder` | String: repository-relative path to the acceptance-test folder | Required when `leafTests` is present | Each leaf writes only its own suite subfolder; approved tests are protected |
+| `leafTests.folder` | String: repository-relative path to the acceptance-test area | Required when `leafTests` is present | Holds ticket-named subfolders or shared feature folders; approved tests are protected |
+| `leafTests.layout` | String: `"ticket"` or `"feature"` | Harness default `"ticket"` | Chosen once per node. Any other value is a `config.leafTests.layout` readiness blocker naming the invalid value and both allowed values; the effective layout stays `"ticket"` |
 | `leafTests.updatable` | Array of repository-relative folders holding other existing tests (say, other test targets) | Only `leafTests.folder` | Where the test author may update other work's tests a criterion deliberately changes or a person approved for this ticket; nobody else may change tests there. The repo's top folder, absolute paths and `..` are ignored |
 | `components` | Array of strings naming source components or repository paths for touch sets | Empty component list | None; declares existing components available to breakdown |
 | `landing` | Retired landing configuration object | Requirement-scoped branches | Remove this obsolete object |
@@ -642,7 +710,26 @@ The strictest level among the overall policy and every declared or actually chan
 A lower repo level, including an area below the overall level, is a start blocker. The effective
 Review level and Reviewer rows each retain their own harness/repo source.
 
-Before the acceptance-test review, the Swift files in the leaf's test folder are checked against the test
+**Choosing a node's acceptance-test layout.** The Policy pane's **Leaf acceptance-test layout** row
+shows the effective `leafTests.layout` and its provenance: *repo* for an explicit valid `"ticket"` or
+`"feature"`, or *harness* for the omitted `"ticket"` default. An invalid value blocks readiness and
+leaves the effective layout at `"ticket"`; fix the config to use one of the allowed values, then rescan.
+When a node's first test author run starts, a ledger event records the layout in effect for that node.
+Retries, tests returned by preflight or review, replay after an app restart, `harness:retest` and later
+changes to `leafTests.layout` keep the recorded choice; changing the setting never moves started work.
+Nodes without a layout event, including nodes in older ledgers, use `"ticket"` without rewriting their
+history or hash chain. New nodes created by a replan choose independently at their own first test author
+run; retained nodes keep their choice. Simulator nodes always use `"ticket"`.
+
+In `"ticket"` layout the suite and folder are named after the ticket, for example
+`<leafTests.folder>/WORK_1Tests/`. In `"feature"` layout the author adds new files in a behaviour-named
+folder under `leafTests.folder`, reusing a fitting folder when possible. A suite such as `SlotRefillTests`
+is declared in `SlotRefillTests.swift` with its ticket key: `@Suite(.ticket("WORK-1"))` in Swift Testing
+or `// Ticket: WORK-1` directly above the declaration in XCTest. The ledger records the suite name and
+the leaf's own files in both layouts. Changing the setting doesn't migrate old tests: a person, not an
+agent, moves existing ticket folders and adds source markers.
+
+Before the acceptance-test review, the leaf's Swift test files are checked against the test
 rules: no fixed sleeps, delayed dispatches, time limits or assertions on how long something took, and no
 equality comparison of a whole `allCases` list. Such tests pass alone but fail on a busy machine, or fail
 every later ticket, so they go back to the test author ("break the test rules") without a review round,
@@ -658,7 +745,8 @@ tests passed, or that a review sent back, don't use it up.
 The test author builds and runs its own suite before finishing. Where the API its tests expect doesn't exist
 yet, it adds placeholders (minimal bodies that compile, never a crash). Its new-behaviour tests should fail
 against them, and its own helpers (fakes, renderers) must work. The harness then throws away everything it
-changed outside the leaf's test folder (ignored build output stays) and commits only the tests. So helper
+changed outside the leaf's own tests (ignored build output stays) and commits only the tests. In feature
+layout those are newly added files in the test area and the leaf's earlier recorded files. So helper
 defects are found while writing the tests, not one implementer run at a time.
 The one exception is other work's existing tests that this ticket's criteria deliberately supersede (say a
 default that flips), or tests a person explicitly approved for this node. The test author's prompt lists those
@@ -740,9 +828,12 @@ for them, fixtures and helpers included, and the reviewer counts a change to ano
 a report as required by the ticket rather than asking for it to be reverted: GH-88's fixture fix was undone
 twice that way.
 Whenever tests come back (compiler errors, review findings, a broken-test report), the leaf's new branch
-starts from the landing branch with its earlier test folder restored, so the author fixes those tests in
-place rather than rewriting them blind. Other work's tests the earlier runs updated are restored and kept
-too, even when the fixing run doesn't list them again. `harness:retest` or a replan starts the tests over; feedback with
+starts from the latest landing branch. Ticket layout restores the entire ticket folder. Feature layout
+restores only recorded files where the path is absent or the landed file has identical bytes. When the
+path is taken, the landed file stays unchanged, the path is removed from the leaf's record, and the next
+author is told to choose another name. Other work's tests the earlier runs deliberately updated are
+restored and kept too, even when the fixing run doesn't list them again. `harness:retest` or a replan
+clears the record and starts the tests over without restoring earlier files; feedback with
 `harness:retry` keeps them, so the author applies the feedback to the earlier tests. Once the
 tests are fixed again, the implementer no longer gets those reports about the earlier tests, so it doesn't
 report a problem that's already been fixed.
@@ -872,6 +963,10 @@ The harness's state for a repo is private and lives outside the repo:
   ledger.jsonl     events, hash-chained
   ledger.removed-<date>.jsonl  lines moved out of the ledger when you cut it back to its intact part
   harness.lock     held by the one window that has this repo open (names its app and pid)
+  harness-id       this harness's id, named in the repo's lease on origin (refs/agentos/lease) and in moves
+  ledger.before-move-<id>.jsonl, tracker.before-move-<id>.json  this Mac's earlier ledger and tickets for the
+                   clone (with no work in them), kept when a move from another Mac was brought in
+  move-in.json     a move from another Mac being brought in; the harness doesn't run until the import finishes
   tracker.json     local tracker tickets (when no tracker adapter is configured)
   github-cache/    what was read per GitHub issue (comments.json; descriptions.json: last edit, label
                    events), each for the issue's updated_at, so a new launch reads again only the issues that
@@ -917,7 +1012,9 @@ config-driven checks, the local tracker (project key `WORK`) and the repo's ledg
   discarded before a rebase or rework. Every implementer run starts by rebasing the leaf onto the latest
   landing branch: its tests may have been written long before, and work landed since (often a dependency
   it waited for) must be there to build on. On a conflict the branch stays as it was and the landing queue
-  sends it to rework.
+  sends it to rework. If rework itself can't put the leaf's tests on the landing branch (they changed
+  files that conflict with work landed since), the rebase is aborted, the working copy is left clean on its
+  tests commit, and the leaf waits for a person with the conflicting files named; `harness:retry` tries again.
 - **Agents** get the repo's context in their prompt: the configured commands, where their tests go, and the
   protected paths. Only the test author's files in the leaf's own test folder, and older tests it updated
   and listed, are committed; whatever else it changed (placeholders to run its tests against) is thrown

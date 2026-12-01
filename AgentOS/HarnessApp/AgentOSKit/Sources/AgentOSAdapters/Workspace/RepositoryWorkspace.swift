@@ -14,7 +14,7 @@ import Synchronization
 ///
 /// Work starts from and lands on its top-level requirement's branch, created from the default branch.
 /// Landing moves only that branch ref (fast-forward, compare-and-swap); you merge it yourself.
-/// A leaf's acceptance tests are a folder (and suite) of its own in the configured existing test target.
+/// A leaf's acceptance tests use the configured existing test target.
 public struct RepositoryWorkspace: Workspace, MainTipRepository {
     public static let branchPrefix = "agentos/leaf/"
 
@@ -47,7 +47,7 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
         self.storage = storage
         self.config = config
         self.leafTests = RepoConfig.LeafTests(target: leafTests.target, folder: Self.trimmed(leafTests.folder),
-                                              updatable: leafTests.updatable?.map(Self.trimmed))
+                                              updatable: leafTests.updatable?.map(Self.trimmed), layout: leafTests.layout)
         self.landingBranch = landingBranch
         self.defaultBranch = defaultBranch
         self.protectedPaths = protectedPaths
@@ -103,26 +103,38 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
     }
 
     private func createWorktree(for id: NodeID, keepingPaths paths: [String]) async throws -> URL {
+        try await createWorktree(for: id, keepingPaths: paths, recordedFiles: nil).directory
+    }
+
+    public func createWorktree(for id: NodeID, keepingTestFiles files: [String], updatedTests: [String]) async throws
+        -> TestFileRestoration {
+        try await createWorktree(for: id, keepingPaths: updatedTests.map(Self.trimmed).filter { !$0.isEmpty },
+                                 recordedFiles: files)
+    }
+
+    private func createWorktree(for id: NodeID, keepingPaths paths: [String], recordedFiles: [String]?) async throws
+        -> TestFileRestoration {
         let landingBranch = try landingBranch(for: id)
         let directory = worktree(for: id)
         do {
-            try await setUpWorktree(at: directory, for: id, from: landingBranch, keepingPaths: paths)
+            return try await setUpWorktree(at: directory, for: id, from: landingBranch,
+                                           keepingPaths: paths, recordedFiles: recordedFiles)
         } catch let problem as WorkspaceProblem {
             throw problem
         } catch {
             throw WorkspaceProblem("couldn't set up the working copy for \(id): \(error)")
         }
-        return directory
     }
 
     private func setUpWorktree(at directory: URL, for id: NodeID, from landingBranch: String,
-                               keepingPaths paths: [String]) async throws {
+                               keepingPaths paths: [String], recordedFiles: [String]?) async throws -> TestFileRestoration {
         try await worktreeLock.withPermit {
             // -B moves the branch back to the landing branch, so the commit the kept paths come from is held in a ref
             // until they are back: a try that fails half way leaves it for the next one.
-            let keeping = keepingRef(for: id)
+            let keeping = recordedFiles == nil ? keepingRef(for: id) : returnedTestSourceRef(for: id)
+            let files = recordedFiles ?? []
             var previous: String?
-            if !paths.isEmpty {
+            if !paths.isEmpty || !files.isEmpty {
                 previous = try await commit(at: keeping)
                 if previous == nil, let tip = try await commit(at: branch(for: id)) {
                     try await git(["update-ref", keeping, tip], in: root)
@@ -132,17 +144,34 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
             try await removeWorktreeNow(for: id)
             try FileManager.default.createDirectory(at: worktreesDirectory, withIntermediateDirectories: true)
             try await git(["worktree", "add", "-q", "-B", branch(for: id), directory.path, landingBranch], in: root)
+            let earlierContents: [String: Data]
             if let previous {
-                for path in paths where !(try await git(["ls-tree", "--name-only", previous, "--", path], in: root)).isEmpty {
-                    _ = try await git(["checkout", previous, "--", path], in: directory)
-                }
+                earlierContents = try await recordedTestContents(files, at: previous)
+            } else {
+                earlierContents = [:]
             }
-            _ = try? await git(["update-ref", "-d", keeping], in: root)
+            let restoration = try Self.restoreTestFiles(recordedFiles: files, earlierContents: earlierContents,
+                                                        in: directory)
+            if !restoration.restoredFiles.isEmpty {
+                try await git(["--literal-pathspecs", "add", "-f", "--"] + restoration.restoredFiles, in: directory)
+            }
+            if let previous {
+                try await restoreUpdatedTests(paths, excluding: Set(files), from: previous, in: directory)
+            }
+            // A feature author can ask a question or be stopped before committing the restored files.
+            if recordedFiles == nil { _ = try? await git(["update-ref", "-d", keeping], in: root) }
+            return restoration
         }
     }
 
     /// Outside `refs/heads`, so it is never taken for a branch.
     private func keepingRef(for id: NodeID) -> String { Self.harnessRefPrefix + "keeping/" + id }
+
+    private func returnedTestSourceRef(for id: NodeID) -> String { Self.harnessRefPrefix + "returned-tests/" + id }
+
+    public func forgetReturnedTestSource(for id: NodeID) async throws {
+        try await git(["update-ref", "-d", returnedTestSourceRef(for: id)], in: root)
+    }
 
     /// The harness's refs that aren't branches. Another leaf's setup changes them while agents work.
     static let harnessRefPrefix = "refs/agentos/"
@@ -262,9 +291,16 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
             ? try JSONDecoder().decode(UIReviewEvidence.self, from: Data(contentsOf: evidenceFile)) : nil
         if var ui = evidence {
             func preserve(_ path: String, named name: String) throws -> String {
+                let root = directory.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+                var path = path
+                // Written into this working copy on the Mac the harness moved from: the same file here.
+                let marker = "/worktrees/\(directory.lastPathComponent)/"
+                if path.hasPrefix("/"), !path.hasPrefix(root), !path.hasPrefix(directory.path + "/"),
+                   let range = path.range(of: marker, options: .backwards) {
+                    path = String(path[range.upperBound...])
+                }
                 let file = (path.hasPrefix("/") ? URL(filePath: path) : directory.appending(path: path))
                     .resolvingSymlinksInPath().standardizedFileURL
-                let root = directory.resolvingSymlinksInPath().standardizedFileURL.path + "/"
                 guard file.path.hasPrefix(root) else {
                     throw AgentFailure("UI evidence must be inside the candidate worktree: \(path)")
                 }
@@ -387,7 +423,28 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
         let commits = try await git(["rev-list", "--reverse", "\(base)..HEAD"], in: directory).split(separator: "\n")
         guard let testsCommit = commits.first else { return }
         try await git(["reset", "-q", "--hard", String(testsCommit)], in: directory)
-        try await git(["rebase", "-q", "--onto", landingBranch, base], in: directory)
+        let rebase = try await ProcessRunner.run(
+            "/usr/bin/env", ["git", "rebase", "-q", "--onto", landingBranch, base], in: directory
+        )
+        guard rebase.status != 0 else { return }
+        // The tests commit touched files that changed on the landing branch since: a person decides. Abort, so the
+        // working copy isn't left in the middle of a rebase (which no later run, landing or move could get past).
+        let files = (try? await git(["diff", "--name-only", "--diff-filter=U"], in: directory))?
+            .split(separator: "\n").map(String.init) ?? []
+        try await abortRebase(directory)
+        throw ReworkConflict(leaf: directory.lastPathComponent, landingBranch: landingBranch, files: files)
+    }
+
+    /// Rework couldn't move a leaf's acceptance tests onto its landing branch.
+    public struct ReworkConflict: Error, CustomStringConvertible {
+        public let leaf: String
+        public let landingBranch: String
+        public let files: [String]
+        public var description: String {
+            "the acceptance tests of \(leaf) conflict with \(landingBranch)"
+                + (files.isEmpty ? "" : " in \(files.joined(separator: ", "))")
+                + ", so rework can't start from them. Fix the tests (on the leaf's branch or on \(landingBranch))"
+        }
     }
 
     // MARK: Unfinished work

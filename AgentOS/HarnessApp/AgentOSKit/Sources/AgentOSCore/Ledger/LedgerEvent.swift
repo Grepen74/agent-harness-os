@@ -106,6 +106,8 @@ public enum EventKind: Codable, Sendable {
     case acceptanceCriterionProofsRecorded([AcceptanceCriterionProof])
     /// The leaf's committed acceptance-test candidate, before preflight and review.
     case testsRecorded(files: [String], suite: String)
+    /// The node's durable layout, written with its first test-author claim.
+    case leafTestLayoutChosen(layout: LeafTestLayout)
     /// Fingerprint of the node's acceptance tests; nobody may change them afterwards.
     case testsFixed(digest: String)
     /// Repository-relative tests a person permits this node's test author to update.
@@ -187,6 +189,13 @@ public enum EventKind: Codable, Sendable {
     case safeStopChanged(reason: String?)
     /// A person cut a broken ledger back to its intact first records; the rest were moved, unchanged, to `movedTo`.
     case ledgerCutBack(keptRecords: Int, movedRecords: Int, movedTo: String)
+    /// A person moved this repo's harness to another Mac: the ledger was copied into a move folder with this record
+    /// last, and nothing more is written here. `storageRoot` is where this Mac kept the repo's harness state; the
+    /// move is `refs/agentos/moves/<moveID>` on the repo's remote.
+    case harnessMoveSealed(moveID: String, storageRoot: String)
+    /// A person brought the ledger to this Mac. Paths recorded under earlier storage roots now resolve under
+    /// `storageRoot`, and the baseline runs again here. `harnessID` is this Mac's harness for the repo.
+    case harnessMoveImported(moveID: String, storageRoot: String, harnessID: String)
     case catchUpConflicted(main: String, files: [String], tickets: [String])
     case catchUpSucceeded(main: String, newAgentOSMainTip: String, method: CatchUpMethod)
     case caughtUp(
@@ -296,6 +305,7 @@ extension EventKind {
                 (paths.isEmpty ? "components \(components.joined(separator: ", "))" : "paths \(paths.joined(separator: ", "))")
         case .testsRecorded(let files, let suite):
             "recorded acceptance tests \(suite): \(files.joined(separator: ", "))"
+        case .leafTestLayoutChosen(let layout): "acceptance-test layout chosen: \(layout.rawValue)"
         case .testsFixed(let digest): "acceptance tests fixed (\(digest.prefix(8)))"
         case .testUpdatesApproved(let files): "test updates approved: \(files.joined(separator: ", "))"
         case .requirementPushed(let branch, let commit): "pushed \(branch) at \(commit)"
@@ -396,6 +406,10 @@ extension EventKind {
             reason.map { "harness stopped: \($0)" } ?? "harness ran a round without stopping"
         case .ledgerCutBack(let kept, let moved, let file):
             "ledger cut back to its \(kept) intact records; \(moved) moved to \(file)"
+        case .harnessMoveSealed(let move, let root):
+            "harness moved to another Mac (move \(move)); this ledger at \(root) is sealed"
+        case .harnessMoveImported(let move, let root, _):
+            "harness moved here (move \(move)); storage now at \(root), the baseline runs again"
         case .catchUpConflicted(let main, let files, let tickets):
             "catch-up to \(main.prefix(8)) conflicted in \(files.joined(separator: ", ")) (tickets: \(tickets.joined(separator: ", ")))"
         case .catchUpSucceeded(let main, let tip, let method):

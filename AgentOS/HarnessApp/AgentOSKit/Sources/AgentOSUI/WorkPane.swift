@@ -186,6 +186,7 @@ struct NodeRowLayout: Layout {
 
 struct AttentionList: View {
     @Environment(HarnessViewModel.self) private var model
+    @State private var confirmsTakeOver = false
 
     var body: some View {
         let items = model.state.attentionList
@@ -197,6 +198,18 @@ struct AttentionList: View {
                         .font(.caption)
                         .foregroundStyle(.red)
                         .fixedSize(horizontal: false, vertical: true)
+                    if model.offersRunTakeOver {
+                        Button("Take over Run…") { confirmsTakeOver = true }
+                            .controlSize(.small)
+                            .confirmationDialog("Take over Run on this Mac?", isPresented: $confirmsTakeOver) {
+                                Button("Take over") { Task { await model.takeOverRun() } }
+                            } message: {
+                                Text("Do this only if the other Mac no longer runs this repo (it's off, say). Its "
+                                     + "harness stops within a few minutes, at its next lease renewal; agents it "
+                                     + "already started finish there. Its ledger stays on that Mac: this one goes on "
+                                     + "from its own.")
+                            }
+                    }
                 }
                 if let warning = model.state.mainFetchWarning {
                     Label(warning, systemImage: "exclamationmark.triangle.fill")

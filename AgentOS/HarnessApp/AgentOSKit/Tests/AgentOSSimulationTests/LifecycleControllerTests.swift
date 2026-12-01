@@ -34,6 +34,41 @@ struct LifecycleControllerTests {
         #expect(await stopped.cancelled == true)
     }
 
+    @Test("The session hears when nothing runs any more: after a step, after Pause, and at shutdown")
+    func theSessionHearsWhenItBecomesIdle() async throws {
+        let session = IdleProbe(reconciler: try makeSimulation().reconciler)
+        let lifecycle = HarnessLifecycleController(session: session, interval: .milliseconds(10))
+        await lifecycle.step()
+        try await until { await session.idles == 1 }
+
+        lifecycle.setRunning(true)
+        try await until { await session.steps > 2 }
+        lifecycle.setRunning(false)
+        try await until { await session.idles == 2 }
+        await lifecycle.shutdown(reason: "window closed")
+        #expect(await session.idles == 3)
+    }
+
+    private final class IdleProbe: HarnessSession {
+        let reconciler: Reconciler
+        private let counts = Counts()
+        init(reconciler: Reconciler) { self.reconciler = reconciler }
+        var steps: Int { get async { await counts.steps } }
+        var idles: Int { get async { await counts.idles } }
+        func step() async -> RoundReport {
+            await counts.step()
+            return RoundReport()
+        }
+        func becameIdle() async { await counts.idle() }
+
+        private actor Counts {
+            private(set) var steps = 0
+            private(set) var idles = 0
+            func step() { steps += 1 }
+            func idle() { idles += 1 }
+        }
+    }
+
     private actor RoundProbe {
         private(set) var started = false
         private(set) var cancelled: Bool?

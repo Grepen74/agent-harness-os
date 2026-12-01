@@ -21,14 +21,14 @@ struct GH_150Tests {
         defer { f.cleanUp() }
         await f.author.configure { task in
             let files = try Files.read(in: task.directory)
-            for path in recorded ? Fixture.recordedFiles.filter({ $0 != Fixture.missing }) : [Fixture.legacy] {
-                #expect(files[path] == f.branch[path], "Earlier own tests must reach the fresh worktree")
-            }
+            #expect(files[Fixture.legacy] == f.branch[Fixture.legacy],
+                    "Earlier ticket-folder tests must reach the fresh worktree")
             #expect(files[Fixture.other] == f.branch[Fixture.other])
             #expect(files[Fixture.production] == f.base[Fixture.production])
             if recorded {
-                #expect(files[Fixture.legacy] == nil,
-                        "A record keeps files, not everything in the old ticket folder")
+                for path in Fixture.recordedFiles where path != Fixture.missing {
+                    #expect(files[path] == f.base[path], "Ticket layout does not restore paths outside its folder")
+                }
             }
             try Files.write("func correctedAcceptance() {}\n", at: Fixture.newOwn, in: task.directory)
             return AgentReport()

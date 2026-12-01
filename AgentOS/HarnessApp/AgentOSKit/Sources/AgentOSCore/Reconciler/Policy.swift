@@ -29,6 +29,7 @@ public enum Guesswork: String, Codable, Sendable, CaseIterable, Comparable {
 /// Production: policy as code in its own reviewed repo, several profiles, stricter-only overrides.
 public struct Policy: Sendable, Equatable {
     public var review = ReviewPolicy()
+    public var leafTestLayout: LeafTestLayout = .ticket
     /// Attempts per leaf before a human must look (the Ralph-loop guardrail, doc 02 §7).
     public var maxAttempts = 3
     /// Merge-conflict reworks per leaf before a human (or a smarter planner) should order the work (doc 08 §5).
