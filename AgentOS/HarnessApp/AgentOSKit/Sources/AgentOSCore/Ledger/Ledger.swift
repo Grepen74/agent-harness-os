@@ -146,6 +146,13 @@ public actor Ledger: HarnessLedgerRefreshSource {
             throw LedgerError.notAllowed("the ledger's chain is broken at #\(problem.position) (\(problem.reason)); "
                                          + "nothing more is written until a person repairs it")
         }
+        // A sealed ledger lives on another Mac now; only bringing it in, on that Mac, writes again.
+        if let move = state.movedAway, !fresh.allSatisfy({
+            if case .harnessMoveImported(move, _, _) = $0.kind { true } else { false }
+        }) {
+            throw LedgerError.notAllowed("this ledger was moved to another Mac (move \(move)); nothing more is "
+                                         + "written here")
+        }
 
         for (node, expected) in expecting {
             let current = state.nodes[node]?.version ?? -1
@@ -186,6 +193,13 @@ public actor Ledger: HarnessLedgerRefreshSource {
             guard event.by.isHuman else { throw LedgerError.notAllowed("only humans can retry publication") }
         case .ledgerCutBack:
             guard event.by.isHuman else { throw LedgerError.notAllowed("only humans can cut the ledger back") }
+        case .harnessMoveSealed:
+            guard event.by.isHuman else { throw LedgerError.notAllowed("only humans can move the harness") }
+        case .harnessMoveImported(let move, _, _):
+            guard event.by.isHuman else { throw LedgerError.notAllowed("only humans can move the harness") }
+            guard state.movedAway == move else {
+                throw LedgerError.notAllowed("the ledger wasn't sealed for move \(move)")
+            }
         case .evidenceRecorded(let evidence), .landingReworkNeeded(let evidence),
              .requirementVerificationFinished(let evidence):
             guard case .agent(let run, .verifier) = event.by, run == evidence.checkedBy else {
@@ -218,6 +232,9 @@ public actor Ledger: HarnessLedgerRefreshSource {
     /// Runs `body` while nothing else can append, for maintenance outside the normal flow (e.g. restoring
     /// storage from a backup). Reload the ledger afterwards if storage changed.
     public func exclusively<T: Sendable>(_ body: @Sendable () throws -> T) throws -> T { try body() }
+
+    /// Makes what was appended durable on disk, before anything else depends on it (sealing for a move).
+    public func synchronize() throws { try store.synchronize() }
 
     // MARK: Auditing
 

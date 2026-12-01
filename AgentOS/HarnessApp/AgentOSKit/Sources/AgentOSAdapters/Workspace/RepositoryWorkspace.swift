@@ -262,9 +262,16 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
             ? try JSONDecoder().decode(UIReviewEvidence.self, from: Data(contentsOf: evidenceFile)) : nil
         if var ui = evidence {
             func preserve(_ path: String, named name: String) throws -> String {
+                let root = directory.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+                var path = path
+                // Written into this working copy on the Mac the harness moved from: the same file here.
+                let marker = "/worktrees/\(directory.lastPathComponent)/"
+                if path.hasPrefix("/"), !path.hasPrefix(root), !path.hasPrefix(directory.path + "/"),
+                   let range = path.range(of: marker, options: .backwards) {
+                    path = String(path[range.upperBound...])
+                }
                 let file = (path.hasPrefix("/") ? URL(filePath: path) : directory.appending(path: path))
                     .resolvingSymlinksInPath().standardizedFileURL
-                let root = directory.resolvingSymlinksInPath().standardizedFileURL.path + "/"
                 guard file.path.hasPrefix(root) else {
                     throw AgentFailure("UI evidence must be inside the candidate worktree: \(path)")
                 }

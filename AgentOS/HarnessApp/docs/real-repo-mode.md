@@ -280,6 +280,46 @@ says why, and the next round tries again. Without GitHub Issues or an `origin` r
 keeps two Macs from working on one repo; working from several Macs on shared state needs one harness serving
 them (phase 11).
 
+**Moving to another Mac.** A repo's harness (its ledger, evidence, local tracker tickets, harness branches and
+leaves' working copies) can move to a Mac that wasn't restored from this one, with the repo cloned into any
+folder there. Quit AgentOS (or close the repo's window) on both Macs, then:
+
+```
+old Mac:  agentos move export [<clone>] --to <folder>
+new Mac:  agentos move import <folder>/<repo>-<id>.agentos-move [<clone>]
+```
+
+Export first checks that every leaf's working copy has nothing that wouldn't move (uncommitted or untracked
+changes, a merge or rebase under way, commits no harness branch or remote-tracking branch holds), then seals this Mac's ledger with a
+`harnessMoveSealed` event of yours: from then on this Mac records nothing for the repo and its window says the
+harness moved. It writes a move folder: `manifest.json` (the move, the repo's first commit and remote, the seal's
+position and hash, every file's size and SHA-256, the refs, where each leaf started, the working copies), the
+ledger as it is, `tracker.json`, `artifacts/`, and `refs.bundle` (a git bundle of `refs/heads/agentos/*` and
+`refs/agentos/keeping/*`, plus the commit of each detached working copy, since the new clone may not get it
+from `origin`). It also records the move as pending on `origin` (`refs/agentos/moves/<move>`).
+
+Import checks the folder (only listed files, no links, sizes and hashes match), that the ledger's chain is intact
+and ends with the seal, and that the clone has the same first commit and `origin`. It refuses a clone whose
+harness already has work on this Mac (an earlier ledger without work is kept beside the new one as
+`ledger.before-move-<id>.jsonl`; differing tickets likewise as `tracker.before-move-<id>.json`) and refs,
+working-copy folders or evidence files in the way. Then it writes `move-in.json` (the move and this Mac's harness
+id) in the repo's storage, claims the move on `origin` with `--force-with-lease`, so only one Mac can bring a
+move in, and only after that installs the evidence, the refs (each leaf branch started again at its recorded
+starting commit, so landing finds it), the working copies and the ledger, and records `harnessMoveImported` with the new storage folder and harness id.
+Paths the ledger recorded under the old Mac's storage folder (check logs, screenshots) open from the new one.
+Both commands need `origin`; nothing is decided without it.
+
+Not moved: the baseline (run it again on the new Mac), harness settings (set them again), snapshots, trash and
+caches. Run either command again after an interruption: export reuses or rewrites the folder for the same
+move. While `move-in.json` is there, neither the app nor `agentos work` runs the repo; running the same import
+again finishes it (a leaf branch still at its start, a working copy git didn't finish and set-asides are done
+again; a working copy that was here before the import is never removed, and the import stops if it has
+changes) and removes the file. A file whose import never claimed its move is dropped when you import any folder
+of it again; if `origin` answers that the move isn't this Mac's, the file is removed and nothing of the move was
+installed. A sealed Mac can't be unsealed: if the folder is lost, export again on
+the old Mac. The old Mac's lease is released when its harness stops; if it was still held, the new Mac's first
+round waits until it expires (15 minutes) or you take over Run.
+
 If the ledger's chain is broken anyway (for example, by two writers before this lock existed), or a line can't be
 read, the **Ledger** pane offers **Cut back to intact part…**. After confirmation, the harness stops, keeps the
 records up to the first break, moves every later line unchanged to `ledger.removed-<date>.jsonl` beside the
@@ -892,7 +932,10 @@ The harness's state for a repo is private and lives outside the repo:
   ledger.jsonl     events, hash-chained
   ledger.removed-<date>.jsonl  lines moved out of the ledger when you cut it back to its intact part
   harness.lock     held by the one window that has this repo open (names its app and pid)
-  harness-id       this harness's id, named in the repo's lease on origin (refs/agentos/lease)
+  harness-id       this harness's id, named in the repo's lease on origin (refs/agentos/lease) and in moves
+  ledger.before-move-<id>.jsonl, tracker.before-move-<id>.json  this Mac's earlier ledger and tickets for the
+                   clone (with no work in them), kept when a move from another Mac was brought in
+  move-in.json     a move from another Mac being brought in; the harness doesn't run until the import finishes
   tracker.json     local tracker tickets (when no tracker adapter is configured)
   github-cache/    what was read per GitHub issue (comments.json; descriptions.json: last edit, label
                    events), each for the issue's updated_at, so a new launch reads again only the issues that

@@ -24,6 +24,7 @@ final class RepositoryModel: HarnessActions {
     var canWork: Bool { session != nil }
     /// Only a missing or old baseline keeps agents from starting, so Run can run the baseline first.
     private(set) var canRunAfterBaseline = false
+    @ObservationIgnored private var storagePaths = StoragePaths()
     @ObservationIgnored private var location: RepositoryLocation?
     /// Settings changed while a scan was running.
     @ObservationIgnored private var rescanAgain = false
@@ -104,6 +105,17 @@ final class RepositoryModel: HarnessActions {
         root = location.root
         do {
             let ledger = try await openLedger(location.identity)
+            let unfinishedMove = storage.flatMap { HarnessMove.importBlocker(storage: $0) }
+            let sealedMove = HarnessMove.blocker(await ledger.workingState())
+            if let moved = unfinishedMove ?? sealedMove {
+                // Sealed, or a move still coming in: nothing is recorded or recovered, no scan or session.
+                view.isScanning = false
+                startBlockers = [moved]
+                canRunAfterBaseline = false
+                view.unrecordedSafeStop = moved
+                log("⛔️ \(moved)")
+                return
+            }
             let chainProblem = await ledger.chainProblem()?.problem
             if !recovered, chainProblem == nil {
                 let notes = try await RepositorySession.recoverInterruptedRuns(in: ledger)
@@ -345,7 +357,8 @@ final class RepositoryModel: HarnessActions {
         await rescan()
     }
 
-    func open(_ path: String) { NSWorkspace.shared.open(URL(filePath: path)) }
+    /// Recorded paths name the storage folder of the Mac they were recorded on; after a move, the files are here.
+    func open(_ path: String) { NSWorkspace.shared.open(URL(filePath: storagePaths.resolve(path))) }
 
     func openRepoConfig() {
         guard let root else { return }
@@ -401,6 +414,7 @@ final class RepositoryModel: HarnessActions {
             throw error
         }
         adopt(ledger, identity: identity)
+        storagePaths = await ledger.workingState().storagePaths
         if let report = await ledger.chainProblem(), let problem = report.problem {
             view.chain = report
             view.unrecordedSafeStop = Reconciler.integritySafeStop(problem)
@@ -441,6 +455,7 @@ final class RepositoryModel: HarnessActions {
             for problem in await tracker.takeProblems() { log("⚠️ Tracker: \(problem)") }
         }
         await ledgerSession?.refresh()
+        if let ledger { storagePaths = await ledger.workingState().storagePaths }
     }
 
     private func log(_ message: String) {

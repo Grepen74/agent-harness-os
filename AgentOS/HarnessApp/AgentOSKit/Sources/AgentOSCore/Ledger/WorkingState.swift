@@ -201,6 +201,10 @@ public struct WorkingState: Sendable {
     public private(set) var mainFetchWarning: String?
     /// Why the last round stopped the harness, until a later round runs without stopping.
     public private(set) var safeStop: String?
+    /// The move this ledger was sealed for: the harness for the repo now runs on another Mac.
+    public private(set) var movedAway: String?
+    /// Where storage paths the ledger recorded on earlier Macs are now.
+    public private(set) var storagePaths = StoragePaths()
     public private(set) var catchUpConflict: CatchUpConflict?
     public private(set) var lastCatchUpSuccess: CatchUpSuccess?
 
@@ -380,6 +384,14 @@ public struct WorkingState: Sendable {
             mainFetchWarning = warning
         case .safeStopChanged(let reason):
             safeStop = reason
+        case .harnessMoveSealed(let move, let root):
+            movedAway = move
+            storagePaths.sealed(at: root)
+        case .harnessMoveImported(_, let root, _):
+            movedAway = nil
+            storagePaths.moved(to: root)
+            // Checked on the other Mac: its log isn't here, and this Mac's tools may differ.
+            baseline = nil
         case .catchUpConflicted(let main, let files, let tickets):
             catchUpConflict = CatchUpConflict(mainSHA: main, files: files, tickets: tickets)
         case .catchUpSucceeded(let main, let tip, let method):

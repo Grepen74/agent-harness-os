@@ -13,6 +13,12 @@ public protocol LedgerStore: Sendable {
     func append(_ records: [RecordedEvent]) throws
     /// Rechecks the prefix digest and returns only unverified records when supported.
     func readForVerification(after checkpoint: LedgerStorageCheckpoint?) throws -> LedgerStorageRead
+    /// Makes every appended record durable (fsync for a file).
+    func synchronize() throws
+}
+
+extension LedgerStore {
+    public func synchronize() throws {}
 }
 
 /// The local tracker's tickets, used when a repo has no tracker adapter (doc 03).

@@ -63,6 +63,13 @@ public struct FileLedgerStore: LedgerStore {
         try handle.write(contentsOf: lines)
         // Production: fsync + database transaction, so a crash can't leave half a write.
     }
+
+    public func synchronize() throws {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        let handle = try FileHandle(forUpdating: fileURL)
+        defer { try? handle.close() }
+        try handle.synchronize()
+    }
 }
 
 /// The local tracker's tickets as one JSON file.

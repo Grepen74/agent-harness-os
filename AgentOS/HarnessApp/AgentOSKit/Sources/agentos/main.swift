@@ -18,6 +18,10 @@ let usage = """
                   [--github-account <gh login>]
                                            run Copilot agents on the repo's local tracker until nothing is left
                                            to do without a human; proven work lands on requirement branches
+           agentos move export [<repo path>] --to <folder>
+                                           seal this Mac's harness for the repo and write a move folder
+           agentos move import <move folder> [<repo path>]
+                                           bring a move folder into a clone of the same repo on this Mac
     """
 
 let arguments = Array(CommandLine.arguments.dropFirst())
@@ -30,7 +34,7 @@ func options(_ name: String) -> [String] {
 }
 /// The first argument after the command that is neither an option nor an option's value.
 func positional() -> String? {
-    let withValues: Set<String> = ["--dir", "--agents", "--config", "--ticket", "--description", "--criterion", "--github-account"]
+    let withValues: Set<String> = ["--dir", "--agents", "--config", "--ticket", "--description", "--criterion", "--github-account", "--to"]
     var index = 1
     while index < arguments.count {
         if withValues.contains(arguments[index]) { index += 2; continue }
@@ -218,7 +222,15 @@ case "work":
         print(busy.description)
         exit(1)
     }
+    if let unfinished = HarnessMove.importBlocker(storage: RepositoryStorage.directory(for: location.identity)) {
+        print("⛔️ \(unfinished)")
+        exit(1)
+    }
     let ledger = try Ledger(store: RepositoryStorage.ledgerStore(for: location.identity))
+    if let moved = HarnessMove.blocker(await ledger.workingState()) {
+        print("⛔️ \(moved)")
+        exit(1)
+    }
     for note in try await RepositorySession.recoverInterruptedRuns(in: ledger) { print("  · \(note)") }
     let scanned = await scanner.scan(location, baseline: await ledger.workingState().baseline)
     try await ledger.record(scanned.scan)
@@ -273,6 +285,78 @@ case "work":
         if let last = ticket.comments.last { print("     💬 " + last.text.replacingOccurrences(of: "\n", with: "\n        ")) }
     }
     storageLock.release()
+
+case "move":
+    // `positional()` would return the subcommand itself.
+    let subcommand = arguments.count > 1 ? arguments[1] : ""
+    let rest = Array(arguments.dropFirst(2))
+    var paths: [String] = []
+    var index = 0
+    while index < rest.count {
+        if rest[index] == "--to" { index += 2; continue }
+        if !rest[index].hasPrefix("--") { paths.append(rest[index]) }
+        index += 1
+    }
+    func clone(_ path: String?) async -> RepositoryLocation {
+        let path = path ?? FileManager.default.currentDirectoryPath
+        guard case .repo(let location) = await ReadinessScanner().locate(repoURL(path)) else {
+            print("Not a git repo with a default branch: \(path)")
+            exit(1)
+        }
+        return location
+    }
+    do {
+        switch subcommand {
+        case "export":
+            guard let to = option("--to") else {
+                print(usage)
+                exit(2)
+            }
+            let location = await clone(paths.first)
+            say("Moving the harness for \(location.root.lastPathComponent) off this Mac")
+            let exported = try await HarnessMove.export(location, to: repoURL(to), by: NSUserName())
+            let move = exported.moveID.prefix(8)
+            if let claimedBy = exported.claimedBy {
+                print("Move \(move) was already brought in by harness \(claimedBy). Nothing left to do here.")
+                exit(0)
+            }
+            print(exported.resumed ? "This Mac's ledger was already sealed for move \(move)." : "Sealed this Mac's ledger (move \(move)).")
+            print("Move folder: \(exported.folder.path)")
+            print("""
+
+                Next, on the new Mac:
+                  1. Clone the repo (any folder) and copy the move folder over.
+                  2. Run: agentos move import <move folder> <clone>
+                  3. Open the clone in AgentOS and run the baseline.
+                The old Mac no longer runs agents for this repo. If the folder gets lost, run this command again.
+                """)
+        case "import":
+            guard let folder = paths.first else {
+                print(usage)
+                exit(2)
+            }
+            let location = await clone(paths.dropFirst().first)
+            say("Bringing move \(repoURL(folder).lastPathComponent) into \(location.root.path)")
+            let imported = try await HarnessMove.importFolder(repoURL(folder), into: location, by: NSUserName())
+            if imported.resumed {
+                print("Move \(imported.moveID.prefix(8)) is already here.")
+            } else {
+                print("Brought in \(imported.files) files, \(imported.refs) refs and \(imported.worktrees) working copies.")
+                for name in imported.setAside { print("  · This Mac's earlier \(name) is kept beside it.") }
+            }
+            print("Storage: \(imported.storage.path)")
+            print("Open the clone in AgentOS and run the baseline (the old Mac's baseline doesn't move).")
+        default:
+            print(usage)
+            exit(2)
+        }
+    } catch let refused as HarnessMove.Refused {
+        print("⛔️ \(refused.description)")
+        exit(1)
+    } catch let busy as StorageLock.Busy {
+        print("⛔️ \(busy.description)")
+        exit(1)
+    }
 
 case "verify":
     let report = await (try Simulation(directory: directory)).ledger.verifyChain()
