@@ -302,7 +302,8 @@ ledger as it is, `tracker.json`, `artifacts/`, and `refs.bundle` (a git bundle o
 `refs/agentos/keeping/*`, plus the commit of each detached working copy, since the new clone may not get it
 from `origin`). It also records the move as pending on `origin` (`refs/agentos/moves/<move>`).
 
-Import checks the folder (only listed files, no links, sizes and hashes match), that the ledger's chain is intact
+Import checks the folder (only listed files, apart from `.DS_Store` and `._*` files macOS adds, which are
+ignored and never imported or exported; no links; sizes and hashes match), that the ledger's chain is intact
 and ends with the seal, and that the clone has the same first commit and `origin`. It refuses a clone whose
 harness already has work on this Mac (an earlier ledger without work is kept beside the new one as
 `ledger.before-move-<id>.jsonl`; differing tickets likewise as `tracker.before-move-<id>.json`) and refs,

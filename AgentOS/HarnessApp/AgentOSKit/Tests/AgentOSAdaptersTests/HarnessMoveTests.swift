@@ -163,8 +163,10 @@ import Testing
         let old = try await world.mac("old")
         _ = try await old.startLeaf("wn-1")
         _ = try old.artifact("check-1.log", "passed\n")
+        try "x".write(to: old.storage.appending(path: "artifacts/.DS_Store"), atomically: true, encoding: .utf8)
         try await old.ledger().record(Baseline(commit: "c", passed: true, summary: "passed", seconds: 1, log: nil))
         let exported = try await HarnessMove.export(old.location, to: world.transfer, by: "Alice", storageRoot: old.root)
+        #expect(try #require(exported.manifest).files.allSatisfy { !$0.path.hasSuffix(".DS_Store") })
         let new = try await world.mac("new")
         func importRefused(into mac: World.Mac, _ change: () throws -> Void, undo: () throws -> Void) async throws {
             try change()
@@ -193,8 +195,14 @@ import Testing
 
         let record = try #require(try await HarnessMove.readRecord(exported.moveID, remote: "origin", in: new.clone))
         #expect(record.0.state == .pending)
+        // Files Finder or a FAT/exFAT drive add on their own are no reason to refuse, and aren't brought in.
+        for clutter in [".DS_Store", "artifacts/.DS_Store", "._ledger.jsonl", "artifacts/._check-1.log"] {
+            try "x".write(to: exported.folder.appending(path: clutter), atomically: true, encoding: .utf8)
+        }
         let fresh = try await world.mac("fresh")
         #expect(try await !HarnessMove.importFolder(exported.folder, into: fresh.location, by: "Alice", storageRoot: fresh.root).resumed)
+        #expect(!FileManager.default.fileExists(atPath: fresh.storage.appending(path: "artifacts/.DS_Store").path))
+        #expect(!FileManager.default.fileExists(atPath: fresh.storage.appending(path: "artifacts/._check-1.log").path))
     }
 
     @Test func anImportInterruptedAfterTheClaimIsFinishedByRunningItAgain() async throws {

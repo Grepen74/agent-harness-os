@@ -128,6 +128,7 @@ public enum HarnessMove {
             if type == .typeDirectory, relative == artifactsFolder || relative.hasPrefix(artifactsFolder + "/") { continue }
             guard type == .typeRegular else { throw Refused("The move folder holds something that isn't a file: \(relative)") }
             if relative == manifestFile { continue }
+            if listed[relative] == nil, isFinderClutter(relative) { continue }
             guard listed[relative] != nil else { throw Refused("The move folder holds a file its manifest doesn't list: \(relative)") }
             found.insert(relative)
         }
@@ -142,6 +143,13 @@ public enum HarnessMove {
             }
         }
         return (manifest, Hashing.sha256(data))
+    }
+
+    /// Files macOS adds on its own: Finder's `.DS_Store`, and `._*` (AppleDouble) when copying via a drive that
+    /// isn't APFS or HFS+. Never part of a move, and not refused in a move folder.
+    static func isFinderClutter(_ path: String) -> Bool {
+        let name = path.split(separator: "/").last.map(String.init) ?? path
+        return name == ".DS_Store" || name.hasPrefix("._")
     }
 
     /// Paths a move folder may hold: the ledger, the local tracker, the refs and evidence files.
@@ -170,7 +178,7 @@ public enum HarnessMove {
         while let relative = walk.nextObject() as? String {
             switch walk.fileAttributes?[.type] as? FileAttributeType {
             case .typeDirectory?: continue
-            case .typeRegular?: paths.append(relative)
+            case .typeRegular?: if !isFinderClutter(relative) { paths.append(relative) }
             default: throw Refused("\(folder.lastPathComponent)/\(relative) isn't a plain file; move it away first.")
             }
         }
