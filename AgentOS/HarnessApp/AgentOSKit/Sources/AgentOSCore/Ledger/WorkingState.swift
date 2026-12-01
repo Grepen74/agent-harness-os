@@ -219,6 +219,14 @@ public struct WorkingState: Sendable {
 
     public init() {}
 
+    /// Rebuilds the state from a ledger snapshot in ledger order.
+    public init(replaying records: [RecordedEvent]) {
+        self.init()
+        for record in records {
+            apply(record)
+        }
+    }
+
     public var roots: [NodeState] {
         creationOrder.compactMap { nodes[$0] }.filter { $0.spec.parent == nil }
     }
