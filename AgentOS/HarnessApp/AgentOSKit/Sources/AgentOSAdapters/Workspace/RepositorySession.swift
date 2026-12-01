@@ -82,7 +82,8 @@ public final class RepositorySession: Sendable {
     public static func copilotTeam(executable: String, policy: EffectivePolicy) -> AgentTeam {
         var team = AgentTeam.copilot(
             CopilotCLI(executable: executable, deniedTools: policy.deniedTools, protectedPaths: policy.protectedPaths),
-            models: policy.agentModels, efforts: policy.agentEfforts, timeouts: policy.agentTimeouts)
+            models: policy.agentModels, efforts: policy.agentEfforts, timeouts: policy.agentTimeouts,
+            pipeline: policy.policy.pipeline)
         func timeout(_ agent: String) -> Duration {
             .seconds(policy.agentTimeouts[agent] ?? EffectivePolicy.defaultAgentTimeouts[agent] ?? 1200)
         }

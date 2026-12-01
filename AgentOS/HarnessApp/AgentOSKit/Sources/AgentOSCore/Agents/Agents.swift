@@ -14,6 +14,7 @@ public struct AgentTask: Sendable {
     public let testArea: String
     public let recordedTestFiles: [String]
     public let acceptanceTestsLocked: Bool
+    public var testsLocked: Bool { acceptanceTestsLocked }
     public let takenTestPaths: [String]
     public let leafTestLayout: LeafTestLayout
     /// Writable experiment space for this run, inside `directory` and excluded from its submission.
@@ -52,7 +53,8 @@ public struct AgentTask: Sendable {
                 unfinishedWork: [String] = [], draftCheck: String? = nil, earlierTestReviews: [[String]] = [],
                 earlierBrokenTests: [String] = [], approvedTestUpdates: [String] = [],
                 leafTestLayout: LeafTestLayout = .ticket, testArea: String? = nil,
-                recordedTestFiles: [String] = [], takenTestPaths: [String] = [], acceptanceTestsLocked: Bool = false) {
+                recordedTestFiles: [String] = [], takenTestPaths: [String] = [], acceptanceTestsLocked: Bool = false,
+                testsLocked: Bool = false) {
         self.spec = spec
         let inferredTicket = spec.id.hasPrefix("wn-") ? String(spec.id.dropFirst(3)) : spec.id
         self.identity = NodeIdentity(ticketKey: ticketKey ?? inferredTicket, nodeID: spec.id)
@@ -61,7 +63,7 @@ public struct AgentTask: Sendable {
         self.testFolder = testFolder
         self.testArea = testArea ?? testFolder.split(separator: "/").dropLast().joined(separator: "/") + "/"
         self.recordedTestFiles = recordedTestFiles
-        self.acceptanceTestsLocked = acceptanceTestsLocked
+        self.acceptanceTestsLocked = acceptanceTestsLocked || testsLocked
         self.takenTestPaths = takenTestPaths
         self.leafTestLayout = leafTestLayout
         self.scratchDirectory = scratchDirectory
