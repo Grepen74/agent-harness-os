@@ -282,7 +282,11 @@ them (phase 11).
 
 **Moving to another Mac.** A repo's harness (its ledger, evidence, local tracker tickets, harness branches and
 leaves' working copies) can move to a Mac that wasn't restored from this one, with the repo cloned into any
-folder there. Quit AgentOS (or close the repo's window) on both Macs, then:
+folder there. In the app, with the repo's window in front: **File → Export Harness to Another Mac…** on the old
+Mac, then **File → Import Harness from Another Mac…** on the new one (into the window in front, or a clone you
+choose, which then opens). The window stops Run and lets go of the repo's storage while the command runs, and
+refuses while agents or the baseline are running. Or, with AgentOS quit (or the repo's window closed) on both
+Macs:
 
 ```
 old Mac:  agentos move export [<clone>] --to <folder>
@@ -310,7 +314,7 @@ Paths the ledger recorded under the old Mac's storage folder (check logs, screen
 Both commands need `origin`; nothing is decided without it.
 
 Not moved: the baseline (run it again on the new Mac), harness settings (set them again), snapshots, trash and
-caches. Run either command again after an interruption: export reuses or rewrites the folder for the same
+caches. Run either one again after an interruption: export reuses or rewrites the folder for the same
 move. While `move-in.json` is there, neither the app nor `agentos work` runs the repo; running the same import
 again finishes it (a leaf branch still at its start, a working copy git didn't finish and set-asides are done
 again; a working copy that was here before the import is never removed, and the import stops if it has

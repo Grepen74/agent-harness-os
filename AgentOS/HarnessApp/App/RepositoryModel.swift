@@ -45,6 +45,8 @@ final class RepositoryModel: HarnessActions {
     /// readiness scan itself, so the findings don't wait for GitHub.
     @ObservationIgnored private var scanInProgress = false
     @ObservationIgnored private var isClosed = false
+    /// An export or import has the repo's storage: no scan opens the ledger until it is finished.
+    private(set) var isMoving = false
     /// Owns Run and the session's agents across rounds: pausing, draining before a new session, closing.
     @ObservationIgnored private let lifecycle = HarnessLifecycleController(session: nil)
     @ObservationIgnored private let scanner = ReadinessScanner()
@@ -63,7 +65,7 @@ final class RepositoryModel: HarnessActions {
     private var human: Participant { .human(view.you.isEmpty ? NSUserName() : view.you) }
 
     func rescan() async {
-        guard !isClosed else { return }
+        guard !isClosed, !isMoving else { return }
         guard !scanInProgress else {
             rescanAgain = true
             return
@@ -359,6 +361,69 @@ final class RepositoryModel: HarnessActions {
 
     /// Recorded paths name the storage folder of the Mac they were recorded on; after a move, the files are here.
     func open(_ path: String) { NSWorkspace.shared.open(URL(filePath: storagePaths.resolve(path))) }
+
+    // MARK: Moving to another Mac
+
+    /// Why this window can't hand the repo's storage to an export or import right now.
+    func moveRefusal() async -> String? {
+        if isMoving { return "A move is already under way in this window." }
+        if isClosed { return "The window is closing." }
+        if location == nil || scanInProgress { return "The repo is being scanned: try again in a moment." }
+        if view.isRunningBaseline { return "The baseline is running: wait for it to finish." }
+        if let busy = await session?.reconciler.busyNodes, !busy.isEmpty {
+            return "Agents are working on \(busy.sorted().joined(separator: ", ")): stop Run and let them finish first."
+        }
+        return nil
+    }
+
+    /// Seals this Mac's ledger for the repo and writes a move folder into `parent` (File → Export Harness…).
+    func exportHarness(to parent: URL) async throws -> HarnessMove.Exported {
+        let person = person
+        return try await withStorageReleased { try await HarnessMove.export($0, to: parent, by: person) }
+    }
+
+    /// Brings the move in `folder` into this window's clone (File → Import Harness…).
+    func importHarness(from folder: URL) async throws -> HarnessMove.Imported {
+        let person = person
+        return try await withStorageReleased { try await HarnessMove.importFolder(folder, into: $0, by: person) }
+    }
+
+    private var person: String { view.you.isEmpty ? NSUserName() : view.you }
+
+    /// Drains the session and lets go of the ledger and the storage lock while `work` (an export or import, which
+    /// takes the lock itself) runs, then opens the repo's ledger again (the moved one, after an import) and rescans.
+    private func withStorageReleased<T>(_ work: (RepositoryLocation) async throws -> T) async throws -> T {
+        if let refusal = await moveRefusal() { throw HarnessMove.Refused(refusal) }
+        guard let location else { throw HarnessMove.Refused("The repo hasn't been scanned yet.") }
+        isMoving = true
+        startBlockers = ["Moving the harness…"]
+        canRunAfterBaseline = false
+        log("🧑‍🔧 \(person) is moving the harness for \(location.root.lastPathComponent): agents stopped.")
+        await stopAndWait()
+        try? await lifecycle.replaceSession { [self] in
+            await lease?.release()
+            lease = nil
+            session = nil
+            return nil
+        }
+        // Writes already handed to the ledger finish before the move reads it.
+        _ = await ledger?.chainProblem()
+        ledger = nil
+        tracker = nil
+        trackerMadeFor = nil
+        recovered = false
+        storageLock?.release()
+        storageLock = nil
+        let result: Result<T, any Error>
+        do { result = .success(try await work(location)) } catch { result = .failure(error) }
+        isMoving = false
+        view.unrecordedSafeStop = nil
+        if !isClosed, let reopened = try? await openLedger(location.identity) {
+            await ledgerSession?.restore(from: reopened)
+        }
+        await rescan()
+        return try result.get()
+    }
 
     func openRepoConfig() {
         guard let root else { return }

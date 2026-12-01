@@ -26,6 +26,7 @@ struct RepositoryView: View {
         .frame(minWidth: 1200, minHeight: 600)
         .navigationTitle(model.name)
         .navigationSubtitle(model.url.path)
+        .focusedSceneValue(model)
         .task {
             RecentRepositories.add(model.url)
             model.harness = settings.settings

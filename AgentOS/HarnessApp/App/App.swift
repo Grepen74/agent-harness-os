@@ -14,7 +14,10 @@ struct AgentOSHarnessApp: App {
             WelcomeView()
         }
         .windowResizability(.contentSize)
-        .commands { AppCommands() }
+        .commands {
+            AppCommands()
+            HarnessMoveCommands()
+        }
 
         // One window per repo (File → Open Repository…).
         WindowGroup("Repository", for: URL.self) { $url in
