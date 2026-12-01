@@ -285,7 +285,8 @@ leaves' working copies) can move to a Mac that wasn't restored from this one, wi
 folder there. In the app, with the repo's window in front: **File → Export Harness to Another Mac…** on the old
 Mac, then **File → Import Harness from Another Mac…** on the new one (into the window in front, or a clone you
 choose, which then opens). The window stops Run and lets go of the repo's storage while the command runs, and
-refuses while agents or the baseline are running. Or, with AgentOS quit (or the repo's window closed) on both
+refuses while agents or the baseline are running; a sheet with a spinner shows until the move is done, which can
+take minutes. Or, with AgentOS quit (or the repo's window closed) on both
 Macs:
 
 ```

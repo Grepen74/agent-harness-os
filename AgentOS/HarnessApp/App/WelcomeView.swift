@@ -154,8 +154,11 @@ enum HarnessMoveFlow {
         panel.prompt = "Export Here"
         panel.message = "Choose where to write the move folder, e.g. a USB drive or a shared folder."
         guard panel.runModal() == .OK, let parent = panel.url else { return }
+        let progress = MoveProgress("Exporting the harness for \(repository.name)…", over: NSApp.keyWindow)
+        let outcome = await capturing { try await repository.exportHarness(to: parent) }
+        progress.close()
         do {
-            let exported = try await repository.exportHarness(to: parent)
+            let exported = try outcome.get()
             let move = exported.moveID.prefix(8)
             if let claimedBy = exported.claimedBy {
                 return show("Nothing left to export", "Move \(move) was already imported by harness \(claimedBy).")
@@ -209,8 +212,11 @@ enum HarnessMoveFlow {
             if let existing = openWindow(for: location.root) {
                 repository = existing
             } else {
+                let progress = MoveProgress("Importing the harness into \(location.root.lastPathComponent)…", over: nil)
+                let outcome = await capturing { try await HarnessMove.importFolder(folder, into: location, by: NSUserName()) }
+                progress.close()
                 do {
-                    report(try await HarnessMove.importFolder(folder, into: location, by: NSUserName()))
+                    report(try outcome.get())
                     open(location.root)
                 } catch {
                     show("Couldn't import the harness", message(error), style: .critical)
@@ -218,8 +224,11 @@ enum HarnessMoveFlow {
                 return
             }
         }
+        let progress = MoveProgress("Importing the harness into \(repository.name)…", over: NSApp.keyWindow)
+        let outcome = await capturing { try await repository.importHarness(from: folder) }
+        progress.close()
         do {
-            report(try await repository.importHarness(from: folder))
+            report(try outcome.get())
         } catch {
             show("Couldn't import the harness into \(repository.name)", message(error), style: .critical)
         }
@@ -250,11 +259,61 @@ enum HarnessMoveFlow {
         }
     }
 
+    private static func capturing<T>(_ work: () async throws -> T) async -> Result<T, any Error> {
+        do { return .success(try await work()) } catch { return .failure(error) }
+    }
+
     private static func show(_ title: String, _ text: String, style: NSAlert.Style = .informational) {
         let alert = NSAlert()
         alert.alertStyle = style
         alert.messageText = title
         alert.informativeText = text
         alert.runModal()
+    }
+}
+
+/// A spinner while a move bundles or installs branches, working copies and evidence (it can take minutes): a sheet
+/// over the repo's window, or a window of its own when the clone has none.
+@MainActor
+private final class MoveProgress {
+    private let panel: NSPanel
+    private weak var parent: NSWindow?
+
+    init(_ title: String, over parent: NSWindow?) {
+        let content = NSHostingView(rootView: MoveProgressView(title: title))
+        content.frame.size = content.fittingSize
+        panel = NSPanel(contentRect: content.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        panel.title = title
+        panel.contentView = content
+        self.parent = parent?.attachedSheet == nil ? parent : nil
+        if let parent = self.parent {
+            parent.beginSheet(panel)
+        } else {
+            panel.center()
+            panel.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    func close() {
+        if let parent { parent.endSheet(panel) } else { panel.orderOut(nil) }
+    }
+}
+
+private struct MoveProgressView: View {
+    let title: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 16) {
+            ProgressView().controlSize(.large)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(.headline)
+                Text("Copying the ledger, evidence, branches and working copies. This can take a few minutes; "
+                     + "don't quit the app.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(20)
+        .frame(width: 380)
     }
 }
