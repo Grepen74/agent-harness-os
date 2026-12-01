@@ -45,6 +45,28 @@ struct LedgerForkTests {
         }
     }
 
+    @Test func releasingLetsTheRepoOpenEvenWhileAProcessStartedMeanwhileSharesTheLockFile() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let lock = try StorageLock(directory: directory)
+        // A process the harness starts shares its open files until its exec closes them; this one keeps the lock's.
+        let lockPath = directory.appending(path: "harness.lock").resolvingSymlinksInPath().path
+        let shared = try #require((0..<getdtablesize()).first { descriptor in
+            var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            guard fcntl(descriptor, F_GETPATH, &path) == 0 else { return false }
+            return URL(filePath: String(cString: path)).resolvingSymlinksInPath().path == lockPath
+        })
+        let child = Process()
+        child.executableURL = URL(filePath: "/bin/sleep")
+        child.arguments = ["600"]
+        child.standardInput = FileHandle(fileDescriptor: shared, closeOnDealloc: false)
+        try child.run()
+        defer { child.terminate() }
+
+        lock.release()
+
+        try StorageLock(directory: directory).release()
+    }
+
     @Test func aForkedLedgerReportsTheBreakAndTakesNoMoreRecords() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         try await forkedLedger()
