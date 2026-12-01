@@ -55,13 +55,21 @@ extension Reconciler {
                 + [AgentQuestion(question: "May the owner change \(paths), outside what this work item touches "
                     + "(\(task.spec.touches.joined(separator: ", ")))? \(scope.reason)")]
         }
-        if let problem = report.brokenTest {
-            questions.append(AgentQuestion(question: "How should the owner proceed with \(problem.testName)? \(problem.reason)"))
-        }
         if !questions.isEmpty {
             try await workspace.discardChanges(keeping: [], in: directory)
             return try await raise(questions, on: node, by: author, run: run, role: .owner,
                                    additionalKinds: [.phaseChanged(to: locked ? .ready : .specified)])
+        }
+        if let problem = report.brokenTest {
+            try await workspace.discardChanges(keeping: [], in: directory)
+            let reopen = try reopenOwnerTests(current, in: directory)
+            try await write(node.id, by: author, [
+                .runFinished(run: run, outcome: "reported a broken test: \(problem.testName)"),
+                .brokenTestReported(BrokenTestReport(testName: problem.testName, reason: problem.reason)),
+            ] + reopen + [.phaseChanged(to: .specified)])
+            await tracker.comment(on: node.ticket, "Broken test \(problem.testName): \(problem.reason). "
+                + "Returned to the owner; changes to this ticket's tests must pass independent review again.")
+            return "\(node.displayName) broken test → owner"
         }
         try await recordSuggestions(report.questions, on: node, role: .owner, by: author)
 
@@ -145,6 +153,40 @@ extension Reconciler {
         return "\(node.displayName) submitted by owner → Checking"
     }
 
+    /// Keep the committed candidate and its file ownership, but make its own tests a draft again.
+    func reopenOwnerTests(_ node: NodeState, in directory: URL) throws -> [EventKind] {
+        guard node.testsDigest != nil else { return [] }
+        if let tests = node.recordedTests {
+            return [.testsRecorded(files: tests.files, suite: tests.suite)]
+        }
+        let files = try committedTestFiles(in: directory, folder: workspace.testFolder(for: node.spec))
+        return [.testsRecorded(files: files, suite: node.spec.testTarget)]
+    }
+
+    func previousOwnerFailure(_ node: NodeState) async -> String? {
+        for record in await ledger.records(for: node.id).reversed() {
+            switch record.event.kind {
+            case .changeSubmitted, .replanned:
+                return nil
+            case .brokenTestReported(let problem):
+                return "\(problem.testName): \(problem.reason)"
+            case .acceptanceTestPreflightFailed(let evidence):
+                return evidence.details ?? evidence.summary
+            case .reviewRecorded(let review) where !review.result.passed:
+                let findings = review.result.allFindings
+                return findings.isEmpty ? "The \(review.stage.rawValue) review did not pass but named no problem."
+                    : findings.joined(separator: "\n")
+            case .evidenceRecorded(let evidence) where !evidence.passed:
+                return evidence.details.map { "\(evidence.summary)\n\($0)" } ?? evidence.summary
+            case .attemptFailed(let summary), .reworkNeeded(let summary):
+                return summary
+            default:
+                continue
+            }
+        }
+        return nil
+    }
+
     private func ownerPreflightFailed(
         _ diagnostics: [CompilerDiagnostic], log: String, node: NodeState, author: Participant,
         run: RunID, commit: String
@@ -159,8 +201,8 @@ extension Reconciler {
                                 artifactPath: artifact.path, artifactSHA256: artifact.sha256, commit: commit,
                                 details: details.isEmpty ? summary : details)
         try await write(node.id, by: author, [
-            .runFinished(run: run, outcome: "acceptance-test preflight failed"), .acceptanceTestPreflightFailed(evidence),
-            .attemptFailed(summary: summary), .phaseChanged(to: .specified),
+            .runFinished(run: run, outcome: "acceptance-test preflight failed"),
+            .attemptFailed(summary: summary), .acceptanceTestPreflightFailed(evidence), .phaseChanged(to: .specified),
         ])
         await tracker.comment(on: node.ticket, "Acceptance-test preflight failed; returned to the owner: \(summary). "
             + "See \(artifact.path). To guide a stopped run, comment and add harness:retry.")

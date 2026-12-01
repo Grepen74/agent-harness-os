@@ -712,6 +712,26 @@ The strictest level among the overall policy and every declared or actually chan
 A lower repo level, including an area below the overall level, is a start blocker. The effective
 Review level and Reviewer rows each retain their own harness/repo source.
 
+**Single-owner leaves.** Relay is the default. When the harness allows `single-owner` and the repo
+doesn't select `relay`, one owner writes the leaf's acceptance tests and implementation together after
+a person opens the build gate. There is no separate test-author or implementer run. The acceptance
+tests go through compile preflight and independent acceptance-test review. When that review passes,
+the harness locks the tests (`testsFixed`), runs the leaf's own suite, and sends the change to
+independent change review before landing. Both reviews get the ticket, acceptance criteria, human
+answers, tests, candidate diff and check results, not the owner's log or output.
+
+Preflight diagnostics, acceptance-test review findings, own-suite failures and change review
+findings go to a new owner run as its previous failure, subject to the retry limits. Ordinary rework
+must leave the locked tests unchanged; verification rejects edits with “Acceptance tests were changed
+after they were fixed (not allowed)”. A change review finding about the leaf's own tests or an owner's
+broken-test report reopens the leaf's tests for the next owner. The revised tests go through compile
+preflight and acceptance-test review again and are locked again before the own-suite check.
+
+An open owner question stops the leaf in **Needs input**. Answer in a comment and add `harness:retry`.
+Under `assume and report`, implementation assumptions don't stop checks or reviews, but the leaf
+waits before landing: inspect the assumptions, tests and change, then add `harness:build` to approve
+that candidate.
+
 **Choosing a node's acceptance-test layout.** The Policy pane's **Leaf acceptance-test layout** row
 shows the effective `leafTests.layout` and its provenance: *repo* for an explicit valid `"ticket"` or
 `"feature"`, or *harness* for the omitted `"ticket"` default. An invalid value blocks readiness and

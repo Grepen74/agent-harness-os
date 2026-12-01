@@ -110,10 +110,10 @@ extension Reconciler {
             if let latest = earlierBrokenTests.last, latest == node.latestTestFeedback { earlierBrokenTests.removeLast() }
         }
         let previousFailure: String?
-        if role == .testAuthor || (role == .owner && node.testsDigest == nil) {
+        if role == .owner {
+            previousFailure = await previousOwnerFailure(node)
+        } else if role == .testAuthor {
             previousFailure = node.latestTestFeedback ?? node.recentFailures.last
-        } else if role == .owner, let latest = node.reviews.last, latest.stage == .change, !latest.result.passed {
-            previousFailure = latest.result.allFindings.joined(separator: "\n")
         } else {
             previousFailure = node.latestReviewFeedback ?? node.openTestProblem ?? node.recentFailures.last
         }

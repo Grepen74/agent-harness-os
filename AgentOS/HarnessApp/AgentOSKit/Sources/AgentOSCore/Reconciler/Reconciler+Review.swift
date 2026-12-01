@@ -152,8 +152,8 @@ extension Reconciler {
         // Problems in the tests go back to the test author even in the last round: the implementer can't fix them,
         // and a person would only send them there too. The ticket's run budget bounds the rounds.
         let singleOwner = policy.pipeline == .singleOwner
-        let testProblems = !singleOwner && stage == .change && !(result.testFindings ?? []).isEmpty
-        let escalated = failures.count >= policy.review.maxRounds && !converging && !testProblems
+        let testProblems = stage == .change && !(result.testFindings ?? []).isEmpty
+        let escalated = failures.count >= policy.review.maxRounds && !converging && (singleOwner || !testProblems)
         let findings = result.allFindings.joined(separator: "\n")
         // Each round repeats the earlier findings still unfixed, so only the last round's are open.
         let earlier = failures.dropLast().flatMap(\.result.allFindings)
@@ -189,10 +189,14 @@ extension Reconciler {
             }
             try await workspace.resetForRework(directory)
         }
+        let reopenOwner = singleOwner && testProblems
         var kinds: [EventKind] = [
             .runFinished(run: run, outcome: "review findings"),
-            .phaseChanged(to: stage == .acceptanceTests || toTestAuthor ? .specified : .ready),
         ]
+        if reopenOwner {
+            kinds += try reopenOwnerTests(node, in: directory ?? workspace.worktree(for: node.id))
+        }
+        kinds.append(.phaseChanged(to: stage == .acceptanceTests || toTestAuthor || reopenOwner ? .specified : .ready))
         if escalated { kinds.append(.flagSet(.escalated, reason: reason)) }
         try await write(node.id, by: .reconciler, kinds)
         if stage == .change, toTestAuthor {
