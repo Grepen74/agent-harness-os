@@ -1304,6 +1304,22 @@ out-of-date baseline blocks them, Run becomes **Run baseline, then Run** (a circ
 symbol): it runs the baseline on the current commit, rescans, and starts Run if nothing blocks agents then. A
 baseline that fails on the current commit still needs a person.
 
+### Copilot run guard
+
+With `agents.guard` set to `enforce` (the default) or `warn`, every Copilot role gets a per-run
+`preToolUse` hook. Its configuration and write-scope manifest live in harness storage, not in the
+worktree or `$COPILOT_HOME` (normally `~/.copilot`). The hook invokes
+`agentos guard --tool copilot --run <manifest>` with the tool call on stdin and returns the Copilot
+reply on stdout. The macOS app bundles the helper; the terminal harness uses its own `agentos`
+executable. If the required helper is missing or not executable, the harness refuses to start
+Copilot. Rebuild or reinstall the harness, then retry the work.
+
+The guard can deny edits to locked or other work's tests, writes to protected paths, and destructive
+shell commands such as `git push` or `git reset --hard`. Writes outside predicted paths warn rather
+than block. Both denials and warnings record the rule, target and decision in the live log and in a
+per-run hit record. `warn` allows actions but records what the guard would have denied; `off` installs
+no hook. Shell checks are best effort; the after-run checks still apply.
+
 ## Packaging
 
 The app and the harness are split so the harness core never depends on the simulator or the UI:

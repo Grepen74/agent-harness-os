@@ -16,6 +16,12 @@ extension CopilotCLI {
     func configureGuard(_ context: CopilotGuardContext, runID: RunID, in directory: URL, log: URL?)
         throws -> CopilotHookAdapter.Launch? {
         guard let configuration = agentGuard, configuration.mode != .off else { return nil }
+        guard FileManager.default.isExecutableFile(atPath: configuration.command.path) else {
+            let message = "Copilot was not started: the agent guard helper is missing or not executable at "
+                + "\(configuration.command.path). Rebuild or reinstall the harness, then retry with harness:retry."
+            AgentLog.append(message, to: log)
+            throw WorkspaceProblem(message)
+        }
         let task = context.task
         let scope = AgentWriteScope(
             directory: directory, predictedPaths: task.map { task in
@@ -35,15 +41,26 @@ extension CopilotCLI {
 }
 
 extension CopilotGuardConfiguration {
-    /// The CLI calls itself; the app ships a helper that uses the same guard command.
+    /// The CLI calls itself; the app embeds the helper and SwiftPM builds it alongside the test bundle.
     public static func forHarness(mode: AgentGuardMode, storage: URL) -> Self? {
-        guard mode != .off, let executable = Bundle.main.executableURL else { return nil }
-        let command = executable.lastPathComponent == "agentos" ? executable
-            : Bundle.main.url(forAuxiliaryExecutable: "agentos")
-        guard let command, FileManager.default.isExecutableFile(atPath: command.path) else { return nil }
+        guard mode != .off else { return nil }
+        let bundle = Bundle.main
+        let command: URL
+        if let executable = bundle.executableURL, executable.lastPathComponent == "agentos" {
+            command = executable
+        } else if bundle.bundleURL.pathExtension == "app" {
+            command = bundle.url(forAuxiliaryExecutable: "agentos")
+                ?? bundle.bundleURL.appending(path: "Contents/MacOS/agentos")
+        } else {
+            // Swift Testing loads the package test bundle into a separate host executable.
+            command = Bundle(for: CopilotGuardBundleMarker.self).bundleURL.deletingLastPathComponent()
+                .appending(path: "agentos")
+        }
         return Self(mode: mode, storage: storage, command: command)
     }
 }
+
+private final class CopilotGuardBundleMarker: NSObject {}
 
 extension AgentTeam {
     func withCopilotGuard(_ configuration: CopilotGuardConfiguration) -> Self {

@@ -9,19 +9,6 @@ enum GuardHookCommand {
             exit(1)
         }
 
-        #if AGENTOS_GUARD_HELPER
-        @main
-        enum GuardHelper {
-            static func main() throws {
-                guard CommandLine.arguments.dropFirst().first == "guard" else {
-                    FileHandle.standardError.write(Data("Usage: agentos guard --tool copilot --run <manifest>\n".utf8))
-                    exit(1)
-                }
-                try GuardHookCommand.run(Array(CommandLine.arguments.dropFirst(2)))
-            }
-        }
-        #endif
-
         let adapter = CopilotHookAdapter()
         var run: AgentGuardRun?
         let reply: Data
@@ -43,3 +30,16 @@ enum GuardHookCommand {
         try FileHandle.standardOutput.write(contentsOf: reply)
     }
 }
+
+#if AGENTOS_GUARD_HELPER
+@main
+enum GuardHelper {
+    static func main() throws {
+        guard CommandLine.arguments.dropFirst().first == "guard" else {
+            FileHandle.standardError.write(Data("Usage: agentos guard --tool copilot --run <manifest>\n".utf8))
+            exit(1)
+        }
+        try GuardHookCommand.run(Array(CommandLine.arguments.dropFirst(2)))
+    }
+}
+#endif
