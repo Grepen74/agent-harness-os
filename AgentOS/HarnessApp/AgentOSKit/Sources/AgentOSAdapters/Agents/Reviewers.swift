@@ -42,7 +42,7 @@ public struct CopilotReviewer: Reviewer {
         let enclosing = AgentRunRecording.current
         let recording = AgentRunRecording()
         defer {
-            if let credits = recording.aiCredits { enclosing?.record(credits: credits) }
+            if let usage = recording.usage { enclosing?.record(usage: usage) }
         }
         do {
             // Reviews run within other roles' runs, so what this one ran with goes in its result, not their record.

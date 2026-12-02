@@ -20,7 +20,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
     case expectedAPIReported, brokenTestReported, brokenTestRouted, runStarted, agentConfigured, runFinished
     case agentCreditsRecorded
     case runConfigurationRecorded
-    case runCostRecorded
+    case runCostRecorded, runUsageRecorded
     case changeSubmitted, attemptFailed, testDraftKept, diagnosisRecorded, acceptanceTestPreflightFailed, passingCheckRecorded, mainMovedRework
     case actualChangedFilesRecorded, predictedPathsExpanded
     case evidenceRecorded, landingReworkNeeded, landingRerunRequested, reworkNeeded, landed
@@ -92,6 +92,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
         case .runConfigurationRecorded: self = .runConfigurationRecorded
         case .agentCreditsRecorded: self = .agentCreditsRecorded
         case .runCostRecorded: self = .runCostRecorded
+        case .runUsageRecorded: self = .runUsageRecorded
         case .runFinished: self = .runFinished
         case .changeSubmitted: self = .changeSubmitted
         case .actualChangedFilesRecorded: self = .actualChangedFilesRecorded

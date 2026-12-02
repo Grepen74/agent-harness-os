@@ -33,6 +33,8 @@ struct BenchmarkLedgerHistory {
         switch event.kind {
         case .agentCreditsRecorded(_, let amount), .runCostRecorded(_, let amount):
             credits += amount
+        case .runUsageRecorded(_, let usage):
+            credits += usage.costs[.aiCredits, default: 0]
         case .previewStarted(_, _, let run):
             startedRuns.insert(run)
         case .runStarted(let run, let role) where role != .verifier:

@@ -133,6 +133,8 @@ public enum EventKind: Codable, Sendable {
     case agentCreditsRecorded(run: RunID, credits: Double)
     /// Credits charged to this event's node for a run, including failed or retried work.
     case runCostRecorded(run: RunID, aiCredits: Double)
+    /// The reported cost and tokens across all attempts in one agent run.
+    case runUsageRecorded(run: RunID, usage: RunUsage)
     case runFinished(run: RunID, outcome: String)
     case changeSubmitted(run: RunID, commit: String)
     case actualChangedFilesRecorded(files: [String])
@@ -360,6 +362,7 @@ extension EventKind {
         case .runFinished(let run, let outcome): "run \(run) finished: \(outcome)"
         case .agentCreditsRecorded(let run, let credits): "\(run) used \(credits) AI credits"
         case .runCostRecorded(let run, let credits): "\(run) used \(credits) AI credits"
+        case .runUsageRecorded(let run, let usage): usage.summary(for: run)
         case .changeSubmitted(let run, let commit): "change submitted by \(run) (\(commit.prefix(8)))"
         case .actualChangedFilesRecorded(let files): "actual changed files: \(files.joined(separator: ", "))"
         case .predictedPathsExpanded(let files): "predicted paths expanded: \(files.joined(separator: ", "))"

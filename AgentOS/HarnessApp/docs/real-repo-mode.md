@@ -1182,7 +1182,11 @@ config-driven checks, the local tracker (project key `WORK`) and the repo's ledg
   `agentConfigured` with what ran and why. Falling back doesn't extend the run's timeout: all its attempts share
   it. A preview's breakdown is recorded the same way (without a claim, since a preview adopts nothing), keeps its
   log, and its comment names the model; a review records what it ran with in its review result.
-- **AI credits.** Each agent run's AI credits, as reported by the Copilot CLI, are recorded in the ledger.
+- **Run usage.** The ledger records each run's reported cost in AI credits or USD and any reported
+  input and output token counts. Old ledger cost events read as AI credits. Nodes keep totals per
+  unit; amounts in different units are never added together or converted. Tokens are not used to
+  estimate missing costs.
+- **Copilot AI credits.** Each agent run's AI credits, as reported by the Copilot CLI, are recorded in the ledger.
   The harness reads the CLI's closing summary line, `AI Credits 24.25 (6m 54s)` (the last such line wins,
   so a line quoted in the agent's answer doesn't count; the older `Total usage est: N AI credits` form is
   still accepted). Older harness builds missed that line, so their runs have no recorded cost. Credits are added across model and reasoning-effort fallback attempts, including unsuccessful attempts

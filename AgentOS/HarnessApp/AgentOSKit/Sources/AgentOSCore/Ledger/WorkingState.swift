@@ -135,7 +135,8 @@ public struct NodeState: Sendable, Identifiable {
     /// The claim: at most one agent run per node at a time.
     public var activeRun: ActiveRun?
     public var latestRun: WorkflowRunState?
-    public fileprivate(set) var recordedAICredits: Double = 0
+    public fileprivate(set) var recordedCosts: [RunCostUnit: Double] = [:]
+    public var recordedAICredits: Double { recordedCosts[.aiCredits, default: 0] }
     fileprivate var startedAgentRuns: Set<RunID> = []
     fileprivate var runsWithRecordedCost: Set<RunID> = []
     /// Includes unfinished agent runs, but not the harness's non-agent verifier runs.
@@ -325,6 +326,8 @@ public struct WorkingState: Sendable {
         switch event.kind {
         case .agentCreditsRecorded(_, let credits), .runCostRecorded(_, let credits):
             totalRecordedAICredits += credits
+        case .runUsageRecorded(_, let usage):
+            totalRecordedAICredits += usage.costs[.aiCredits, default: 0]
         default: break
         }
 
@@ -353,7 +356,7 @@ public struct WorkingState: Sendable {
             node.pullRequestURL = old.pullRequestURL
             node.pullRequestState = old.pullRequestState
             node.publishedCommit = old.publishedCommit
-            node.recordedAICredits = old.recordedAICredits
+            node.recordedCosts = old.recordedCosts
             node.startedAgentRuns = old.startedAgentRuns
             node.runsWithRecordedCost = old.runsWithRecordedCost
             nodes[id] = node
@@ -611,7 +614,10 @@ public struct WorkingState: Sendable {
             }
             node.activeRun = nil
         case .agentCreditsRecorded(let run, let credits), .runCostRecorded(let run, let credits):
-            node.recordedAICredits += credits
+            node.recordedCosts[.aiCredits, default: 0] += credits
+            node.runsWithRecordedCost.insert(run)
+        case .runUsageRecorded(let run, let usage):
+            node.recordedCosts.merge(usage.costs, uniquingKeysWith: +)
             node.runsWithRecordedCost.insert(run)
         case .changeSubmitted(let run, let commit):
             node.latestReviewFeedback = nil

@@ -207,6 +207,10 @@ Amounts use up to two decimals without trailing zeros, such as `1.5 AI credits`.
 including failed attempts, retries and earlier runs of retained nodes; removed nodes are excluded.
 A parent proven again after a replan gets a new summary without changing its historical comments.
 
+The ledger records each run's reported cost in AI credits or USD, and input and output token counts
+when reported. Old ledger cost events still read as AI credits. Each node keeps the amounts separate
+by unit; amounts in different units are never added together or converted.
+
 With overlap avoidance on, a ready leaf waits for overlapping work that is building, being checked,
 in review or landing on the same requirement branch. Workspaces with a shared landing branch also hold
 overlapping work across requirements. The harness compares predicted paths with the active work's changed
