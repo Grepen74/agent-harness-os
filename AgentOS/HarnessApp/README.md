@@ -282,8 +282,10 @@ Reset, restart and restore discard stale pages. Agent-run history remains comple
 A benchmark set is a JSON object with a `name` and an `entries` array. Each entry has a
 `repository` (local path, relative to the command's working directory, or a Git clone URL), a pinned
 `commit`, a `ticket` with `title`, `description` and `acceptanceCriteria`, a `category` (`small`,
-`cross-cutting`, `ui` or `harness-core`), and a `budget` in AI credits. Give an entry an `id` to refer
-to it from another entry's optional `blockedBy` list. All repetitions of a blocker finish before the
+`cross-cutting`, `ui` or `harness-core`), and a `budget`. A number such as `4.25` means AI credits.
+An object such as `{"amount": 2, "unit": "usd"}` sets an explicit unit (`aiCredits` or `usd`).
+Give an entry an `id` to refer to it from another entry's optional `blockedBy` list.
+All repetitions of a blocker finish before the
 dependent entry starts; changes from one replay aren't carried into another. See the
 [example set](Benchmarks/sample-app.json) based on the simulator's sample tickets.
 
@@ -297,8 +299,9 @@ swift build -c release
 ```
 
 `--runs` is the number of repetitions per entry (default 1). `--variant` is the pipeline every entry runs
-with, `relay` (default) or `single-owner`, whatever the harness or repo settings say. Invalid options, malformed sets (including unknown categories, missing or
-cyclic dependencies), and unsuitable output folders stop the command before replay starts.
+with, `relay` (default) or `single-owner`, whatever the harness or repo settings say. Invalid options,
+malformed sets (including unknown categories or budget units and missing or cyclic dependencies),
+and unsuitable output folders stop the command before replay starts.
 Unknown or modified harness builds are refused unless `--allow-modified` is set; the report records
 the build and the override.
 
@@ -315,11 +318,15 @@ cost, even if it exceeds the budget. The Policy pane lists runs with costs in ot
 covered by the budget. Amounts in different units are not converted or compared.
 
 `report.json` and `report.md` are written at the top of `--out`. Per entry run they show the
-baseline result, any setup or stop reason, budget, credits, and wall time. Per leaf they show
-whether it was proven and completed unattended, why it stopped, whether it is an integration-test
-child, its credits, agent runs, landing attempts, and run configuration fingerprints. Category and
-overall totals give leaves started, completions and their share, credits, and agent runs. A leaf
-counts as completed unattended only if it was proven within budget without needing a person.
+baseline result, any setup or stop reason, budget and unit, cost, and wall time. An entry row
+lists runs reporting costs outside its budget unit, even if they also reported costs in the budget unit.
+Per leaf the reports show whether it was proven and completed unattended, why it stopped,
+whether it is an integration-test
+child, its cost, agent runs, landing attempts, and run configuration fingerprints. Category and
+overall totals give leaves started, completions and their share, cost, and agent runs. All costs
+are kept per unit in JSON and shown with their units in Markdown (for example `16 AI credits, 0.42 USD`).
+A leaf counts as completed unattended only if it was proven before the entry reached its budget
+in the budget's own unit, without needing a person.
 Designed approvals, automatic infrastructure retries that recover, and quiet reruns don't count
 against it; open questions, safe stops, and unresolved escalations do.
 

@@ -6,7 +6,7 @@ struct BenchmarkLedgerHistory {
         var agentRuns: Set<RunID> = []
         var singleChecks: Set<RunID> = []
         var batchChecks = 0
-        var creditsAtProof: Double?
+        var costsAtProof: [RunCostUnit: Double]?
         var interrupted = false
         var pendingEscalation = false
         var pendingInput = false
@@ -18,7 +18,8 @@ struct BenchmarkLedgerHistory {
     }
 
     private(set) var nodes: [NodeID: NodeHistory] = [:]
-    private(set) var credits: Double = 0
+    private(set) var costs: [RunCostUnit: Double] = [:]
+    private var unitsByRun: [RunID: Set<RunCostUnit>] = [:]
     private var startedRuns: Set<RunID> = []
     private var safeStopped = false
     var agentRuns: Int { startedRuns.count }
@@ -29,12 +30,18 @@ struct BenchmarkLedgerHistory {
         }
     }
 
+    func runsNotCovered(by unit: RunCostUnit) -> [RunID] {
+        unitsByRun.keys.filter { run in
+            unitsByRun[run, default: []].contains { $0 != unit }
+        }.sorted()
+    }
+
     private mutating func recordEvent(_ event: LedgerEvent) {
+        if let recorded = event.kind.recordedRunCosts {
+            costs.merge(recorded.costs, uniquingKeysWith: +)
+            unitsByRun[recorded.run, default: []].formUnion(recorded.costs.keys)
+        }
         switch event.kind {
-        case .agentCreditsRecorded(_, let amount), .runCostRecorded(_, let amount):
-            credits += amount
-        case .runUsageRecorded(_, let usage):
-            credits += usage.costs[.aiCredits, default: 0]
         case .previewStarted(_, _, let run):
             startedRuns.insert(run)
         case .runStarted(let run, let role) where role != .verifier:
@@ -44,7 +51,7 @@ struct BenchmarkLedgerHistory {
         case .safeStopChanged(let reason):
             safeStopped = reason != nil
             if safeStopped {
-                for id in nodes.keys where nodes[id]?.creditsAtProof == nil {
+                for id in nodes.keys where nodes[id]?.costsAtProof == nil {
                     nodes[id]?.interrupted = true
                 }
             }
@@ -58,12 +65,12 @@ struct BenchmarkLedgerHistory {
         case .runStarted(let run, let role) where role != .verifier:
             node.agentRuns.insert(run)
         case .phaseChanged(to: .proven):
-            if node.creditsAtProof == nil {
-                node.creditsAtProof = credits
+            if node.costsAtProof == nil {
+                node.costsAtProof = costs
                 if safeStopped { node.interrupted = true }
             }
         case .phaseChanged, .replanned:
-            node.creditsAtProof = nil
+            node.costsAtProof = nil
             if safeStopped { node.interrupted = true }
         case .nodeCreated:
             if safeStopped { node.interrupted = true }
