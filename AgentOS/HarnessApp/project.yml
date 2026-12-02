@@ -37,6 +37,11 @@ targets:
         outputFiles:
           - "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/harness-build.json"
     dependencies:
+      - target: AgentOSGuardHelper
+        link: false
+        embed: true
+        copy:
+          destination: executables
       - package: AgentOSKit
         product: AgentOSCore
       - package: AgentOSKit
@@ -63,3 +68,19 @@ targets:
         CODE_SIGN_STYLE: Manual
         ENABLE_APP_SANDBOX: NO
         ENABLE_HARDENED_RUNTIME: NO
+  AgentOSGuardHelper:
+    type: tool
+    platform: macOS
+    productName: agentos
+    sources: [AgentOSKit/Sources/agentos/GuardHookCommand.swift]
+    dependencies:
+      - package: AgentOSKit
+        product: AgentOSCore
+      - package: AgentOSKit
+        product: AgentOSAdapters
+    settings:
+      base:
+        PRODUCT_NAME: agentos
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) AGENTOS_GUARD_HELPER"
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual

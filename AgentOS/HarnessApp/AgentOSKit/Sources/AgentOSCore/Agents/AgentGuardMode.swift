@@ -9,7 +9,7 @@ public enum AgentGuardMode: String, Codable, Sendable, CaseIterable, Comparable 
         }
     }
 
-    public func apply(to decision: AgentGuardDecision) -> AgentGuardDecision? {
+    public func apply(to decision: GuardDecision) -> GuardDecision? {
         switch (self, decision) {
         case (.off, _): nil
         case (.warn, .deny(let rule, let reason)): .warn(rule: rule, reason: reason)

@@ -40,14 +40,16 @@ public struct CopilotReviewer: Reviewer {
 
     private func run(_ prompt: String, for request: ReviewRequest, log: URL?) async throws -> CopilotCLI.Run {
         let enclosing = AgentRunRecording.current
-        let recording = AgentRunRecording()
+        let recording = AgentRunRecording(runID: enclosing?.runID)
         defer {
             if let credits = recording.aiCredits { enclosing?.record(credits: credits) }
+            enclosing?.record(guardHits: recording.guardHits)
         }
         do {
             // Reviews run within other roles' runs, so what this one ran with goes in its result, not their record.
             return try await AgentRunRecording.$current.withValue(recording) {
-                try await cli.runFallingBack(prompt, in: request.directory, log: log)
+                try await cli.runFallingBack(prompt, in: request.directory, log: log,
+                                             guardContext: .init(role: .verifier))
             }
         } catch let failure as AgentFailure {
             // It runs within another role's run, whose failure would otherwise look like that role's own.

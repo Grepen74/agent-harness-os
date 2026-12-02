@@ -131,7 +131,8 @@ extension Reconciler {
             approvedTestUpdates: node.approvedTestUpdates,
             leafTestLayout: (state.nodes[node.id] ?? node).leafTestLayout,
             testArea: workspace.testArea, recordedTestFiles: node.recordedTests?.files ?? [],
-            takenTestPaths: takenTestPaths, acceptanceTestsLocked: node.testsDigest != nil)
+            takenTestPaths: takenTestPaths, acceptanceTestsLocked: node.testsDigest != nil,
+            updatableTestAreas: workspace.updatableTestAreas)
     }
 
     static func newRunID() -> RunID { "run-" + UUID().uuidString.prefix(6).lowercased() }
@@ -153,7 +154,7 @@ extension Reconciler {
     /// `recordingFallback`, also returning the settings the run fell back to (nil: it ran with the ones it started with).
     func recordingFallbackSettings<T>(_ node: NodeID?, run: RunID, _ agent: () async throws -> T) async throws
         -> (result: T, fellBack: AgentRunSettings?) {
-        let recording = AgentRunRecording()
+        let recording = AgentRunRecording(runID: run)
         let result: Result<T, any Error>
         do {
             result = .success(try await AgentRunRecording.$current.withValue(recording) { try await agent() })

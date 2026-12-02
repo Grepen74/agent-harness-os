@@ -12,6 +12,7 @@ public struct AgentTask: Sendable {
     public let testFolder: String
     /// The test area's root; feature-layout authors add new files anywhere under it.
     public let testArea: String
+    public let updatableTestAreas: [String]
     public let recordedTestFiles: [String]
     public let acceptanceTestsLocked: Bool
     public var testsLocked: Bool { acceptanceTestsLocked }
@@ -54,7 +55,7 @@ public struct AgentTask: Sendable {
                 earlierBrokenTests: [String] = [], approvedTestUpdates: [String] = [],
                 leafTestLayout: LeafTestLayout = .ticket, testArea: String? = nil,
                 recordedTestFiles: [String] = [], takenTestPaths: [String] = [], acceptanceTestsLocked: Bool = false,
-                testsLocked: Bool = false) {
+                testsLocked: Bool = false, updatableTestAreas: [String]? = nil) {
         self.spec = spec
         let inferredTicket = spec.id.hasPrefix("wn-") ? String(spec.id.dropFirst(3)) : spec.id
         self.identity = NodeIdentity(ticketKey: ticketKey ?? inferredTicket, nodeID: spec.id)
@@ -62,6 +63,7 @@ public struct AgentTask: Sendable {
         self.directory = directory
         self.testFolder = testFolder
         self.testArea = testArea ?? testFolder.split(separator: "/").dropLast().joined(separator: "/") + "/"
+        self.updatableTestAreas = updatableTestAreas ?? [self.testArea]
         self.recordedTestFiles = recordedTestFiles
         self.acceptanceTestsLocked = acceptanceTestsLocked || testsLocked
         self.takenTestPaths = takenTestPaths

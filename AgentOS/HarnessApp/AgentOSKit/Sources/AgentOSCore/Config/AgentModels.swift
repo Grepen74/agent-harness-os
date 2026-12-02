@@ -75,8 +75,14 @@ public final class AgentRunRecording: @unchecked Sendable {
     private let lock = NSLock()
     private var settings: AgentRunSettings?
     private var credits: Double?
+    private var hits: [AgentGuardHit] = []
+    public let runID: RunID?
 
-    public init() {}
+    public init(runID: RunID? = nil) { self.runID = runID }
+
+    public var guardHits: [AgentGuardHit] { lock.withLock { hits } }
+
+    public func record(guardHits: [AgentGuardHit]) { lock.withLock { hits.append(contentsOf: guardHits) } }
 
     /// The settings the run fell back to; nil when it ran with the ones it started with.
     public var fellBack: AgentRunSettings? { lock.withLock { settings } }

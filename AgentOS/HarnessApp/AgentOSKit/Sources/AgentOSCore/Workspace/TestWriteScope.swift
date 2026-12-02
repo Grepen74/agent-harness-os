@@ -10,17 +10,21 @@ struct TestWriteScope {
     let hasAcceptanceLock: Bool
 
     init(node: NodeState?, testFolder: String?, areas: [String], protectedPaths: [String]) {
+        self.init(testFolder: testFolder, areas: areas, recorded: node?.recordedTests.map { Set($0.files) },
+                  locked: node?.testsDigest != nil,
+                  fingerprinted: node?.updatedOtherTestsDigest == nil ? [] : node?.updatedOtherTests ?? [],
+                  protectedPaths: protectedPaths)
+    }
+
+    init(testFolder: String?, areas: [String], recorded: Set<String>?, locked: Bool,
+         fingerprinted: [String] = [], protectedPaths: [String]) {
         ownFolder = testFolder ?? ""
         self.areas = areas.filter { !$0.isEmpty }.map { $0.hasSuffix("/") ? $0 : $0 + "/" }
-        recorded = node?.recordedTests.map { Set($0.files) }
-        hasAcceptanceLock = node?.testsDigest != nil
-        if let node, node.updatedOtherTestsDigest != nil {
-            fingerprinted = Set(Self.allowedOtherUpdates(node.updatedOtherTests, recorded: recorded,
+        self.recorded = recorded
+        hasAcceptanceLock = locked
+        self.fingerprinted = Set(Self.allowedOtherUpdates(fingerprinted, recorded: recorded,
                                                          ownFolder: ownFolder, areas: self.areas,
                                                          protectedPaths: protectedPaths))
-        } else {
-            fingerprinted = []
-        }
     }
 
     /// Proposed mutations break fingerprints; branch diffs may contain the test author's intact changes.
