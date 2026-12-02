@@ -17,7 +17,9 @@ struct GuardShellEffects {
                 redirect = token
             case .word(let word):
                 if redirect == .output {
-                    mutations.append(.init(kind: .write, targetPaths: [word]))
+                    if word != "/dev/null" {
+                        mutations.append(.init(kind: .write, targetPaths: [word]))
+                    }
                 } else if redirect == nil {
                     words.append(word)
                 }

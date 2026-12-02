@@ -149,9 +149,7 @@ extension Reconciler {
     /// test author updated with the acceptance tests, locked by their own fingerprint.
     func protectedTestsViolation(_ node: NodeState, in directory: URL,
                                  changedFiles: [String]? = nil) async throws -> String? {
-        let testScope = TestWriteScope(node: node, testFolder: workspace.testFolder(for: node.spec),
-                                       areas: workspace.updatableTestAreas, protectedPaths: policy.protectedPaths)
-        if testScope.hasAcceptanceLock, testsDigest(node, in: directory) != node.testsDigest {
+        if testsDigest(node, in: directory) != node.testsDigest {
             return "Acceptance tests were changed after they were fixed (not allowed)"
         }
         if !node.updatedOtherTests.isEmpty,
@@ -162,6 +160,8 @@ extension Reconciler {
         let changed: [String]
         if let changedFiles { changed = changedFiles }
         else { changed = try await workspace.changedFiles(in: directory) }
+        let testScope = TestWriteScope(node: node, testFolder: workspace.testFolder(for: node.spec),
+                                       areas: workspace.updatableTestAreas, protectedPaths: policy.protectedPaths)
         if changed.contains(where: { testScope.restriction(for: $0, preservingFingerprints: true) == .acceptanceTests }) {
             return "Acceptance tests were changed after they were fixed (not allowed)"
         }
