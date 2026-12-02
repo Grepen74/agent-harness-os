@@ -1316,9 +1316,11 @@ Copilot. Rebuild or reinstall the harness, then retry the work.
 
 The guard can deny edits to locked or other work's tests, writes to protected paths, and destructive
 shell commands such as `git push` or `git reset --hard`. Writes outside predicted paths warn rather
-than block. Both denials and warnings record the rule, target and decision in the live log and in a
-per-run hit record. `warn` allows actions but records what the guard would have denied; `off` installs
-no hook. Shell checks are best effort; the after-run checks still apply.
+than block. Both denials and warnings record the rule, target and decision in the live log. After the
+run, even if it failed, each hit is recorded in the ledger with its run and reason. Filter **Ledger**
+by `guardHitRecorded` or select a node to see its **Guard history**. The diagnoser reads that same
+history when investigating an escalation. `warn` allows actions but records what the guard would have
+denied; `off` installs no hook. Shell checks are best effort; the after-run checks still apply.
 
 ## Packaging
 

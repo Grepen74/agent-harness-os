@@ -197,8 +197,9 @@ models offered to agents and a default per role; a repo may choose among them in
 terminal: `swift run agentos work <path> --ticket "<title>" --criterion "<criterion>" --go`.
 
 Copilot runs use a per-run tool guard by default. It blocks forbidden edits and destructive commands
-before they run and records denials and warnings in the live run log. The app bundles the `agentos`
-guard helper; it does not change your Copilot settings. See [guard modes and rules](docs/real-repo-mode.md#copilot-run-guard).
+before they run and records denials and warnings in the live run log. After the run, each hit also
+appears in **Ledger** and in the node's **Guard history**. The app bundles the `agentos` guard helper;
+it does not change your Copilot settings. See [guard modes and rules](docs/real-repo-mode.md#copilot-run-guard).
 
 Breakdown previews list each leaf's predicted files or directory prefixes after its touch set when
 provided. The work pane shows them in **Paths**, or **–** when there are no predictions. Replanning

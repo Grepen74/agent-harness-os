@@ -33,9 +33,9 @@ public enum AgentGuardCommand {
         guard let rule = ruling.rule, let reason = ruling.reason else {
             throw AgentFailure("The agent guard returned a hit without a rule or reason.")
         }
-        let decision: AgentGuardDecision = run.mode == .warn ? .warn : ruling.decision
+        let decision: GuardHit.Decision = run.mode == .warn || ruling.decision == .warn ? .warn : .deny
         let target = ruling.target ?? call.command ?? call.kind.rawValue
-        let hit = AgentGuardHit(rule: rule, target: target, decision: decision)
+        let hit = GuardHit(rule: rule, target: target, decision: decision, reason: reason)
         var record = try JSONEncoder().encode(hit)
         record.append(0x0A)
         try AgentLog.appendChecked(record, to: run.hitRecord)

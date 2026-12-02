@@ -154,13 +154,7 @@ extension Reconciler {
     /// `recordingFallback`, also returning the settings the run fell back to (nil: it ran with the ones it started with).
     func recordingFallbackSettings<T>(_ node: NodeID?, run: RunID, _ agent: () async throws -> T) async throws
         -> (result: T, fellBack: AgentRunSettings?) {
-        let recording = AgentRunRecording(runID: run)
-        let result: Result<T, any Error>
-        do {
-            result = .success(try await AgentRunRecording.$current.withValue(recording) { try await agent() })
-        } catch {
-            result = .failure(error)
-        }
+        let (result, recording) = try await recordingGuardHits(node, run: run, agent)
         if let settings = recording.fellBack {
             try? await ledger.append([LedgerEvent(node: node, by: .reconciler, kind: .agentConfigured(run: run, settings: settings))])
         }
@@ -170,5 +164,21 @@ extension Reconciler {
             ])
         }
         return (try result.get(), recording.fellBack)
+    }
+
+    /// Writes each hit even when the guarded operation throws or is cancelled.
+    func recordingGuardHits<T>(_ node: NodeID?, run: RunID, _ agent: () async throws -> T) async throws
+        -> (result: Result<T, any Error>, recording: AgentRunRecording) {
+        let recording = AgentRunRecording(runID: run)
+        let result: Result<T, any Error>
+        do {
+            result = .success(try await AgentRunRecording.$current.withValue(recording) { try await agent() })
+        } catch {
+            result = .failure(error)
+        }
+        try await ledger.append(recording.guardHits.map {
+            LedgerEvent(node: node, by: .reconciler, kind: .guardHitRecorded(run: run, hit: $0.hit))
+        })
+        return (result, recording)
     }
 }

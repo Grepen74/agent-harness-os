@@ -257,6 +257,7 @@ struct NodeDetail: View {
                         .frame(maxWidth: 640, alignment: .leading)
                 }
                 AgentRuns(node: node)
+                NodeGuardHistory(node: node.id)
                 if !node.reviews.isEmpty {
                     Text("Reviews").font(.caption.bold()).padding(.top, 4)
                     ForEach(Array(node.reviews.enumerated().reversed()), id: \.offset) { _, review in

@@ -32,15 +32,16 @@ public enum AgentGuardDecision: String, Codable, Equatable, Sendable {
 }
 
 public struct AgentGuardHit: Codable, Equatable, Sendable {
-    public let rule: String
-    public let target: String
-    public let decision: AgentGuardDecision
+    public let hit: GuardHit
+    public var rule: String { hit.rule }
+    public var target: String { hit.target }
+    public var decision: AgentGuardDecision { hit.decision == .deny ? .deny : .warn }
 
-    public init(rule: String, target: String, decision: AgentGuardDecision) {
-        self.rule = rule
-        self.target = target
-        self.decision = decision
-    }
+    public init(_ hit: GuardHit) { self.hit = hit }
+
+    public init(from decoder: any Decoder) throws { hit = try GuardHit(from: decoder) }
+
+    public func encode(to encoder: any Encoder) throws { try hit.encode(to: encoder) }
 }
 
 public enum AgentGuardRule {

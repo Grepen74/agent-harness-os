@@ -82,6 +82,8 @@ public final class AgentRunRecording: @unchecked Sendable {
 
     public var guardHits: [AgentGuardHit] { lock.withLock { hits } }
 
+    public func record(guardHit: GuardHit) { lock.withLock { hits.append(AgentGuardHit(guardHit)) } }
+
     public func record(guardHits: [AgentGuardHit]) { lock.withLock { hits.append(contentsOf: guardHits) } }
 
     /// The settings the run fell back to; nil when it ran with the ones it started with.
