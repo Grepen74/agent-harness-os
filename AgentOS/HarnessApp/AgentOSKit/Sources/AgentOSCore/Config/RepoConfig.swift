@@ -107,6 +107,8 @@ public struct RepoConfig: Codable, Sendable, Equatable {
         public var guesswork: String?
         /// A repo can require `relay` but cannot enable `single-owner` on its own.
         public var pipeline: String?
+        /// A repo can select `off`, `warn`, or `enforce`, but cannot loosen the harness mode.
+        public var `guard`: String?
         /// Tracked repository-relative paths or globs for design documents agents should read.
         public var context: [String]?
         /// Seconds an agent may run, per agent (`decomposer`, `testAuthor`, `implementer`, `reviewer`,
@@ -115,12 +117,13 @@ public struct RepoConfig: Codable, Sendable, Equatable {
 
         public init(deny: [String]? = nil, models: AgentModels? = nil, efforts: AgentRoleValues<String>? = nil,
                     guesswork: String? = nil, context: [String]? = nil, timeouts: [String: Int]? = nil,
-                    pipeline: String? = nil) {
+                    pipeline: String? = nil, guard guardMode: String? = nil) {
             self.deny = deny
             self.models = models
             self.efforts = efforts
             self.guesswork = guesswork
             self.pipeline = pipeline
+            self.guard = guardMode
             self.context = context
             self.timeouts = timeouts
         }

@@ -39,12 +39,14 @@ public struct GuardWriteScope: Sendable {
     }
 }
 
-public enum GuardDecision: Sendable {
+public enum AgentGuardDecision: Equatable, Sendable {
     case allow, warn(rule: String, reason: String), deny(rule: String, reason: String)
 }
 
+public typealias GuardDecision = AgentGuardDecision
+
 public enum GuardRule {
-    public static func evaluate(role: GuardRole, scope: GuardWriteScope, call: GuardToolCall) -> GuardDecision {
+    public static func evaluate(role: GuardRole, scope: GuardWriteScope, call: GuardToolCall) -> AgentGuardDecision {
         switch call.kind {
         case .read, .other:
             return .allow
@@ -55,7 +57,7 @@ public enum GuardRule {
                 return .deny(rule: "destructive-command",
                              reason: "The harness handles branches and pushing. Only commit your changes in your directory.")
             }
-            var decision = GuardDecision.allow
+            var decision = AgentGuardDecision.allow
             for mutation in effects.mutations {
                 switch evaluateMutation(role: role, scope: scope, kind: mutation.kind, paths: mutation.targetPaths) {
                 case .allow: break
@@ -70,7 +72,7 @@ public enum GuardRule {
     }
 
     private static func evaluateMutation(role: GuardRole, scope: GuardWriteScope,
-                                         kind: GuardToolCall.Kind, paths: [String]) -> GuardDecision {
+                                         kind: GuardToolCall.Kind, paths: [String]) -> AgentGuardDecision {
         let directory = components(of: scope.directory.path)
         let extras = scope.extraReadableDirectories.map { components(of: $0.path) }
         let targets = paths.map { path in

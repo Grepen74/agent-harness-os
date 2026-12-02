@@ -37,6 +37,7 @@ public struct HarnessSettings: Codable, Sendable, Equatable {
     /// How much agents may guess before asking (a repo may only choose a stricter level).
     public var guesswork = Guesswork.assumeAndReport
     public var pipeline = LeafPipeline.relay
+    public var agentGuard = AgentGuardMode.enforce
     /// The `gh` account the harness uses for GitHub Issues, when several are logged in (nil: the active one).
     public var githubAccount: String?
 
@@ -78,6 +79,7 @@ public struct HarnessSettings: Codable, Sendable, Equatable {
         review = try container.decodeIfPresent(ReviewSettings.self, forKey: .review) ?? defaults.review
         guesswork = try container.decodeIfPresent(Guesswork.self, forKey: .guesswork) ?? defaults.guesswork
         pipeline = try container.decodeIfPresent(LeafPipeline.self, forKey: .pipeline) ?? defaults.pipeline
+        agentGuard = try container.decodeIfPresent(AgentGuardMode.self, forKey: .agentGuard) ?? defaults.agentGuard
         githubAccount = try container.decodeIfPresent(String.self, forKey: .githubAccount)
     }
 }
@@ -267,6 +269,7 @@ public struct EffectivePolicy: Sendable, Equatable {
             name: "Agent timeouts",
             value: result.agentTimeouts.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value) s" }.joined(separator: ", "),
             source: timeoutsFromRepo ? .repo : .harness, note: nil))
+        result.resolveAgentGuard(minimum: harness.agentGuard, requested: repo?.agents?.guard)
         result.settings.append(EffectiveSetting(
             name: "Guesswork", value: "\(guesswork.title) (`\(guesswork.rawValue)`)",
             source: guessworkFromRepo ? .repo : .harness, note: guessworkNote,
