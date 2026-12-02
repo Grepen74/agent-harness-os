@@ -131,6 +131,7 @@ public enum EventKind: Codable, Sendable {
     case runConfigurationRecorded(run: RunID, fingerprint: String, parts: RunConfigurationParts)
     /// The sum of the incremental AI credits reported during an agent run, including failed runs.
     case agentCreditsRecorded(run: RunID, credits: Double)
+    case guardHitRecorded(run: RunID, hit: GuardHit)
     /// Credits charged to this event's node for a run, including failed or retried work.
     case runCostRecorded(run: RunID, aiCredits: Double)
     case runFinished(run: RunID, outcome: String)
@@ -359,6 +360,8 @@ extension EventKind {
                 ?? "\(run) uses \(settings.model), reasoning effort \(settings.effort)"
         case .runFinished(let run, let outcome): "run \(run) finished: \(outcome)"
         case .agentCreditsRecorded(let run, let credits): "\(run) used \(credits) AI credits"
+        case .guardHitRecorded(let run, let hit):
+            "Guard \(hit.decision.rawValue) — \(run): \(hit.rule) — \(hit.target). \(hit.reason)"
         case .runCostRecorded(let run, let credits): "\(run) used \(credits) AI credits"
         case .changeSubmitted(let run, let commit): "change submitted by \(run) (\(commit.prefix(8)))"
         case .actualChangedFilesRecorded(let files): "actual changed files: \(files.joined(separator: ", "))"

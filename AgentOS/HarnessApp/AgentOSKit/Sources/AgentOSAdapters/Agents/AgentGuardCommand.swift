@@ -1,0 +1,57 @@
+import AgentOSCore
+import Foundation
+
+public protocol AgentToolHookAdapter {
+    func toolCall(from input: Data) throws -> AgentToolCall
+    func reply(denialReason: String?) throws -> Data
+}
+
+public struct AgentGuardRun: Codable, Sendable {
+    public let id: RunID
+    public let role: AgentRole
+    public let mode: AgentGuardMode
+    public let scope: AgentWriteScope
+    public let liveLog: URL
+    public let hitRecord: URL
+
+    public init(id: RunID, role: AgentRole, mode: AgentGuardMode, scope: AgentWriteScope, liveLog: URL, hitRecord: URL) {
+        self.id = id
+        self.role = role
+        self.mode = mode
+        self.scope = scope
+        self.liveLog = liveLog
+        self.hitRecord = hitRecord
+    }
+}
+
+public enum AgentGuardCommand {
+    public static func respond(to input: Data, using adapter: some AgentToolHookAdapter, run: AgentGuardRun) throws -> Data {
+        guard run.mode != .off else { return try adapter.reply(denialReason: nil) }
+        let call = try adapter.toolCall(from: input)
+        let ruling = AgentGuardRule.evaluate(role: run.role, scope: run.scope, call: call)
+        guard ruling.decision != .allow else { return try adapter.reply(denialReason: nil) }
+        guard let rule = ruling.rule, let reason = ruling.reason else {
+            throw AgentFailure("The agent guard returned a hit without a rule or reason.")
+        }
+        let decision: GuardHit.Decision = run.mode == .warn || ruling.decision == .warn ? .warn : .deny
+        let target = ruling.target ?? call.command ?? call.kind.rawValue
+        let hit = GuardHit(rule: rule, target: target, decision: decision, reason: reason)
+        var record = try JSONEncoder().encode(hit)
+        record.append(0x0A)
+        try AgentLog.appendChecked(record, to: run.hitRecord)
+        let displayTarget = target.replacingOccurrences(of: "\n", with: "\\n").replacingOccurrences(of: "\r", with: "\\r")
+        try AgentLog.appendChecked(Data("Guard \(decision.rawValue) [\(rule)] \(displayTarget)\n".utf8), to: run.liveLog)
+        return try adapter.reply(denialReason: decision == .deny ? reason : nil)
+    }
+
+    public static func readHits(at url: URL) throws -> [AgentGuardHit] {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return []
+        }
+        let decoder = JSONDecoder()
+        return try data.split(separator: 0x0A).map { try decoder.decode(AgentGuardHit.self, from: $0) }
+    }
+}

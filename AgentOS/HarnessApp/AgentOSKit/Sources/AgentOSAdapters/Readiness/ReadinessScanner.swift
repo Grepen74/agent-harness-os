@@ -123,6 +123,9 @@ public struct ReadinessScanner: Sendable {
               benchmark: Bool) async -> ScannedRepository {
         let (root, branch) = (location.root, location.branch)
         var snapshot = RepositorySnapshot(branch: branch, commit: location.commit, files: await trackedFiles(on: branch, in: root))
+        if let executable = CopilotCLI.locate() {
+            snapshot.copilotVersion = await CopilotRuntimeVersion.detect(executable: executable, in: root)
+        }
         for path in RepositorySnapshot.interestingPaths(of: snapshot.files) {
             snapshot.contents[path] = await git(["show", "\(branch):\(path)"], in: root, trim: false)
         }

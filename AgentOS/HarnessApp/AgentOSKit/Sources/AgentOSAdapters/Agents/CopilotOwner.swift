@@ -6,7 +6,7 @@ public struct CopilotOwner: Owner {
 
     public func build(_ task: AgentTask) async throws -> AgentReport {
         _ = try await cli.run(Self.prompt(for: task), in: task.directory, log: task.log, silent: false,
-                              agentContext: task.agentContext)
+                              agentContext: task.agentContext, guardContext: .init(role: .owner, task: task))
         return try AgentReportFile.take(from: task.directory)
     }
 

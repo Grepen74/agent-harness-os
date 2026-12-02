@@ -427,6 +427,7 @@ import Testing
       "limits": {"maxAttempts": 2, "maxReworks": 2, "maxAgentRuns": 8, "maxParallelAgents": 1, "landingBatchSize": 1, "avoidOverlappingWork": true},
       "agents": {
         "deny": ["custom-tool"],
+        "guard": "enforce",
         "models": {"decomposer": "model-a", "testAuthor": "model-b", "implementer": "model-c"},
         "efforts": {"decomposer": "xhigh", "testAuthor": "medium", "implementer": "high"},
         "timeouts": {"testAuthor": 1800},

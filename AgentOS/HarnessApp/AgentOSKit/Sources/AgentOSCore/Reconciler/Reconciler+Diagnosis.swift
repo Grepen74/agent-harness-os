@@ -30,7 +30,12 @@ extension Reconciler {
         let author = Participant.agent(run: run, role: .diagnoser)
         try await write(node.id, by: .reconciler, agentRunStarted(run, .diagnoser), expecting: node.version)
         let records = await ledger.records(for: node.id)
-        let history = records.suffix(Self.diagnosisHistoryLimit).map {
+        let recent = records.suffix(Self.diagnosisHistoryLimit)
+        let earlierGuardHits = records[..<recent.startIndex].filter {
+            if case .guardHitRecorded = $0.event.kind { return true }
+            return false
+        }
+        let history = (earlierGuardHits + recent).map {
             "\($0.event.at.ISO8601Format()) \($0.event.by.label): \($0.event.kind.summary)"
         }
         let log = agentLog(node, run)

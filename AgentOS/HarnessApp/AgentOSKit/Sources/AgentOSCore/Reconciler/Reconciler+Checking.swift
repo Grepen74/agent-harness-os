@@ -160,19 +160,12 @@ extension Reconciler {
         let changed: [String]
         if let changedFiles { changed = changedFiles }
         else { changed = try await workspace.changedFiles(in: directory) }
-        let own = workspace.testFolder(for: node.spec) + "/"
-        // Approval alone grants the implementer nothing: only the author's fingerprinted updates are allowed.
-        let allowed = Set(allowedOtherTestUpdates(node.updatedOtherTests, of: node))
-        let recorded = node.recordedTests.map { Set($0.files) }
-        if let recorded, changed.contains(where: {
-            $0.hasPrefix(own) && !recorded.contains($0) && !allowed.contains($0)
-        }) {
+        let testScope = TestWriteScope(node: node, testFolder: workspace.testFolder(for: node.spec),
+                                       areas: workspace.updatableTestAreas, protectedPaths: policy.protectedPaths)
+        if changed.contains(where: { testScope.restriction(for: $0, preservingFingerprints: true) == .acceptanceTests }) {
             return "Acceptance tests were changed after they were fixed (not allowed)"
         }
-        let others = changed.filter {
-            workspace.isInUpdatableTestArea($0)
-                && !(recorded?.contains($0) ?? $0.hasPrefix(own)) && !allowed.contains($0)
-        }
+        let others = changed.filter { testScope.restriction(for: $0, preservingFingerprints: true) == .otherTests }
         if !others.isEmpty { return "Changed other nodes' tests (not allowed): \(others.joined(separator: ", "))" }
         let protected = policy.protectedPathViolations(changed)
         return protected.isEmpty ? nil : "Changed protected files (not allowed): \(protected.joined(separator: ", "))"
