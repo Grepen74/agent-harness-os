@@ -54,7 +54,11 @@ extension Reconciler {
             // finish closes whatever run the root has open, and would close this verification's.
             if tasks[root.id] == nil,
                !root.requirementVerificationStarted || root.requirementVerificationRetryPending || unverifiedTip {
-                report.actions.append("\(root.displayName): \(try await verifyRequirement(root))")
+                do {
+                    report.actions.append("\(root.displayName): \(try await verifyRequirement(root))")
+                } catch is Ledger.AICreditBudgetReached {
+                    // This root cannot start verification, but already-verified roots can still be reconciled.
+                }
             }
             let current = await ledger.workingState().nodes[root.id]
             if let current, let verification = current.requirementVerification, verification.passed,

@@ -18,6 +18,7 @@ let usage = """
                   [--github-account <gh login>]
                                            run Copilot agents on the repo's local tracker until nothing is left
                                            to do without a human; proven work lands on requirement branches
+           \(BenchmarkCommand.usage.dropFirst("usage: ".count))
            agentos move export [<repo path>] --to <folder>
                                            seal this Mac's harness for the repo and write a move folder
            agentos move import <move folder> [<repo path>]
@@ -49,6 +50,12 @@ let directory = URL(filePath: option("--dir") ?? FileManager.default.temporaryDi
 /// An absolute folder URL: git runs with it as its working directory, where a relative path doesn't resolve.
 func repoURL(_ path: String) -> URL {
     URL(filePath: path, directoryHint: .isDirectory, relativeTo: .currentDirectory()).absoluteURL.standardized
+}
+
+func recordedAgentOSBuild() throws -> HarnessBuild {
+    try agentosBuildStamp.map {
+        try JSONDecoder().decode(HarnessBuild.self, from: Data($0.utf8))
+    } ?? HarnessBuild(commit: nil, modified: false)
 }
 
 func makeTeam() -> AgentTeam {
@@ -208,6 +215,16 @@ case "baseline":
     }
     exit(baseline.passed ? 0 : 1)
 
+case "bench":
+    let keepingAwake = ProcessInfo.processInfo.beginActivity(
+        options: [.userInitiated, .idleSystemSleepDisabled], reason: "agentos bench is running")
+    let result = await BenchmarkRunner.runCopilot(
+        arguments: arguments, workingDirectory: .currentDirectory(), harnessBuild: try recordedAgentOSBuild(),
+        login: NSUserName())
+    ProcessInfo.processInfo.endActivity(keepingAwake)
+    if !result.output.isEmpty { print(result.output) }
+    exit(result.status)
+
 case "work":
     // Uses the default harness settings (the app's Settings window doesn't apply here).
     let path = positional() ?? FileManager.default.currentDirectoryPath
@@ -245,6 +262,7 @@ case "work":
         exit(1)
     }
     let storage = RepositoryStorage.directory(for: location.identity)
+    let harnessBuild = try recordedAgentOSBuild()
     let tracker = RepositorySession.tracker(scanned.tracker, storage: storage, githubAccount: option("--github-account"))
     // As in the app: one harness runs the repo at a time while other Macs read the same GitHub issues.
     let lease = tracker is GitHubIssuesTracker
@@ -252,7 +270,7 @@ case "work":
     let session = try RepositorySession(
         location: location, storage: storage, ledger: ledger, config: config,
         policy: scanned.policy, team: RepositorySession.copilotTeam(executable: copilot, policy: scanned.policy),
-        tracker: tracker, lease: lease)
+        tracker: tracker, harnessBuild: harnessBuild, lease: lease)
     say("Tracker: \(session.tracker.name)")
     let you = Participant.human(NSUserName())
     if let title = option("--ticket") {

@@ -20,7 +20,8 @@ enum ReadinessRules {
         assess(repo, harness: harness, baseline: baseline).findings
     }
 
-    static func assess(_ repo: RepositorySnapshot, harness: HarnessSettings, baseline: Baseline?) -> Assessment {
+    static func assess(_ repo: RepositorySnapshot, harness: HarnessSettings, baseline: Baseline?,
+                       benchmark: Bool = false) -> Assessment {
         var findings = [Finding(
             check: "repo.branch", severity: .info,
             title: "Works from \(repo.branch) at \(repo.commit.prefix(8))",
@@ -43,7 +44,12 @@ enum ReadinessRules {
         }
         let build = BuildSystems(repo)
         let config = RepoConfigFile(repo)
-        let policy = EffectivePolicy.resolve(harness: harness, repo: config.config, defaultBranch: repo.branch)
+        var resolvedConfig = config.config
+        if benchmark {
+            resolvedConfig?.tracker = nil
+            resolvedConfig?.pullRequests = false
+        }
+        let policy = EffectivePolicy.resolve(harness: harness, repo: resolvedConfig, defaultBranch: repo.branch)
         let draft = config.config == nil ? RepoConfigDraft.make(repo, build) : nil
         findings += build.findings
         findings += config.findings(repo, build, draft: draft)
@@ -58,7 +64,7 @@ enum ReadinessRules {
         findings += tests(repo, build)
         findings += codeowners(repo)
         findings += checkout(repo)
-        return Assessment(findings: findings, config: config.config, policy: policy, draft: draft)
+        return Assessment(findings: findings, config: resolvedConfig, policy: policy, draft: draft)
     }
 
     static func agentContext(_ repo: RepositorySnapshot, _ config: RepoConfig?) -> [Finding] {

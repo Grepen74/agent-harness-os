@@ -23,6 +23,7 @@ public struct NodeIdentity: Sendable, Hashable {
 /// Who did something. Every ledger event says who is responsible for it.
 public enum Participant: Codable, Sendable, Hashable {
     case human(String)
+    case benchmark(onBehalfOf: String)
     case agent(run: RunID, role: AgentRole)
     case reconciler
     /// Adapters only report what they observed in another system.
@@ -31,6 +32,7 @@ public enum Participant: Codable, Sendable, Hashable {
     public var label: String {
         switch self {
         case .human(let name): name
+        case .benchmark(let person): "benchmark (on behalf of \(person))"
         case .agent(let run, let role): "\(role.rawValue) agent (\(run))"
         case .reconciler: "reconciler"
         case .adapter(let name): "\(name) adapter"
@@ -40,6 +42,13 @@ public enum Participant: Codable, Sendable, Hashable {
     public var isHuman: Bool {
         if case .human = self { return true }
         return false
+    }
+
+    var canApproveDesignedGates: Bool {
+        switch self {
+        case .human, .benchmark: true
+        default: false
+        }
     }
 }
 

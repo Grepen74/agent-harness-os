@@ -2,8 +2,10 @@ extension Reconciler {
     func overlapHold(for node: NodeState, in state: WorkingState) -> OverlapHold? {
         guard policy.avoidOverlappingWork, isAwaitingBuild(node), !wantsDiagnosis(node),
               unresolvedDependencies(of: node, in: state).isEmpty else { return nil }
+        let requirementRoot = workspace.usesPerRequirementBranches ? state.lineage(of: node.id).last?.id : nil
         for id in state.creationOrder {
             guard let other = state.nodes[id], other.id != node.id, holdsOverlapPaths(other, in: state) else { continue }
+            if let requirementRoot, state.lineage(of: other.id).last?.id != requirementRoot { continue }
             let firstPaths = PredictedPath.normalize(node.spec.predictedPaths)
             let secondPaths = PredictedPath.normalize(other.actualChangedFiles ?? other.spec.predictedPaths)
             if other.actualChangedFiles != nil && secondPaths.isEmpty { continue }

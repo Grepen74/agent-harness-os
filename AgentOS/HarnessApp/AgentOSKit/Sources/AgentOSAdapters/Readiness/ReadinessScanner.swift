@@ -116,6 +116,11 @@ public struct ReadinessScanner: Sendable {
     /// - `baseline`: the latest baseline run, from the repo's ledger.
     public func scan(_ location: RepositoryLocation, harness: HarnessSettings = HarnessSettings(),
                      baseline: Baseline? = nil) async -> ScannedRepository {
+        await scan(location, harness: harness, baseline: baseline, benchmark: false)
+    }
+
+    func scan(_ location: RepositoryLocation, harness: HarnessSettings, baseline: Baseline? = nil,
+              benchmark: Bool) async -> ScannedRepository {
         let (root, branch) = (location.root, location.branch)
         var snapshot = RepositorySnapshot(branch: branch, commit: location.commit, files: await trackedFiles(on: branch, in: root))
         for path in RepositorySnapshot.interestingPaths(of: snapshot.files) {
@@ -144,7 +149,12 @@ public struct ReadinessScanner: Sendable {
             || snapshot.contents.values.contains { $0.contains("iphoneos") || $0.contains("platform: iOS") }
         if mentionsSimulator { snapshot.simulators = await Self.installedSimulators() }
 
-        let assessment = ReadinessRules.assess(snapshot, harness: harness, baseline: baseline)
+        let assessment = ReadinessRules.assess(snapshot, harness: harness, baseline: baseline, benchmark: benchmark)
+        if benchmark {
+            return ScannedRepository(root: root, identity: location.identity,
+                                     scan: ReadinessScan(branch: branch, commit: location.commit, findings: assessment.findings),
+                                     config: assessment.config, policy: assessment.policy)
+        }
         let (tracker, trackerFindings) = TrackerChoice.resolve(
             assessment.config?.tracker, remote: await git(["remote", "get-url", "origin"], in: root),
             hasGitHubCLI: GhCLITransport.locate() != nil)

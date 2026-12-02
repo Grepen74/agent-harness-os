@@ -208,8 +208,9 @@ including failed attempts, retries and earlier runs of retained nodes; removed n
 A parent proven again after a replan gets a new summary without changing its historical comments.
 
 With overlap avoidance on, a ready leaf waits for overlapping work that is building, being checked,
-in review or landing. The harness compares predicted paths with the active work's changed files when
-known, or its predictions otherwise; missing paths fall back to shared touch-set components. The leaf
+in review or landing on the same requirement branch. Workspaces with a shared landing branch also hold
+overlapping work across requirements. The harness compares predicted paths with the active work's changed
+files when known, or its predictions otherwise; missing paths fall back to shared touch-set components. The leaf
 stays **Ready**. Its ticket and work-pane detail explain which node and paths or components it waits
 for, that it starts by itself once the other work lands or stops being in progress, and that nothing
 needs to be done. An unchanged explanation is not posted again, even after a restart. Holds and their
@@ -269,6 +270,49 @@ unknown nodes show their NodeIDs. Selecting a parent does not include its descen
 together across the complete ledger before paging, so older matches remain available.
 Changing either filter returns to 200 records; live refresh preserves filters and the expanded limit.
 Reset, restart and restore discard stale pages. Agent-run history remains complete regardless of these controls.
+
+### Replay a ticket benchmark
+
+A benchmark set is a JSON object with a `name` and an `entries` array. Each entry has a
+`repository` (local path, relative to the command's working directory, or a Git clone URL), a pinned
+`commit`, a `ticket` with `title`, `description` and `acceptanceCriteria`, a `category` (`small`,
+`cross-cutting`, `ui` or `harness-core`), and a `budget` in AI credits. Give an entry an `id` to refer
+to it from another entry's optional `blockedBy` list. All repetitions of a blocker finish before the
+dependent entry starts; changes from one replay aren't carried into another. See the
+[example set](Benchmarks/sample-app.json) based on the simulator's sample tickets.
+
+Build a stamped CLI from a clean Git checkout. The build plugin embeds the source commit and whether
+the checkout was modified. With Copilot CLI installed and signed in, run:
+
+```sh
+cd AgentOS/HarnessApp/AgentOSKit
+swift build -c release
+.build/release/agentos bench <set.json> --out <new-or-empty-folder> [--variant relay|single-owner] [--runs 1] [--allow-modified]
+```
+
+`--runs` is the number of repetitions per entry (default 1). `--variant` is the pipeline every entry runs
+with, `relay` (default) or `single-owner`, whatever the harness or repo settings say. Invalid options, malformed sets (including unknown categories, missing or
+cyclic dependencies), and unsuitable output folders stop the command before replay starts.
+Unknown or modified harness builds are refused unless `--allow-modified` is set; the report records
+the build and the override.
+
+Each entry run gets a fresh clone at its pinned commit, with its local tracker, ledger, worktrees,
+and artifacts under `--out`. The harness doesn't change the source or use personal harness storage,
+remote trackers, fetches, pushes, or pull requests. A clone, pin, or readiness failure is reported
+for that entry; a failed baseline is reported as `baseline fails` and no ticket or agent run starts.
+Other entries still run. The benchmark opens only the designed breakdown, build, and review gates
+on behalf of the local login and records those approvals in the ledger. It never answers questions
+or sends a retry signal. No new run starts when the recorded cost reaches the entry's budget;
+in-flight work finishes and the report shows the real cost, even if it exceeds the budget.
+
+`report.json` and `report.md` are written at the top of `--out`. Per entry run they show the
+baseline result, any setup or stop reason, budget, credits, and wall time. Per leaf they show
+whether it was proven and completed unattended, why it stopped, whether it is an integration-test
+child, its credits, agent runs, landing attempts, and run configuration fingerprints. Category and
+overall totals give leaves started, completions and their share, credits, and agent runs. A leaf
+counts as completed unattended only if it was proven within budget without needing a person.
+Designed approvals, automatic infrastructure retries that recover, and quiet reruns don't count
+against it; open questions, safe stops, and unresolved escalations do.
 
 ### File-backed ledger benchmark
 

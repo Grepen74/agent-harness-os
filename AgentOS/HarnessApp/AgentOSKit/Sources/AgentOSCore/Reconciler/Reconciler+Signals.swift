@@ -18,11 +18,21 @@ extension Reconciler {
         for signal in signals {
             let node = await ledger.workingState().node(forTicket: signal.ticket)
             do {
-                guard case .human(let person) = signal.setBy else {
+                let person: String
+                switch signal.setBy {
+                case .human(let name):
+                    person = name
+                case .benchmark(let name) where name == benchmarkPerson:
+                    let allowed: [HarnessCommand] = [.breakdown, .build, .go]
+                    guard allowed.contains(signal.command) else {
+                        throw Rejection(reason: "A benchmark may only use \(allowed.map(\.label).joined(separator: ", ")).")
+                    }
+                    person = name
+                default:
                     throw Rejection(reason: "Only humans can request harness work; this label was set by \(signal.setBy.label).")
                 }
                 let reply = try await handle(signal, from: person)
-                try await write(node?.id, by: .human(person), [
+                try await write(node?.id, by: signal.setBy, [
                     .signalAccepted(ticket: signal.ticket, command: signal.command, reply: reply)])
                 await tracker.consume(signal, reply: "✅ \(signal.command.label): \(reply)")
                 report.actions.append("\(signal.ticket): \(signal.command.label) accepted")
@@ -50,12 +60,14 @@ extension Reconciler {
     /// accepting the preview skips the breakdown. Whatever happens, the ticket hears how it ended.
     private func runPreview(of ticket: Ticket, answers: [Clarification], run: RunID, planned: AgentRunSettings?) async {
         let spec = Planner.rootSpec(for: ticket)
+        var started = false
         let outcome: String
         var comment: String?
         do {
             try await write(nil, by: .reconciler, [.previewStarted(ticket: ticket.key, node: spec.id, run: run)]
                 + (planned.map { [.agentConfigured(run: run, settings: $0)] } ?? [])
                 + (try agentConfiguration(run, role: .decomposer, settings: planned)))
+            started = true
             let log = try? artifacts.liveFile(named: AgentLog.fileName(node: spec.id, run: run))
             let (breakdown, fellBack) = try await recordingFallbackSettings(nil, run: run) {
                 try await propose(spec, ticketKey: ticket.key, clarifications: answers, log: log)
@@ -87,6 +99,9 @@ extension Reconciler {
                     """)
                 outcome = "preview #\(number) posted"
             }
+        } catch let stop as Ledger.AICreditBudgetReached {
+            outcome = stop.description
+            comment = "⏹ \(HarnessCommand.preview.label) (\(run)): \(outcome)"
         } catch {
             let stopped = previewStops[run] ?? shutdownReason.map { "stopped: \($0)" }
                 ?? (error is CancellationError || Task.isCancelled ? "stopped" : nil)
@@ -97,8 +112,10 @@ extension Reconciler {
         // Not cancelled with the run: a stopped preview still says so, on the ticket and in the ledger.
         await Task { [comment] in
             if let comment { await self.tracker.comment(on: ticket.key, comment) }
-            try? await self.ledger.append([LedgerEvent(node: nil, by: .reconciler,
-                                                       kind: .previewFinished(ticket: ticket.key, run: run, outcome: outcome))])
+            if started {
+                try? await self.ledger.append([LedgerEvent(node: nil, by: .reconciler,
+                                                           kind: .previewFinished(ticket: ticket.key, run: run, outcome: outcome))])
+            }
         }.value
         completedActions.append("\(ticket.key): preview → \(outcome)")
         previewRuns[ticket.key] = nil
@@ -118,6 +135,7 @@ extension Reconciler {
     }
 
     private func handle(_ signal: Signal, from person: String) async throws -> String {
+        let author = signal.setBy
         guard policy.allowedSignals.contains(signal.command) else {
             let allowed = HarnessCommand.allCases.filter(policy.allowedSignals.contains).map(\.label)
             throw Rejection(reason: "\(signal.command.label) isn't enabled here. Available: \(allowed.joined(separator: ", ")).")
@@ -165,6 +183,10 @@ extension Reconciler {
                     "Its result will be posted here when it's done.")
             }
             let answers = try (node?.clarifications ?? []) + Self.newPreviewAnswers(on: ticket, for: node)
+            if let aiCreditBudget {
+                do { try await ledger.checkAICreditBudget(aiCreditBudget) }
+                catch let stop as Ledger.AICreditBudgetReached { throw Rejection(reason: stop.description) }
+            }
             guard quietLandings == 0, slotsInUse < max(1, policy.maxParallelAgents) else { throw WaitingForSlot() }
             let run = Self.newRunID()
             let planned = team.runSettings?(.decomposer)
@@ -180,7 +202,7 @@ extension Reconciler {
                         "to break down. If it turns out too big, that's a spec change and its parent re-plans (doc 02 §8–9; not in this mock).")
                 }
                 guard !node.gates.contains(.breakdown) else { throw Rejection(reason: "Breakdown is already approved.") }
-                try await write(node.id, by: .human(person), [.gateOpened(.breakdown)] + Self.answerEvents(on: ticket, for: node))
+                try await write(node.id, by: author, [.gateOpened(.breakdown)] + Self.answerEvents(on: ticket, for: node, by: author))
                 return "breakdown approved"
             }
             let problems = policy.readinessProblems(ticket)
@@ -188,8 +210,8 @@ extension Reconciler {
             let spec = Planner.rootSpec(for: ticket)
             let preview = try Self.currentPreview(of: ticket, spec: spec, in: state)
             // Adoption: from now on the harness owns the node; the ticket shows a projection of it.
-            try await write(spec.id, by: .human(person), [.nodeCreated(spec: spec, ticket: ticket.key), .gateOpened(.breakdown)]
-                + Self.answerEvents(on: ticket, for: nil))
+            try await write(spec.id, by: author, [.nodeCreated(spec: spec, ticket: ticket.key), .gateOpened(.breakdown)]
+                + Self.answerEvents(on: ticket, for: nil, by: author))
             return "adopted; breakdown approved" +
                 (preview.map { " (will create exactly preview #\($0.number))" } ?? "") + "\n" + spec.trackerSummary
 
@@ -198,10 +220,15 @@ extension Reconciler {
             guard node.phase != .specified || node.spec.kind != .composite else {
                 throw Rejection(reason: "The breakdown isn't finished yet. Try again when the child tickets exist.")
             }
-            let reviews = waitingForReview(under: node.id, in: state)
+            let reviews: [NodeState]
+            if case .benchmark = author, state.benchmarkSession != nil {
+                reviews = benchmarkReviews(under: node.id, in: state, onBehalfOf: person).filter { !$0.awaitingHumanReview }
+            } else {
+                reviews = waitingForReview(under: node.id, in: state, for: author)
+            }
             guard !node.gates.contains(.build) || !reviews.isEmpty else { throw Rejection(reason: "Build is already approved.") }
-            if !node.gates.contains(.build) { try await write(node.id, by: .human(person), [.gateOpened(.build)]) }
-            return "build approved for \(node.spec.id) and everything below it" + (try await approve(reviews, by: person))
+            if !node.gates.contains(.build) { try await write(node.id, by: author, [.gateOpened(.build)]) }
+            return "build approved for \(node.spec.id) and everything below it" + (try await approve(reviews, by: author))
 
         case .retry:
             if let node, node.spec.parent == nil, node.pullRequestState == .closed {
@@ -252,24 +279,32 @@ extension Reconciler {
             // Both gates at once: the readiness checks for both run now, so nothing stops halfway for lack
             // of permission. Production: also checks the build budget is set (doc 05 §5).
             if let node {
+                if case .benchmark = author, state.benchmarkSession != nil {
+                    guard node.awaitingHumanReview, node.flags[.needsInput] == nil,
+                          node.flags[.escalated] == nil, !node.ticketClosed else {
+                        throw Rejection(reason: "This ticket has no pending change review to approve.")
+                    }
+                    return "change review approved" + (try await approve([node], by: author))
+                }
                 let missing = [Gate.breakdown, .build].filter { !node.gates.contains($0) }
-                let reviews = waitingForReview(under: node.id, in: state).filter {
+                let reviews = waitingForReview(under: node.id, in: state, for: author).filter {
                     !$0.awaitingHumanReview && !$0.awaitingOwnerAssumptionApproval
                 }
                 guard !missing.isEmpty || !reviews.isEmpty else { throw Rejection(reason: "Breakdown and build are already approved.") }
                 if !missing.isEmpty {
-                    try await write(node.id, by: .human(person), missing.map { .gateOpened($0) } + Self.answerEvents(on: ticket, for: node))
+                    try await write(node.id, by: author, missing.map { .gateOpened($0) }
+                        + Self.answerEvents(on: ticket, for: node, by: author))
                 }
                 let approved = missing.isEmpty ? "build" : missing.map(\.rawValue).joined(separator: " and ")
-                return "\(approved) approved for \(node.spec.id) and everything below it" + (try await approve(reviews, by: person))
+                return "\(approved) approved for \(node.spec.id) and everything below it" + (try await approve(reviews, by: author))
             }
             let problems = policy.readinessProblems(ticket)
             guard problems.isEmpty else { throw Rejection(reason: "Not ready yet. Missing: \(problems.joined(separator: ", ")).") }
             let spec = Planner.rootSpec(for: ticket)
             _ = try Self.currentPreview(of: ticket, spec: spec, in: state)
-            try await write(spec.id, by: .human(person), [
+            try await write(spec.id, by: author, [
                 .nodeCreated(spec: spec, ticket: ticket.key), .gateOpened(.breakdown), .gateOpened(.build)]
-                + Self.answerEvents(on: ticket, for: nil))
+                + Self.answerEvents(on: ticket, for: nil, by: author))
             return "adopted; breakdown and build approved: it will be broken down, built and checked without stopping\n"
                 + spec.trackerSummary
         }
@@ -304,8 +339,9 @@ extension Reconciler {
         return "current working copy and tests discarded; the test author will rewrite them from the latest landing branch"
     }
 
-    private static func answerEvents(on ticket: Ticket, for node: NodeState?) throws -> [EventKind] {
-        try newPreviewAnswers(on: ticket, for: node).map { .questionsAnswered($0) }
+    private static func answerEvents(on ticket: Ticket, for node: NodeState?, by author: Participant) throws -> [EventKind] {
+        guard author.isHuman else { return [] }
+        return try newPreviewAnswers(on: ticket, for: node).map { .questionsAnswered($0) }
     }
 
     /// The preview adopting this ticket builds exactly (doc 05 §3), if any. Refused when answers were given
@@ -320,19 +356,22 @@ extension Reconciler {
     }
 
     /// Leaves below `id` (or `id` itself) waiting for build, assumption, or landing approval.
-    private func waitingForReview(under id: NodeID, in state: WorkingState) -> [NodeState] {
-        state.subtree(of: id).filter {
-            $0.awaitingHumanReview
-                || $0.awaitingOwnerAssumptionApproval
-                || ($0.flags[.needsInput] != nil && $0.openQuestions.isEmpty && $0.phase == .ready)
+    func waitingForReview(under id: NodeID, in state: WorkingState, for author: Participant) -> [NodeState] {
+        state.subtree(of: id).filter { node in
+            if node.awaitingHumanReview { return true }
+            // An owner's assumptions are a person's decision; a benchmark doesn't approve them.
+            if node.awaitingOwnerAssumptionApproval { return author.isHuman }
+            guard let reason = node.flags[.needsInput], node.openQuestions.isEmpty, node.phase == .ready else { return false }
+            // Acceptance-test reviews are stored as a needs-input flag, as are unrelated requests for a person.
+            return author.isHuman || (reason.hasPrefix(Self.acceptanceTestReviewPrompt) && reason.contains(HarnessCommand.build.label))
         }
     }
 
     /// Approves the leaves waiting for review; a checked owner submission can go straight to landing.
-    private func approve(_ reviews: [NodeState], by person: String) async throws -> String {
+    private func approve(_ reviews: [NodeState], by author: Participant) async throws -> String {
         for node in reviews {
             if let commit = node.pendingHumanReview {
-                try await write(node.id, by: .human(person), [.humanReviewApproved(commit: commit)])
+                try await write(node.id, by: author, [.humanReviewApproved(commit: commit)])
             } else {
                 var kinds: [EventKind] = [.flagCleared(.needsInput)]
                 // Older owner holds were recorded before checking; those still need their own checks and review.
@@ -341,7 +380,7 @@ extension Reconciler {
                    review.commit == submission.commit, review.result.passed {
                     kinds.append(.phaseChanged(to: .landing))
                 }
-                try await write(node.id, by: .human(person), kinds)
+                try await write(node.id, by: author, kinds)
             }
         }
         return reviews.isEmpty ? "" : "; review approved for \(reviews.map(\.ticket).joined(separator: ", "))"

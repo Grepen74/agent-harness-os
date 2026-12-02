@@ -16,6 +16,7 @@ import Foundation
 ///
 /// Production: real repos in GitHub/GitLab/Gerrit, agents in sandboxes, a real merge queue.
 public struct SimulationWorkspace: Workspace, MainTipRepository {
+    public var usesPerRequirementBranches: Bool { true }
     public let root: URL
     private let requirementBranches = RequirementBranchBindings()
 

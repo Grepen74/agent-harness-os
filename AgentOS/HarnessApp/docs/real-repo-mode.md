@@ -184,15 +184,16 @@ Disabling a signal the harness doesn't know is a warning.
 Each agent run records its configuration in the ledger alongside its start: the harness build, the
 effective policy affecting agent work (without tokens, account names or other secrets), role, model,
 reasoning effort, agent runtime name and version, and the effective pipeline variant (`relay` or
-`single-owner`). A SHA-256 fingerprint of these parts, encoded as canonical JSON with sorted keys,
-identifies matching configurations.
+`single-owner`, `relay` by default). A SHA-256 fingerprint of these parts, encoded as canonical JSON with
+sorted keys, identifies matching configurations.
 
-The app build stamps the harness's source commit and marks it **modified** if that working copy has
+The app and `agentos` builds stamp the harness's source commit and mark it **modified** if that working copy has
 uncommitted changes, including untracked files. This is the harness build, not the repository the agent
-works on. Without a stamp, as in tests, `swift run agentos`, or an app built from a copy without git (like
-the baseline check's copy of `main`), the build is **unknown**. A real-repo
-Copilot session reads `copilot --version` once and records runtime `copilot` with that version for its
-runs; a failed command or output without a version records **unknown** instead.
+works on. Without a stamp, as in tests or builds from a copy without git (like the baseline check's copy
+of `main`), the build is **unknown**. When building `agentos` with SwiftPM's legacy native build system,
+pass `--disable-build-manifest-caching` so it reruns the stamp even when it can reuse the build plan.
+A real-repo Copilot session reads `copilot --version` once and records runtime `copilot` with that version
+for its runs; a failed command or output without a version records **unknown** instead.
 
 Use the records to compare runs only when their configurations are known, and to measure harness
 changes rather than guess what differed. Matching fingerprints identify matching recorded parts;
@@ -477,9 +478,13 @@ keeps **On** with `repo asked for false: refused` and a `config.policy` readines
 Remove `limits.avoidOverlappingWork` or set it to `true` to clear that blocker.
 
 With overlap avoidance on, a ready leaf is held while its predicted repository-relative paths overlap
-work that is building, being checked, in review (including human review), or landing. The comparison uses
-the in-progress node's actual changed files once its implementer has submitted work, and its predicted
-paths otherwise. The whole branch diff is recorded in the ledger at submission and replaces predictions,
+work that is building, being checked, in review (including human review), or landing. When requirements
+have their own branches, only work within the same top-level requirement can hold the leaf. Workspaces
+with a shared landing branch still hold overlapping work across requirements. Conflicts between
+separate requirement branches are handled when those branches catch up with `main`.
+
+The comparison uses the in-progress node's actual changed files once its implementer has submitted work,
+and its predicted paths otherwise. The whole branch diff is recorded in the ledger at submission and replaces predictions,
 including when the diff is empty (which holds no other work). A reset for rework clears that recorded diff
 until the next submission. Paths overlap when they name the same file or one is a directory prefix of the
 other, on whole path components. If either node has no paths (except a known empty actual diff), the

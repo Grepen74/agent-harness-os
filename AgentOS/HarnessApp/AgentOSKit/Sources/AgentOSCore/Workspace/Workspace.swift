@@ -23,6 +23,8 @@ public struct ActiveLeavesCatchUpResult: Sendable, Equatable {
 /// Adapters: `SimulationWorkspace` (a git monorepo the simulator creates) and `RepositoryWorkspace` (an
 /// existing repo, with worktrees outside it and landing on a local branch).
 public protocol Workspace: Sendable {
+    /// Whether leaves start from and land on separate branches for their top-level requirements.
+    var usesPerRequirementBranches: Bool { get }
     var supportsLandingBatches: Bool { get }
     func createLandingBatch(for nodes: [NodeID]) async throws -> LandingBatchWorkspace
     /// Validates each member immediately after applying it, before any later member changes the tree.
@@ -133,6 +135,7 @@ public protocol Workspace: Sendable {
 }
 
 public extension Workspace {
+    var usesPerRequirementBranches: Bool { false }
     var supportsLandingBatches: Bool { false }
     func createLandingBatch(for nodes: [NodeID]) async throws -> LandingBatchWorkspace {
         throw AgentFailure("This workspace does not support batch landing.")

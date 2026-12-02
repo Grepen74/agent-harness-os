@@ -25,7 +25,14 @@ let package = Package(
         // SwiftUI panes shared by every kind of window: tracker, work tree, ledger.
         .target(name: "AgentOSUI", dependencies: ["AgentOSCore"]),
         // Headless demo runner.
-        .executableTarget(name: "agentos", dependencies: ["AgentOSCore", "AgentOSAdapters", "AgentOSSimulation"]),
+        .executableTarget(
+            name: "agentos",
+            dependencies: ["AgentOSCore", "AgentOSAdapters", "AgentOSSimulation"],
+            exclude: ["BuildStamp"],
+            plugins: ["AgentOSBuildStamp"]
+        ),
+        .plugin(name: "AgentOSBuildStamp", capability: .buildTool(), path: "Sources/agentos/BuildStamp",
+                exclude: ["generate.sh"]),
         // Helpers every test target may use, e.g. reading what a view shows. Inside the test area, so tickets can't
         // change it.
         .target(name: "AgentOSTestSupport", path: "Tests/AgentOSAdaptersTests/Shared"),
