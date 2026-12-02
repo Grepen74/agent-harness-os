@@ -121,7 +121,7 @@ public struct BenchmarkRunner: Sendable {
         let ticketStore: FileTicketStore
         let runLedger: Ledger
         let runStorage = folder.appending(path: "storage", directoryHint: .isDirectory)
-        let context = BenchmarkSessionContext(startedBy: login, aiCreditBudget: entry.budget,
+        let context = BenchmarkSessionContext(startedBy: login, budget: RunBudget(amount: entry.budget, unit: .aiCredits),
                                               pipelineVariant: plan.variant, harnessBuild: plan.harnessBuild)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)

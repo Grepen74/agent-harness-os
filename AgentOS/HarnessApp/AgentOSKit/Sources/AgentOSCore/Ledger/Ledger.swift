@@ -131,22 +131,25 @@ public actor Ledger: HarnessLedgerRefreshSource {
     /// - Events whose id is already in the ledger are skipped (idempotent retries).
     @discardableResult
     public func append(_ events: [LedgerEvent], expecting: [NodeID: Int] = [:]) throws -> [RecordedEvent] {
-        try append(events, expecting: expecting, aiCreditBudget: nil)
+        try append(events, expecting: expecting, runBudget: nil)
     }
 
-    struct AICreditBudgetReached: Error, CustomStringConvertible {
+    struct RunBudgetReached: Error, CustomStringConvertible {
         let description: String
     }
 
-    func checkAICreditBudget(_ budget: Double) throws {
-        if state.totalRecordedAICredits >= budget {
-            throw AICreditBudgetReached(description:
-                "AI-credit budget reached (\(state.totalRecordedAICredits) of \(budget) AI credits); no new agent runs will start.")
+    func checkRunBudget(_ budget: RunBudget) throws {
+        guard budget.isReached(in: state) else { return }
+        let used = state.totalRecordedCosts[budget.unit, default: 0]
+        let limit = switch budget.unit {
+        case .aiCredits: "AI-credit budget reached (\(used) of \(budget.amount) AI credits)"
+        case .usd: "USD budget reached (\(used) of \(budget.summary))"
         }
+        throw RunBudgetReached(description: "\(limit); no new agent runs will start.")
     }
 
     @discardableResult
-    func append(_ events: [LedgerEvent], expecting: [NodeID: Int], aiCreditBudget: Double?) throws -> [RecordedEvent] {
+    func append(_ events: [LedgerEvent], expecting: [NodeID: Int], runBudget: RunBudget?) throws -> [RecordedEvent] {
         var seen: Set<UUID> = []
         var ignored = ignoredCommentIDs
         let fresh = events.filter { event in
@@ -169,7 +172,7 @@ public actor Ledger: HarnessLedgerRefreshSource {
             throw LedgerError.notAllowed("this ledger was moved to another Mac (move \(move)); nothing more is "
                                          + "written here")
         }
-        if let aiCreditBudget { try checkAICreditBudget(aiCreditBudget) }
+        if let runBudget { try checkRunBudget(runBudget) }
 
         for (node, expected) in expecting {
             let current = state.nodes[node]?.version ?? -1

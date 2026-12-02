@@ -56,7 +56,7 @@ extension Reconciler {
                !root.requirementVerificationStarted || root.requirementVerificationRetryPending || unverifiedTip {
                 do {
                     report.actions.append("\(root.displayName): \(try await verifyRequirement(root))")
-                } catch is Ledger.AICreditBudgetReached {
+                } catch is Ledger.RunBudgetReached {
                     // This root cannot start verification, but already-verified roots can still be reconciled.
                 }
             }

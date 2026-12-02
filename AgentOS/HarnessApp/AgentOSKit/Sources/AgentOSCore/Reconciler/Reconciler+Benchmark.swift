@@ -3,7 +3,7 @@ extension Reconciler {
     public func nextBenchmarkGate() async -> (ticket: String, command: HarnessCommand)? {
         let state = await ledger.workingState()
         guard let person = benchmarkPerson, state.benchmarkSession?.startedBy == person,
-              !creditBudgetReached(in: state), state.safeStop == nil else { return nil }
+              !runBudgetReached(in: state), state.safeStop == nil else { return nil }
         for root in state.roots where !root.ticketClosed {
             let reviews = benchmarkReviews(under: root.id, in: state, onBehalfOf: person)
             let needsBuildGate = !root.gates.contains(.build) && root.phase != .specified &&
@@ -27,6 +27,6 @@ extension Reconciler {
     }
 
     public func benchmarkBudgetReached() async -> Bool {
-        creditBudgetReached(in: await ledger.workingState())
+        runBudgetReached(in: await ledger.workingState())
     }
 }

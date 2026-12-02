@@ -264,6 +264,16 @@ public struct RecordedEvent: Codable, Sendable, Identifiable {
 }
 
 extension EventKind {
+    public var recordedRunCosts: (run: RunID, costs: [RunCostUnit: Double])? {
+        switch self {
+        case .agentCreditsRecorded(let run, let credits), .runCostRecorded(let run, let credits):
+            (run, [.aiCredits: credits])
+        case .runUsageRecorded(let run, let usage):
+            (run, usage.costs)
+        default: nil
+        }
+    }
+
     /// Records a cost while preserving the existing ledger encoding's `aiCredits` label.
     public static func runCostRecorded(run: RunID, credits: Double) -> EventKind {
         .runCostRecorded(run: run, aiCredits: credits)
@@ -403,7 +413,7 @@ extension EventKind {
         case .readinessScanned(let scan):
             "readiness scan of \(scan.branch ?? "?") at \((scan.commit ?? "?").prefix(8)): \(scan.summary)"
         case .benchmarkSessionStarted(let session):
-            "Benchmark started by \(session.startedBy): \(session.pipelineVariant), \(session.aiCreditBudget) AI credits, harness \(session.harnessBuild.summary)"
+            "Benchmark started by \(session.startedBy): \(session.pipelineVariant), \(session.budget.summary), harness \(session.harnessBuild.summary)"
         case .baselineChecked(let baseline):
             "baseline at \(baseline.commit.prefix(8)) \(baseline.passed ? "passed" : "FAILED") in \(baseline.seconds)s – \(baseline.summary)"
         case .mainFetchWarningChanged(let warning):

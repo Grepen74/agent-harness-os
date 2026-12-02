@@ -645,6 +645,13 @@ lists. The harness always denies agent push/fetch/pull/remote/config/stash opera
 installs, and protects its steering files and approved acceptance tests. Agents are told to use git
 only to read history (`git log`, `git show`, `git diff`, `git status`).
 
+### Cost budgets
+
+When a benchmark session has a cost budget, the Policy pane shows its amount, its unit, and how
+much has been used in that unit. Only run costs in the budget's unit count toward it. A budget
+without a unit means AI credits. The pane lists runs with costs in other units as not covered by
+the budget; amounts in different units are not converted or compared.
+
 ### Choosing and activating repo overrides
 
 In the Policy pane, use **Override in repo config…** for an overridable setting. Copy the JSON fragment,

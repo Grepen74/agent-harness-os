@@ -58,10 +58,10 @@ extension Reconciler {
             return nil
         }.first
         let isPreviewStart = kinds.contains { if case .previewStarted = $0 { return true }; return false }
-        let budget = !continuingRun && (starting != nil || isPreviewStart) ? aiCreditBudget : nil
+        let budget = !continuingRun && (starting != nil || isPreviewStart) ? runBudget : nil
         if let node, let starting { ownedRuns[node] = starting }
         do {
-            try await ledger.append(events, expecting: expecting, aiCreditBudget: budget)
+            try await ledger.append(events, expecting: expecting, runBudget: budget)
         } catch {
             if let node, starting != nil { ownedRuns[node] = nil }
             throw error

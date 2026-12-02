@@ -14,6 +14,11 @@ public enum RunCostUnit: String, Codable, Hashable, Sendable, CodingKeyRepresent
 
     fileprivate func describe(_ amount: Double) -> String { "\(amount) \(label)" }
 
+    public func formatAmount(_ amount: Double) -> String {
+        let value = String(amount)
+        return "\(value.hasSuffix(".0") ? String(value.dropLast(2)) : value) \(label)"
+    }
+
     public static func formatTotals(_ costs: [RunCostUnit: Double], missingRuns: Int = 0) -> String {
         let amounts = allCases.compactMap { unit -> String? in
             guard let amount = costs[unit] else { return nil }

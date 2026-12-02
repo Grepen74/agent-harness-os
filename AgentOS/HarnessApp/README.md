@@ -308,8 +308,11 @@ remote trackers, fetches, pushes, or pull requests. A clone, pin, or readiness f
 for that entry; a failed baseline is reported as `baseline fails` and no ticket or agent run starts.
 Other entries still run. The benchmark opens only the designed breakdown, build, and review gates
 on behalf of the local login and records those approvals in the ledger. It never answers questions
-or sends a retry signal. No new run starts when the recorded cost reaches the entry's budget;
-in-flight work finishes and the report shows the real cost, even if it exceeds the budget.
+or sends a retry signal. A session's budget records an amount and a cost unit; budgets without a
+unit mean AI credits. Only costs reported in the budget's own unit count toward it. When that total
+reaches the budget, no new agent runs start; in-flight work finishes and the report shows the real
+cost, even if it exceeds the budget. The Policy pane lists runs with costs in other units as not
+covered by the budget. Amounts in different units are not converted or compared.
 
 `report.json` and `report.md` are written at the top of `--out`. Per entry run they show the
 baseline result, any setup or stop reason, budget, credits, and wall time. Per leaf they show
