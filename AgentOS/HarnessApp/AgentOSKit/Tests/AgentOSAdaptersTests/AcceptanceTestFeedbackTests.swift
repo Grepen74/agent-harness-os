@@ -168,6 +168,31 @@ struct AcceptanceTestFeedbackTests {
         #expect(result.diagnostics.count == 2)
     }
 
+    @Test func aCallToASignatureNotYetAddedIsExpectedEvenWhenATestLocalHasItsName() throws {
+        let root = try tempRoot()
+        let folder = root.appending(path: "Tests/GH_204Tests")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try """
+        func usageIsRecorded() throws {
+            recording.record(usage: usage)
+            let record = try Self.onlyUsage(in: ledger)
+        }
+        """.write(to: folder.appending(path: "GH_204Tests.swift"), atomically: true, encoding: .utf8)
+        let file = folder.appending(path: "GH_204Tests.swift").path
+        let log = [
+            "\(file):60:57: error: no exact matches in call to instance method 'record'",
+            "\(file):70:9: error: no exact matches in call to static method 'make'",
+            "\(file):80:9: error: no exact matches in call to global function 'record'",
+        ].joined(separator: "\n")
+
+        let result = SwiftAcceptanceTestPreflight.classify(
+            log: log, in: root, testFolder: "Tests/GH_204Tests",
+            expectedAPI: ["AgentRunRecording.record(usage: AgentUsage)"])
+
+        #expect(result.diagnostics.count == 3)
+        #expect(result.testAuthorMistakes.isEmpty)
+    }
+
     @Test func aTestNestedInAnotherTestIsTheTestsOwnMistake() throws {
         let root = try tempRoot()
         let file = root.appending(path: "Tests/GH_1Tests/GH_1Tests.swift").path
