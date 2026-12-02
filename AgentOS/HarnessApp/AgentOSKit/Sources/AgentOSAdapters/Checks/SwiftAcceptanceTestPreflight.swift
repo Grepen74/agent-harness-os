@@ -349,6 +349,8 @@ public struct SwiftAcceptanceTestPreflight: AcceptanceTestPreflight {
             "extra argument '", "extra arguments at positions", "missing argument for parameter '",
             "missing arguments for parameters '", "incorrect argument label", "argument passed to call that takes no arguments",
             "extraneous argument label '",
+            // "no exact matches in call to instance method 'record'": the name is a call, not a declaration.
+            "no exact matches in call to ",
         ]
         return fragments.contains { message.contains($0) }
     }
