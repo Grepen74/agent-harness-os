@@ -1306,21 +1306,40 @@ baseline that fails on the current commit still needs a person.
 
 ### Copilot run guard
 
-With `agents.guard` set to `enforce` (the default) or `warn`, every Copilot role gets a per-run
-`preToolUse` hook. Its configuration and write-scope manifest live in harness storage, not in the
-worktree or `$COPILOT_HOME` (normally `~/.copilot`). The hook invokes
-`agentos guard --tool copilot --run <manifest>` with the tool call on stdin and returns the Copilot
-reply on stdout. The macOS app bundles the helper; the terminal harness uses its own `agentos`
-executable. If the required helper is missing or not executable, the harness refuses to start
-Copilot. Rebuild or reinstall the harness, then retry the work.
+The guard rule is tool-neutral: it decides allow, warn or deny with a reason from the role, write
+scope and normalized tool call. Each agent tool needs its own adapter to translate hook calls and
+replies and attach the hook for that run only. The Copilot adapter uses `preToolUse` and invokes
+`agentos guard --tool copilot --run <manifest>`. The hook configuration and write-scope manifest
+live in harness storage, not in the worktree or the person's `$COPILOT_HOME` (normally `~/.copilot`).
+The macOS app bundles the helper; the terminal harness uses its own `agentos` executable.
 
-The guard can deny edits to locked or other work's tests, writes to protected paths, and destructive
-shell commands such as `git push` or `git reset --hard`. Writes outside predicted paths warn rather
-than block. Both denials and warnings record the rule, target and decision in the live log. After the
-run, even if it failed, each hit is recorded in the ledger with its run and reason. Filter **Ledger**
-by `guardHitRecorded` or select a node to see its **Guard history**. The diagnoser reads that same
-history when investigating an escalation. `warn` allows actions but records what the guard would have
-denied; `off` installs no hook. Shell checks are best effort; the after-run checks still apply.
+| Rule | Why it applies |
+|---|---|
+| Deny edits, creations, moves and deletions that verification would reject as changes to locked acceptance tests or other nodes' tests. | The implementation must satisfy independently approved tests, not rewrite them. Report an incorrect test as a broken test in `.agentos-report.json`. |
+| Deny writes to protected paths. | Agents cannot rewrite the project instructions, harness configuration or other protected files. |
+| Deny destructive Git commands on a best-effort basis: `git push`, `git reset --hard`, `git clean`, switching or deleting branches, `git worktree`, `git update-ref` and rebasing. | Leave shared Git state alone and let the harness manage branches and worktrees. |
+| Deny writes or deletions outside the run directory and its extra readable folders, including shell commands the guard can recognize. | Keep unrelated files out of the job's reach. |
+| Deny writes by read-only roles except to their own report files. | A review or diagnosis reports findings without altering the work. |
+| Warn on writes outside predicted paths. | Unexpected edits are useful scope feedback but may be legitimate. |
+
+`agents.guard` is `enforce` by default (honor denials and warnings), `warn` (allow calls but record
+what would have been denied or warned about), or `off` (attach no hook). A repo can inherit the
+harness setting or tighten it (`off` < `warn` < `enforce`), never loosen it. **Policy** shows the
+effective value and its source.
+
+Denials and warnings appear in the live run log. Even if the run fails, each hit becomes a
+`guardHitRecorded` ledger event with the run, rule, target, decision and reason. Filter **Ledger**
+by that event or select a node to see its **Guard history**, which the diagnoser also uses.
+
+The harness supports per-run hook plugins on Copilot CLI 1.x and later. When the guard is enabled
+in policy but a detected CLI is older, readiness warns but does not block work. Runs proceed without
+the guard, and **Activity** explains why it is off. Update Copilot CLI to enable the guard.
+This is different from a missing or nonexecutable guard helper on a supported CLI:
+the harness refuses to start that run. Rebuild or reinstall the harness, then retry the work.
+
+The after-run checks are still the safety net, with or without the guard. Shell checks cannot see
+every edit: missed changes to locked tests, another node's tests or protected paths still fail
+verification with the same rejection.
 
 ## Packaging
 

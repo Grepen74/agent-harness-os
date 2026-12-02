@@ -13,6 +13,14 @@ struct CopilotGuardContext {
 }
 
 extension CopilotCLI {
+    var guardUnavailable: String? {
+        guard agentGuard?.mode != .off, agentGuard != nil || preToolUseLaunchArguments != nil,
+              let version = AgentRunRecording.current?.runtimeVersion,
+              CopilotRuntimeVersion.lacksPreToolUse(version) else { return nil }
+        return "Agent guard is off: Copilot CLI \(version) doesn't support the harness's preToolUse hooks. "
+            + "Update Copilot CLI to enable the guard."
+    }
+
     func configureGuard(_ context: CopilotGuardContext, runID: RunID, in directory: URL, log: URL?)
         throws -> CopilotHookAdapter.Launch? {
         guard let configuration = agentGuard, configuration.mode != .off else { return nil }

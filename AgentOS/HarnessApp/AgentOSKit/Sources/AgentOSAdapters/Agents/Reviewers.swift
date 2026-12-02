@@ -40,10 +40,11 @@ public struct CopilotReviewer: Reviewer {
 
     private func run(_ prompt: String, for request: ReviewRequest, log: URL?) async throws -> CopilotCLI.Run {
         let enclosing = AgentRunRecording.current
-        let recording = AgentRunRecording(runID: enclosing?.runID)
+        let recording = AgentRunRecording(runID: enclosing?.runID, runtimeVersion: enclosing?.runtimeVersion)
         defer {
             if let credits = recording.aiCredits { enclosing?.record(credits: credits) }
             enclosing?.record(guardHits: recording.guardHits)
+            for message in recording.activity { enclosing?.record(activity: message) }
         }
         do {
             // Reviews run within other roles' runs, so what this one ran with goes in its result, not their record.

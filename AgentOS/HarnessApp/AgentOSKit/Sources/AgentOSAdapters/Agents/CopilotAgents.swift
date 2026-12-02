@@ -34,6 +34,8 @@ public struct CopilotCLI: Sendable {
     /// Environment used to read Copilot defaults and honor an explicit Copilot home for guarded runs.
     public var environment = ProcessInfo.processInfo.environment
     public var agentGuard: CopilotGuardConfiguration?
+    /// Optional alternative hook attachment arguments, given the run's working directory.
+    public var preToolUseLaunchArguments: (@Sendable (URL) -> [String])?
 
     public init(executable: String, model: String? = nil, fallbackModels: [String?] = [], effort: ReasoningEffort? = nil,
                 timeout: Duration = .seconds(1200), deniedTools: [String] = HarnessSettings.deniedTools,
@@ -188,18 +190,23 @@ public struct CopilotCLI: Sendable {
         }
         let count = includeComments ? agentContext.ticketComments.count + (agentContext.parent?.comments.count ?? 0) : 0
         let settings = runSettings()
+        let guardUnavailable = self.guardUnavailable
+        if let guardUnavailable { AgentRunRecording.current?.record(activity: guardUnavailable) }
+        let guardNotice = guardUnavailable.map { "\($0)\n" } ?? ""
         let inventory = """
-        \(note)Model: \(settings.model) · reasoning effort: \(settings.effort)
+        \(guardNotice)\(note)Model: \(settings.model) · reasoning effort: \(settings.effort)
         Context inventory: comments: \(count)
         Linked issues: \(agentContext.linkedIssues.map(\.key).joined(separator: ", "))
         Parent: \(agentContext.parent?.key ?? "none")
         Design documents: \(agentContext.designDocumentPaths.joined(separator: ", "))
 
         """
-        let guarded = try configureGuard(guardContext, runID: runID, in: directory, log: log)
+        let canAttachHook = guardUnavailable == nil && agentGuard?.mode != .off
+        let customArguments = canAttachHook ? preToolUseLaunchArguments?(directory) : nil
+        let guarded = canAttachHook ? try configureGuard(guardContext, runID: runID, in: directory, log: log) : nil
         let log = guarded?.run.liveLog ?? log
         let logStart = log.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int } ?? 0
-        let arguments = arguments(prompt: prompt, in: directory, silent: silent) + (guarded?.arguments ?? [])
+        let arguments = arguments(prompt: prompt, in: directory, silent: silent) + (customArguments ?? guarded?.arguments ?? [])
         let hookEnvironment = guarded == nil ? [:] : environment.filter { $0.key == "COPILOT_HOME" }
         let result: ProcessRunner.Result
         do {

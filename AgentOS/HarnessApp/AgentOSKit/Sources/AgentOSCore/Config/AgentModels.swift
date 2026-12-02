@@ -67,7 +67,7 @@ public struct AgentRunSettings: Codable, Sendable, Equatable {
     }
 }
 
-/// Where an agent adapter reports credit usage and settings a run fell back to, for the harness to record.
+/// Where an agent adapter reports usage, fallback settings, guard hits and activity for the harness.
 /// The harness sets one around each agent run it records.
 public final class AgentRunRecording: @unchecked Sendable {
     @TaskLocal public static var current: AgentRunRecording?
@@ -76,9 +76,22 @@ public final class AgentRunRecording: @unchecked Sendable {
     private var settings: AgentRunSettings?
     private var credits: Double?
     private var hits: [AgentGuardHit] = []
+    private var activities: [String] = []
     public let runID: RunID?
+    public let runtimeVersion: String?
 
-    public init(runID: RunID? = nil) { self.runID = runID }
+    public init(runID: RunID? = nil, runtimeVersion: String? = nil) {
+        self.runID = runID
+        self.runtimeVersion = runtimeVersion
+    }
+
+    public var activity: [String] { lock.withLock { activities } }
+
+    public func record(activity message: String) {
+        lock.withLock {
+            if !activities.contains(message) { activities.append(message) }
+        }
+    }
 
     public var guardHits: [AgentGuardHit] { lock.withLock { hits } }
 

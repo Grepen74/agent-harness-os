@@ -169,13 +169,14 @@ extension Reconciler {
     /// Writes each hit even when the guarded operation throws or is cancelled.
     func recordingGuardHits<T>(_ node: NodeID?, run: RunID, _ agent: () async throws -> T) async throws
         -> (result: Result<T, any Error>, recording: AgentRunRecording) {
-        let recording = AgentRunRecording(runID: run)
+        let recording = AgentRunRecording(runID: run, runtimeVersion: agentRuntimeVersion)
         let result: Result<T, any Error>
         do {
             result = .success(try await AgentRunRecording.$current.withValue(recording) { try await agent() })
         } catch {
             result = .failure(error)
         }
+        completedActions += recording.activity.map { "\(run): \($0)" }
         try await ledger.append(recording.guardHits.map {
             LedgerEvent(node: node, by: .reconciler, kind: .guardHitRecorded(run: run, hit: $0.hit))
         })
