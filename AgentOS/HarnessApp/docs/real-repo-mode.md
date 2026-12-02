@@ -204,17 +204,18 @@ identical harnesses. Runs in older ledgers have no configuration record.
 
 Whenever a composite becomes proven, the harness posts one cost comment on its ticket after
 **✅ Proven**. Linked leaves appear in depth-first current breakdown order, each with its recorded
-run credits. **Breakdown** sums recorded credits on that composite and all nested composites;
-**Total** adds those credits and the leaf rows. Amounts have at most two decimals and no trailing zeros
-(for example `3 AI credits` or `1.5 AI credits`). Failed and retried runs and earlier runs of retained
+run costs by unit. **Breakdown** sums recorded costs on that composite and all nested composites;
+**Total** adds those amounts to the leaf costs in the same units. Amounts are comma-separated, for
+example `1.5 AI credits, 0.42 USD`. Failed and retried runs and earlier runs of retained
 nodes count; nodes removed by replanning do not. Later rounds and ledger replay do not repost the
 comment, but a new transition to proven after replanning posts a fresh summary.
 
-If a leaf has runs without reported usage, its credits end with `(N runs without a reported cost)`
+If a leaf has runs without reported usage, its cost row ends with `(N runs without a reported cost)`
 (or `(1 run without a reported cost)`). **Breakdown** uses the same marker for unreported runs on
 the composite and its nested composites. When any row has missing costs, the total is a lower bound,
 for example `Total: at least 4.5 AI credits`. Explicitly reported zero counts as a known cost;
-when every run reports a cost, neither the markers nor `at least` appear.
+when every run reports usage, neither the markers nor `at least` appear. The Process pane's selected
+node details show that node's recorded amounts by unit, with the same missing-run marker.
 
 After the last leaf is proven, the harness checks a disposable checkout of the requirement branch tip:
 After the last leaf is proven, and once the step that marked the requirement proven has finished, the harness checks a disposable checkout of the requirement branch tip:

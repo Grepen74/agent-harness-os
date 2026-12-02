@@ -1,3 +1,5 @@
+import Foundation
+
 /// Cost units are independent; amounts in different units are not interchangeable.
 // Coding keys keep the per-unit dictionary ordered by canonical JSON for ledger hashing.
 public enum RunCostUnit: String, Codable, Hashable, Sendable, CodingKeyRepresentable, CaseIterable {
@@ -11,6 +13,23 @@ public enum RunCostUnit: String, Codable, Hashable, Sendable, CodingKeyRepresent
     }
 
     fileprivate func describe(_ amount: Double) -> String { "\(amount) \(label)" }
+
+    public static func formatTotals(_ costs: [RunCostUnit: Double], missingRuns: Int = 0) -> String {
+        let amounts = allCases.compactMap { unit -> String? in
+            guard let amount = costs[unit] else { return nil }
+            let style = FloatingPointFormatStyle<Double>.number
+                .locale(Locale(identifier: "en_US_POSIX")).grouping(.never)
+            let precision: NumberFormatStyleConfiguration.Precision = switch unit {
+            case .aiCredits: .fractionLength(0...2)
+            case .usd: .significantDigits(1...15)
+            }
+            return "\(amount.formatted(style.precision(precision))) \(unit.label)"
+        }
+        let totals = amounts.isEmpty ? "No recorded cost" : amounts.joined(separator: ", ")
+        guard missingRuns > 0 else { return totals }
+        let noun = missingRuns == 1 ? "run" : "runs"
+        return "\(totals) (\(missingRuns) \(noun) without a reported cost)"
+    }
 }
 
 public struct RunUsage: Codable, Equatable, Sendable {

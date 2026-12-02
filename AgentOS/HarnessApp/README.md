@@ -202,14 +202,16 @@ refreshes predictions even for leaves whose tickets, tests and approvals are kep
 
 Each time a parent becomes proven, its ticket gets one cost comment after **✅ Proven**, without
 reposting in later rounds or after restarting. It lists linked leaves at every depth in current breakdown
-order, followed by **Breakdown** (recorded credits on the parent and nested parents) and **Total**.
-Amounts use up to two decimals without trailing zeros, such as `1.5 AI credits`. All recorded runs count,
+order, followed by **Breakdown** (recorded costs on the parent and nested parents) and **Total**.
+Each row lists amounts by unit, such as `1.5 AI credits, 0.42 USD`. Rows with unreported costs
+show the number of unreported runs, and the total is marked `at least`. All recorded runs count,
 including failed attempts, retries and earlier runs of retained nodes; removed nodes are excluded.
 A parent proven again after a replan gets a new summary without changing its historical comments.
 
 The ledger records each run's reported cost in AI credits or USD, and input and output token counts
-when reported. Old ledger cost events still read as AI credits. Each node keeps the amounts separate
-by unit; amounts in different units are never added together or converted.
+when reported. Old ledger cost events still read as AI credits. The selected node's details in the
+Process pane show its amounts by unit and any unreported run count. Amounts in different units are
+never added together or converted.
 
 With overlap avoidance on, a ready leaf waits for overlapping work that is building, being checked,
 in review or landing on the same requirement branch. Workspaces with a shared landing branch also hold

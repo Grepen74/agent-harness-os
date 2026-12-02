@@ -6,10 +6,11 @@ struct ProcessSelectedNode: View {
     let summary: ProcessNodeSummary
 
     var body: some View {
+        let node = model.state.nodes[summary.nodeID]
         VStack(alignment: .leading, spacing: 8) {
             Text("Selected node in Work").font(.caption).foregroundStyle(.secondary)
             HStack {
-                Text(model.state.nodes[summary.nodeID]?.spec.title ?? summary.nodeID).font(.title3.bold())
+                Text(node?.spec.title ?? summary.nodeID).font(.title3.bold())
                 Text(summary.status).foregroundStyle(.secondary)
                 if summary.interrupted {
                     Label("Interrupted", systemImage: "pause.circle").foregroundStyle(.orange)
@@ -20,6 +21,10 @@ struct ProcessSelectedNode: View {
             Text("Current stage: \(summary.stageTitle)").font(.headline)
             if let reason = summary.waitReason {
                 Text(reason).fixedSize(horizontal: false, vertical: true)
+            }
+            if let node, !node.recordedCosts.isEmpty || node.runsWithoutRecordedCost > 0 {
+                let costs = RunCostUnit.formatTotals(node.recordedCosts, missingRuns: node.runsWithoutRecordedCost)
+                Text("Cost: \(costs)").fixedSize(horizontal: false, vertical: true)
             }
             let counters = summary.counters
             ViewThatFits(in: .horizontal) {
