@@ -105,6 +105,8 @@ public struct RepoConfig: Codable, Sendable, Equatable {
         public var efforts: AgentRoleValues<String>?
         /// How much agents may guess: `ask`, `assume-and-report` or `autonomous`, at most the harness's level.
         public var guesswork: String?
+        /// A repo can require `relay` but cannot enable `single-owner` on its own.
+        public var pipeline: String?
         /// Tracked repository-relative paths or globs for design documents agents should read.
         public var context: [String]?
         /// Seconds an agent may run, per agent (`decomposer`, `testAuthor`, `implementer`, `reviewer`,
@@ -112,11 +114,13 @@ public struct RepoConfig: Codable, Sendable, Equatable {
         public var timeouts: [String: Int]?
 
         public init(deny: [String]? = nil, models: AgentModels? = nil, efforts: AgentRoleValues<String>? = nil,
-                    guesswork: String? = nil, context: [String]? = nil, timeouts: [String: Int]? = nil) {
+                    guesswork: String? = nil, context: [String]? = nil, timeouts: [String: Int]? = nil,
+                    pipeline: String? = nil) {
             self.deny = deny
             self.models = models
             self.efforts = efforts
             self.guesswork = guesswork
+            self.pipeline = pipeline
             self.context = context
             self.timeouts = timeouts
         }

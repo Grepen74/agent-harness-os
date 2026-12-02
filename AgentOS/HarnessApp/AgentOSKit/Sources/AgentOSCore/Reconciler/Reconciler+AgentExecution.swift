@@ -93,14 +93,14 @@ extension Reconciler {
         let state = await ledger.workingState()
         let context = await makeAgentContext(node.ticket)
         var spec = node.spec
-        if role == .implementer, spec.integration, spec.kind == .leaf,
+        if (role == .implementer || role == .owner), spec.integration, spec.kind == .leaf,
            let parent = spec.parent.flatMap({ state.nodes[$0] }) {
             let siblings = parent.children.filter { $0 != node.id }.flatMap { state.subtree(of: $0) }
             spec.touches = Set(spec.touches + siblings.flatMap(\.spec.touches)).sorted()
         }
         var earlierTestReviews: [[String]] = []
         var earlierBrokenTests: [String] = []
-        if role == .testAuthor {
+        if role == .testAuthor || (role == .owner && node.testsDigest == nil) {
             earlierTestReviews = await failedReviews(of: node.id, stage: .acceptanceTests).map(\.result.allFindings)
             // The latest round is the feedback itself.
             if let latest = earlierTestReviews.last, latest.joined(separator: "\n") == node.latestTestFeedback {
@@ -109,14 +109,20 @@ extension Reconciler {
             earlierBrokenTests = await brokenTestsSinceTestsStarted(node.id)
             if let latest = earlierBrokenTests.last, latest == node.latestTestFeedback { earlierBrokenTests.removeLast() }
         }
+        let previousFailure: String?
+        if role == .owner {
+            previousFailure = await previousOwnerFailure(node)
+        } else if role == .testAuthor {
+            previousFailure = node.latestTestFeedback ?? node.recentFailures.last
+        } else {
+            previousFailure = node.latestReviewFeedback ?? node.openTestProblem ?? node.recentFailures.last
+        }
         return AgentTask(
             spec: spec, run: run, directory: directory, testFolder: workspace.testFolder(for: node.spec),
             scratchDirectory: directory.appending(path: ".agentos/scratch/\(run)", directoryHint: .isDirectory),
             context: workspace.agentContext, attempt: node.failedAttempts + 1,
             // The test author needs the latest problem with its tests; older reports may be about tests since rewritten.
-            previousFailure: role == .testAuthor
-                ? node.latestTestFeedback ?? node.recentFailures.last
-                : node.latestReviewFeedback ?? node.openTestProblem ?? node.recentFailures.last,
+            previousFailure: previousFailure,
             simulationHints: Set(labels.filter { $0.hasPrefix("sim:") }), log: log,
             clarifications: state.clarifications(for: node.id), guesswork: policy.guesswork,
             expectedAPI: node.expectedAPI, ticketKey: node.ticket,
@@ -125,7 +131,7 @@ extension Reconciler {
             approvedTestUpdates: node.approvedTestUpdates,
             leafTestLayout: (state.nodes[node.id] ?? node).leafTestLayout,
             testArea: workspace.testArea, recordedTestFiles: node.recordedTests?.files ?? [],
-            takenTestPaths: takenTestPaths)
+            takenTestPaths: takenTestPaths, acceptanceTestsLocked: node.testsDigest != nil)
     }
 
     static func newRunID() -> RunID { "run-" + UUID().uuidString.prefix(6).lowercased() }

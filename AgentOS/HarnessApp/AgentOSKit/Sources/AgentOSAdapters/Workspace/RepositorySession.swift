@@ -23,8 +23,9 @@ public final class RepositorySession: Sendable {
     public init(location: RepositoryLocation, storage: URL, ledger: Ledger, config: RepoConfig, policy: EffectivePolicy,
                 team: AgentTeam, checks: (any CheckRunner)? = nil, tracker: (any TicketBoard)? = nil,
                 harnessBuild: HarnessBuild = HarnessBuildStamp.current,
-                pipelineVariant: String = "relay", lease: RepositoryLease? = nil,
+                lease: RepositoryLease? = nil,
                 benchmark: BenchmarkSessionContext? = nil) throws {
+        let policy = try Self.policy(policy, for: benchmark)
         self.storage = storage
         self.lease = lease
         self.ledger = ledger
@@ -49,8 +50,19 @@ public final class RepositorySession: Sendable {
             agentRuntimeName: copilot == nil ? "unknown" : "copilot",
             agentRuntimeVersion: runtimeVersion,
             effectivePolicyJSON: try RepositoryRunPolicy(policy: policy, config: config).json(),
-            pipelineVariant: benchmark?.pipelineVariant ?? pipelineVariant,
             benchmarkPerson: benchmark?.startedBy, aiCreditBudget: benchmark?.aiCreditBudget)
+    }
+
+    /// A benchmark's pipeline variant decides the pipeline its entries run with, whatever the settings say.
+    public static func policy(_ policy: EffectivePolicy, for benchmark: BenchmarkSessionContext?) throws -> EffectivePolicy {
+        guard let benchmark else { return policy }
+        guard let pipeline = AgentPipeline(rawValue: benchmark.pipelineVariant) else {
+            let known = AgentPipeline.allCases.map(\.rawValue).joined(separator: ", ")
+            throw BenchmarkInputError("Unknown variant '\(benchmark.pipelineVariant)'. Known variants: \(known).")
+        }
+        var result = policy
+        result.policy.pipeline = pipeline
+        return result
     }
 
     private struct PublicationTransport: GitHubTransport {
@@ -85,7 +97,8 @@ public final class RepositorySession: Sendable {
     public static func copilotTeam(executable: String, policy: EffectivePolicy) -> AgentTeam {
         var team = AgentTeam.copilot(
             CopilotCLI(executable: executable, deniedTools: policy.deniedTools, protectedPaths: policy.protectedPaths),
-            models: policy.agentModels, efforts: policy.agentEfforts, timeouts: policy.agentTimeouts)
+            models: policy.agentModels, efforts: policy.agentEfforts, timeouts: policy.agentTimeouts,
+            pipeline: policy.policy.pipeline)
         func timeout(_ agent: String) -> Duration {
             .seconds(policy.agentTimeouts[agent] ?? EffectivePolicy.defaultAgentTimeouts[agent] ?? 1200)
         }

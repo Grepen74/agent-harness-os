@@ -8,7 +8,7 @@ private struct LandingBatchTampering: Error {
 
 extension Reconciler {
     func needsHumanLandingReview(_ node: NodeState) async throws -> Bool {
-        guard team.reviewer != nil, policy.review.requiresReview else { return false }
+        guard reviewsLeafChanges else { return false }
         let context = try await workspace.reviewContext(in: workspace.worktree(for: node.id),
                                                         against: requirementBranch(for: node.id))
         return policy.review.level(for: node.spec.touches + context.changedFiles) == .agentAndHuman
@@ -30,7 +30,7 @@ extension Reconciler {
     }
 
     func reviewBeforeBatching(_ node: NodeState, run: RunID) async throws -> NodeState? {
-        guard team.reviewer != nil, policy.review.requiresReview else { return node }
+        guard reviewsLeafChanges else { return node }
         let directory = workspace.worktree(for: node.id)
         if case .conflict(let files) = try await rebaseOntoMain(node, in: directory) {
             _ = try await reworkLandingConflict(node, files: files, run: run)
@@ -38,7 +38,7 @@ extension Reconciler {
         }
         let current = await ledger.workingState().nodes[node.id] ?? node
         let context = try await workspace.reviewContext(in: directory, against: requirementBranch(for: node.id))
-        guard policy.review.level(for: node.spec.touches + context.changedFiles) != .none else { return current }
+        guard reviewsLeafChange(at: policy.review.level(for: node.spec.touches + context.changedFiles)) else { return current }
         let prior = current.reviews.last { $0.stage == .change }
         let result: ReviewResult
         if let prior, prior.commit == context.commit, prior.result.passed {

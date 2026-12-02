@@ -1,6 +1,6 @@
 extension Reconciler {
     func overlapHold(for node: NodeState, in state: WorkingState) -> OverlapHold? {
-        guard policy.avoidOverlappingWork, node.spec.kind == .leaf, node.phase == .ready, !wantsDiagnosis(node),
+        guard policy.avoidOverlappingWork, isAwaitingBuild(node), !wantsDiagnosis(node),
               unresolvedDependencies(of: node, in: state).isEmpty else { return nil }
         let requirementRoot = workspace.usesPerRequirementBranches ? state.lineage(of: node.id).last?.id : nil
         for id in state.creationOrder {
@@ -33,8 +33,12 @@ extension Reconciler {
         if let parent = node.spec.parent.flatMap({ state.nodes[$0] }), parent.phase != .split { return false }
         // Reservations count before the step records its claim or changes phase.
         return node.phase == .building || node.phase == .checking || node.phase == .landing ||
-            (node.spec.kind == .leaf && node.phase == .ready && tasks[node.id] != nil &&
+            (isAwaitingBuild(node) && tasks[node.id] != nil &&
                 unresolvedDependencies(of: node, in: state).isEmpty)
+    }
+
+    private func isAwaitingBuild(_ node: NodeState) -> Bool {
+        node.spec.kind == .leaf && (node.phase == .ready || (node.phase == .specified && policy.pipeline == .singleOwner))
     }
 
     /// Compare-and-swap keeps concurrent rounds from reporting the same transition twice.

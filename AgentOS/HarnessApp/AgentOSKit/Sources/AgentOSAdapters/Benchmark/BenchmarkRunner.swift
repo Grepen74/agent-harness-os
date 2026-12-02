@@ -164,9 +164,10 @@ public struct BenchmarkRunner: Sendable {
         let tracker = LocalTracker(project: "WORK", store: ticketStore)
         let session: RepositorySession
         do {
+            let benchmarkPolicy = try RepositorySession.policy(policy, for: context)
             session = try RepositorySession(
-                location: location, storage: runStorage, ledger: runLedger, config: config, policy: policy,
-                team: makeTeam(policy), tracker: tracker, benchmark: context)
+                location: location, storage: runStorage, ledger: runLedger, config: config, policy: benchmarkPolicy,
+                team: makeTeam(benchmarkPolicy), tracker: tracker, benchmark: context)
         } catch {
             return await result(.setupFailed(reason: "Could not set up benchmark session: \(error)"))
         }

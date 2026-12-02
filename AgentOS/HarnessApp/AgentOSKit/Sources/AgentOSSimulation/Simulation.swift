@@ -27,10 +27,12 @@ public final class Simulation: Sendable {
         tracker = LocalTracker(store: FileTicketStore(fileURL: directory.appending(path: "tracker.json")))
         external = MockExternalSystem(fileURL: directory.appending(path: "external.json"))
         workspace = SimulationWorkspace(root: directory.appending(path: "workspace"))
+        let preflight: any AcceptanceTestPreflight = policy.pipeline == .singleOwner
+            ? SwiftAcceptanceTestPreflight() : SkippedAcceptanceTestPreflight()
         reconciler = Reconciler(
             ledger: ledger, tracker: LocalTrackerAdapter(tracker: tracker), external: external,
             workspace: workspace, artifacts: FileArtifactStore(directory: workspace.artifactsDirectory),
-            checks: checks, team: team, policy: policy)
+            checks: checks, team: team, policy: policy, acceptanceTestPreflight: preflight)
     }
 
     /// Demo: edits one stored ledger record behind the harness's back. Serialized with appends.

@@ -565,7 +565,7 @@ public struct CopilotTestAuthor: TestAuthor {
         "(git log and git show on that file), never from memory, and check with git diff on that file that only the " +
         "lines this ticket's behaviour requires differ."
 
-    static func approvedTests(_ files: [String]) -> String {
+    static func approvedTests(_ files: [String], forOwner: Bool = false) -> String {
         guard !files.isEmpty else { return "" }
         return """
 
@@ -574,7 +574,7 @@ public struct CopilotTestAuthor: TestAuthor {
         You may update approved tests where this ticket's change requires it, even when no criterion names them.
         Tests not approved still require a ticket criterion deliberately changing what they check.
         Approval never overrides the updatable test areas or protected paths. List every updated file in updatedTests.
-        The implementer still may not change these tests.
+        \(forOwner ? "" : "The implementer still may not change these tests.")
 
         """
     }
@@ -600,8 +600,7 @@ public struct CopilotTestAuthor: TestAuthor {
             "above asks for it.\n\(listed)"
     }
 
-    /// The instructions for one run.
-    public static func prompt(for task: AgentTask) -> String {
+    static func testInstructions(for task: AgentTask, forOwner: Bool = false) -> String {
         let suite = task.spec.testTarget
         let feature = task.leafTestLayout == .feature
         let placement = feature ? featurePlacement(for: task) : """
@@ -615,6 +614,45 @@ public struct CopilotTestAuthor: TestAuthor {
             Name any other file you add there after the suite (e.g. \(suite)Support.swift): \
             files in one test target need unique names, even in different folders.
             """
+        return """
+        \(placement) The code it tests may not exist yet \
+        or lack the needed API: your tests define that API, so start the file with a short comment describing it. \
+        Read the existing code to reuse what's there. Test behaviour users can observe through that API, \
+        never the source text. \(Self.sourceOnlyCriteriaRule) Don't depend on timing: no fixed sleeps to make work overlap or finish, and no \
+        assumptions about the order or batching of concurrent work unless a criterion is about it; wait for \
+        explicit signals with a timeout instead. Other work will change timing and scheduling later, and \
+        your tests must still hold. Test lasting behaviour, not this item's scope: never pin files by checksum \
+        or assert that unrelated files stay unchanged, because that blocks every later change to them. \
+        \(writeScope) The one exception: where a criterion of \
+        this item deliberately changes behaviour another work item's existing test checks, update that test with \
+        the smallest change that makes it expect the new behaviour (never delete it or loosen it beyond that), \
+        and list its file in updatedTests. A reviewer checks every such change against the criteria or the explicit \
+        approvals below. Where no criterion asks for the change and the test is not approved, leave the other test \
+        alone and ask a question instead. \(Self.otherTestsRule)\(Self.approvedTests(task.approvedTestUpdates, forOwner: forOwner)) \
+        \(helperNaming)
+        """
+    }
+
+    static let testHelperRules = """
+        The tests must also compile once the real API exists: other test files share the \
+        same test target, so make helper types and functions `private` or nest them in the suite, and qualify a \
+        name with its module when more than one imported module declares it (e.g. a type that Testing also has). \
+        Call a static helper from inside a test as `Self.helper(…)`, or it won't compile.
+        """
+
+    static func proofInstructions(for task: AgentTask) -> String {
+        """
+        Also include acceptanceCriterionProofs: [{"node": "\(task.spec.id)", "criterion": 1, "tests": ["Suite.testName"]}]. \
+        Map each acceptance criterion (1-based) to the tests that prove it. Where your tests also prove a \
+        parent's criterion, include a proof with that parent's work-node ID and criterion number. \
+        Do not invent tests or claim coverage for source-only criteria.
+        """
+    }
+
+    /// The instructions for one run.
+    public static func prompt(for task: AgentTask) -> String {
+        let suite = task.spec.testTarget
+        let feature = task.leafTestLayout == .feature
         let keptScope = feature
             ? "new files under \(task.testArea) and your own earlier recorded files"
             : "\(task.testFolder)/"
@@ -666,21 +704,7 @@ public struct CopilotTestAuthor: TestAuthor {
         The work item is \(task.identity.displayName).
         \(integration)
 
-        \(placement) The code it tests may not exist yet \
-        or lack the needed API: your tests define that API, so start the file with a short comment describing it. \
-        Read the existing code to reuse what's there. Test behaviour users can observe through that API, \
-        never the source text. \(Self.sourceOnlyCriteriaRule) Don't depend on timing: no fixed sleeps to make work overlap or finish, and no \
-        assumptions about the order or batching of concurrent work unless a criterion is about it; wait for \
-        explicit signals with a timeout instead. Other work will change timing and scheduling later, and \
-        your tests must still hold. Test lasting behaviour, not this item's scope: never pin files by checksum \
-        or assert that unrelated files stay unchanged, because that blocks every later change to them. \
-        \(writeScope) The one exception: where a criterion of \
-        this item deliberately changes behaviour another work item's existing test checks, update that test with \
-        the smallest change that makes it expect the new behaviour (never delete it or loosen it beyond that), \
-        and list its file in updatedTests. A reviewer checks every such change against the criteria or the explicit \
-        approvals below. Where no criterion asks for the change and the test is not approved, leave the other test \
-        alone and ask a question instead. \(Self.otherTestsRule)\(Self.approvedTests(task.approvedTestUpdates)) \
-        \(helperNaming) \
+        \(testInstructions(for: task)) \
         Build and run your suite before finishing, as the repo's instructions say (only your suite, not every \
         test). Where the API your tests expect doesn't exist yet, add placeholders for it so they build: \
         declarations with the smallest body that compiles, returning empty or default values, never fatalError \
@@ -692,10 +716,7 @@ public struct CopilotTestAuthor: TestAuthor {
         stops the implementer later and only you can fix it. Don't implement the work item, and stop after a few \
         rounds of building and fixing. For experiments, use the writable scratch folder at \
         \(task.scratchDirectory.path) instead of /tmp. \(CopilotCLI.unattendedPathRule) \
-        The tests must also compile once the real API exists: other test files share the \
-        same test target, so make helper types and functions `private` or nest them in the suite, and qualify a \
-        name with its module when more than one imported module declares it (e.g. a type that Testing also has). \
-        Call a static helper from inside a test as `Self.helper(…)`, or it won't compile. \
+        \(testHelperRules) \
         \(CopilotCLI.noScreenCaptureRule)\(feedback)\(draft)\(takenPaths)
 
         \(CopilotCLI.guessingRules(task.guesswork, repositoryConventions: true)) Report them in \(AgentReportFile.name) at the top of your \
@@ -704,10 +725,7 @@ public struct CopilotTestAuthor: TestAuthor {
         List the public production symbols and signatures your tests expect in expectedAPI, and the \
         repository-relative paths of other work's test files you updated in updatedTests (anything else you \
         change outside \(task.testFolder)/ is thrown away). \
-        Also include acceptanceCriterionProofs: [{"node": "\(task.spec.id)", "criterion": 1, "tests": ["Suite.testName"]}]. \
-        Map each acceptance criterion (1-based) to the tests that prove it. Where your tests also prove a \
-        parent's criterion, include a proof with that parent's work-node ID and criterion number. \
-        Do not invent tests or claim coverage for source-only criteria. \
+        \(proofInstructions(for: task)) \
         \(CopilotCLI.stopRule(task.guesswork, stop: "write only that report and no tests", proceed: "write the tests"))
 
         \(CopilotCLI.dataBlock(task.spec))\(CopilotCLI.answersBlock(task.clarifications))
@@ -798,7 +816,7 @@ extension AgentTeam {
     /// One CLI configuration for every role, each with its own model and effort (nil: the CLI's default or `cli`'s).
     /// - `timeouts`: seconds per role (its raw value), e.g. `["testAuthor": 1800]`; others keep the CLI's.
     public static func copilot(_ cli: CopilotCLI, models: AgentModels = AgentModels(), efforts: AgentEfforts = AgentEfforts(),
-                               timeouts: [String: Int] = [:]) -> AgentTeam {
+                               timeouts: [String: Int] = [:], pipeline: LeafPipeline = .relay) -> AgentTeam {
         func forRole(_ role: AgentRole) -> CopilotCLI {
             var configured = cli
             configured.model = models[role] ?? cli.model
@@ -812,7 +830,11 @@ extension AgentTeam {
             name: "Copilot CLI", decomposer: CopilotDecomposer(cli: forRole(.decomposer)),
             testAuthor: CopilotTestAuthor(cli: forRole(.testAuthor)), implementer: CopilotImplementer(cli: forRole(.implementer)))
         let roles = Dictionary(uniqueKeysWithValues: AgentModels.roles.map { ($0, forRole($0)) })
-        team.runSettings = { roles[$0]?.runSettings() }
+        let owner = pipeline == .singleOwner ? CopilotOwner(cli: forRole(.implementer)) : nil
+        team.owner = owner
+        team.runSettings = { role in
+            (role == .owner ? owner?.cli : roles[role])?.runSettings()
+        }
         return team
     }
 }

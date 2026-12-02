@@ -54,6 +54,7 @@ public struct Policy: Sendable, Equatable {
     /// without "/" matches a file name in any folder, a trailing "/" means a folder, `*` is a wildcard.
     public var protectedPaths: [String]
     public var guesswork: Guesswork
+    public var pipeline = AgentPipeline.relay
 
     public init(maxAttempts: Int = 3, maxReworks: Int = 3, maxAgentRuns: Int = 12, maxParallelAgents: Int = 1,
                 allowedSignals: Set<HarnessCommand> = Set(HarnessCommand.allCases), protectedPaths: [String] = [],
@@ -77,7 +78,7 @@ public struct Policy: Sendable, Equatable {
             return report.questions + report.assumptions.map { AgentQuestion(question: $0) }
         }
         let citationQuestions: [AgentQuestion]
-        if guesswork == .autonomous && (role == .decomposer || role == .testAuthor) {
+        if guesswork == .autonomous && (role == .decomposer || role == .testAuthor || role == .owner) {
             citationQuestions = report.assumptions.filter(Self.hasMissingConventionPath).map {
                 AgentQuestion(question: "\($0) - Which repository file and symbol or section establishes this convention? " +
                     "Provide '<choice> (follows <path>: <symbol or section>)'.")

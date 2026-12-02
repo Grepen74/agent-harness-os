@@ -15,7 +15,7 @@ extension Reconciler {
             harnessBuild: harnessBuild, effectivePolicyJSON: policyJSON, role: role,
             model: settings?.model ?? "unknown", effort: settings?.effort ?? "unknown",
             agentRuntimeName: agentRuntimeName, agentRuntimeVersion: agentRuntimeVersion,
-            pipelineVariant: pipelineVariant)
+            pipelineVariant: policy.pipeline.rawValue)
         return [.runConfigurationRecorded(run: run, fingerprint: Hashing.sha256(Hashing.canonicalJSON(parts)), parts: parts)]
     }
 }

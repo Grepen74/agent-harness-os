@@ -45,7 +45,6 @@ public actor Reconciler {
     let agentRuntimeName: String
     let agentRuntimeVersion: String
     let effectivePolicyJSON: String?
-    let pipelineVariant: String
     let benchmarkPerson: String?
     let aiCreditBudget: Double?
     public private(set) var team: AgentTeam
@@ -99,14 +98,12 @@ public actor Reconciler {
                 agentRuntimeName: String? = nil,
                 agentRuntimeVersion: String? = nil,
                 effectivePolicyJSON: String? = nil,
-                pipelineVariant: String = "relay",
                 benchmarkPerson: String? = nil,
                 aiCreditBudget: Double? = nil) {
         self.harnessBuild = harnessBuild ?? HarnessBuild(commit: nil, modified: false)
         self.agentRuntimeName = agentRuntimeName ?? "unknown"
         self.agentRuntimeVersion = agentRuntimeVersion ?? "unknown"
         self.effectivePolicyJSON = effectivePolicyJSON
-        self.pipelineVariant = pipelineVariant
         self.benchmarkPerson = benchmarkPerson
         self.aiCreditBudget = aiCreditBudget
         self.beforeStep = beforeStep
@@ -465,6 +462,9 @@ public actor Reconciler {
 
     func canAdvance(_ node: NodeState, in state: WorkingState) -> Bool {
         guard !requirementIsHeld(node, in: state) else { return false }
+        if node.spec.kind == .leaf, policy.pipeline == .singleOwner, !state.hasGate(.build, at: node.id) {
+            return false
+        }
         if wantsDiagnosis(node) { return true }
         guard node.flags[.escalated] == nil, node.flags[.needsInput] == nil, node.activeRun == nil,
               !node.ticketClosed else { return false }
@@ -478,11 +478,13 @@ public actor Reconciler {
             let children = node.children.compactMap { state.nodes[$0] }
             return !children.isEmpty && children.allSatisfy { $0.phase == .proven }
         case (.leaf, .specified):
+            if policy.pipeline == .singleOwner {
+                return canBuildLeaf(node, in: state)
+            }
             return !state.isWaitingForIntegrationSiblings(node) &&
                 (state.hasGate(.breakdown, at: node.id) || state.hasGate(.build, at: node.id))
         case (.leaf, .ready):
-            return !state.isWaitingForIntegrationSiblings(node) && state.hasGate(.build, at: node.id) &&
-                (node.flags[.blocked] == nil || unresolvedDependencies(of: node, in: state).isEmpty)
+            return canBuildLeaf(node, in: state)
         case (.leaf, .checking):
             return true
         default:
@@ -490,16 +492,25 @@ public actor Reconciler {
         }
     }
 
+    private func canBuildLeaf(_ node: NodeState, in state: WorkingState) -> Bool {
+        !state.isWaitingForIntegrationSiblings(node) && state.hasGate(.build, at: node.id) &&
+            (node.flags[.blocked] == nil || unresolvedDependencies(of: node, in: state).isEmpty)
+    }
+
     func creditBudgetReached(in state: WorkingState) -> Bool {
         guard let aiCreditBudget else { return false }
         return state.totalRecordedAICredits >= aiCreditBudget
     }
 
+    /// Steps that only record state, so they still run once the AI credit budget is reached.
     private func advancesWithoutRun(_ node: NodeState, in state: WorkingState) -> Bool {
         guard !wantsDiagnosis(node) else { return false }
         switch (node.spec.kind, node.phase) {
         case (.composite, .split): return true
         case (.leaf, .ready): return !unresolvedDependencies(of: node, in: state).isEmpty
+        // A single-owner leaf builds straight from `specified`, so it is blocked there without a run.
+        case (.leaf, .specified) where policy.pipeline == .singleOwner:
+            return !unresolvedDependencies(of: node, in: state).isEmpty
         default: return false
         }
     }
@@ -519,11 +530,11 @@ public actor Reconciler {
             await tracker.comment(on: node.ticket, costComment(for: node, in: state))
             return "\(node.displayName) proven (all children proven)"
 
-        case (.leaf, .specified):
+        case (.leaf, .specified) where policy.pipeline == .relay:
             if let stopped = try await stopForRunBudget(node) { return stopped }
             return try await authorTests(node)
 
-        case (.leaf, .ready):
+        case (.leaf, .specified), (.leaf, .ready):
             let missing = unresolvedDependencies(of: node, in: state)
             guard missing.isEmpty else {
                 guard node.flags[.blocked] == nil else { return nil }
@@ -533,6 +544,7 @@ public actor Reconciler {
                 return "\(node.displayName) blocked"
             }
             if let stopped = try await stopForRunBudget(node) { return stopped }
+            if policy.pipeline == .singleOwner { return try await buildAsOwner(node) }
             return try await build(node)
 
         case (.leaf, .checking):

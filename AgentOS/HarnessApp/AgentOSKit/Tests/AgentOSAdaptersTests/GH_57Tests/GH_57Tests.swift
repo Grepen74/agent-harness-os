@@ -430,6 +430,7 @@ import Testing
         "models": {"decomposer": "model-a", "testAuthor": "model-b", "implementer": "model-c"},
         "efforts": {"decomposer": "xhigh", "testAuthor": "medium", "implementer": "high"},
         "timeouts": {"testAuthor": 1800},
+        "pipeline": "relay",
         "guesswork": "ask", "context": ["README.md", "docs/*.md"]
       },
       "protectedPaths": ["Secrets/"],

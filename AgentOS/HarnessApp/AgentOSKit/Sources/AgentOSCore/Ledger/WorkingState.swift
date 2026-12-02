@@ -180,7 +180,7 @@ public struct NodeState: Sendable, Identifiable {
 
     /// Every assumption on this node, decomposer first.
     public var allAssumptions: [String] {
-        [AgentRole.decomposer, .testAuthor, .implementer, .verifier, .diagnoser].flatMap { assumptions[$0] ?? [] }
+        AgentRole.allCases.flatMap { assumptions[$0] ?? [] }
     }
 }
 
@@ -597,7 +597,7 @@ public struct WorkingState: Sendable {
                 isFinalVerification: node.spec.parent == nil && node.phase == .proven
                     && node.requirementVerificationStarted)
             if role != .verifier { node.startedAgentRuns.insert(run) }
-            if role == .testAuthor || role == .implementer { node.agentRunsSinceHuman += 1 }
+            if role.countsTowardLeafRunBudget { node.agentRunsSinceHuman += 1 }
             // The new run took the draft over: it keeps its own if it fails too.
             if role == .testAuthor {
                 node.testDraft = nil
@@ -605,7 +605,7 @@ public struct WorkingState: Sendable {
             }
         case .runFinished(let run, let outcome):
             if node.latestRun?.run == run { node.latestRun?.outcome = outcome }
-            if let active = node.activeRun, active.run == run, active.role == .testAuthor || active.role == .implementer,
+            if let active = node.activeRun, active.run == run, active.role.countsTowardLeafRunBudget,
                WorkspaceProblem.isOutcome(outcome) {
                 node.agentRunsSinceHuman = max(0, node.agentRunsSinceHuman - 1)
             }

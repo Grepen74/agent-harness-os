@@ -1,5 +1,5 @@
-// Expected API: Reconciler.init and RepositorySession.init add
-// pipelineVariant: String = "relay", preserving their existing metadata arguments.
+// The recorded pipeline variant is the effective pipeline: Policy.pipeline for the reconciler, and for a
+// RepositorySession the benchmark context's pipelineVariant when one is given (relay otherwise).
 // Existing runConfigurationRecorded events and WorkingState.runConfigurations expose the result.
 // Reuse scripts/stamp-harness-build.sh <repo> <stamp.json> and
 // HarnessBuildStamp.recordedBuild(from: URL?) throws -> HarnessBuild.
@@ -13,7 +13,10 @@ import Foundation
 import Testing
 
 @Suite struct GH_171Tests {
-    @Test(arguments: [RunPath.testAuthor, .implementer, .decomposer, .diagnoser, .preview])
+    /// Run paths that exist in both pipelines: a single-owner leaf has no separate test author or implementer.
+    static let sharedPaths: [RunPath] = [.decomposer, .diagnoser, .preview]
+
+    @Test(arguments: sharedPaths)
     func aNamedVariantIsRecordedForEveryReconcilerRunPath(path: RunPath) async throws {
         let fixture = try RunFixture(path: path, variant: "single-owner")
         defer { fixture.files.remove() }
@@ -43,12 +46,13 @@ import Testing
     func realRepoRunClaimsUseTheSessionsNamedVariant(role: AgentRole) async throws {
         let files = try Files()
         defer { files.remove() }
-        let session = try Self.session(files: files, variant: "per-tier")
+        let session = try Self.session(files: files, variant: "single-owner")
+        #expect(session.reconciler.policy.pipeline == .singleOwner, "The benchmark variant must decide the pipeline.")
         let configurations = try await Self.recordClaims(session, roles: [role, role])
 
         #expect(configurations.count == 2)
         for configuration in configurations {
-            #expect(configuration.parts.pipelineVariant == "per-tier")
+            #expect(configuration.parts.pipelineVariant == "single-owner")
             #expect(configuration.parts.role == role)
             try await Self.expectReplay(session.ledger, configuration: configuration)
         }
@@ -64,7 +68,7 @@ import Testing
         #expect(configurations.allSatisfy { $0.parts.pipelineVariant == "relay" })
     }
 
-    @Test(arguments: [RunPath.testAuthor, .implementer, .decomposer, .diagnoser, .preview])
+    @Test(arguments: sharedPaths)
     func changingOnlyTheVariantChangesTheReconcilerRunFingerprint(path: RunPath) async throws {
         let relay = try RunFixture(path: path, variant: "relay")
         defer { relay.files.remove() }
@@ -244,9 +248,11 @@ import Testing
         let ledger = try Ledger()
         let tracker = LocalTracker(project: "GH-171", store: nil)
         if let variant {
+            let benchmark = BenchmarkSessionContext(startedBy: "GH-171", aiCreditBudget: 1_000,
+                                                    pipelineVariant: variant, harnessBuild: build)
             return try RepositorySession(location: location, storage: storage, ledger: ledger, config: config,
                                          policy: policy, team: team, tracker: tracker, harnessBuild: build,
-                                         pipelineVariant: variant)
+                                         benchmark: benchmark)
         }
         return try RepositorySession(location: location, storage: storage, ledger: ledger, config: config,
                                      policy: policy, team: team, tracker: tracker, harnessBuild: build)

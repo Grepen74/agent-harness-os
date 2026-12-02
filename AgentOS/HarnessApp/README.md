@@ -116,6 +116,8 @@ and lists its findings: blockers must be fixed before agents may work there, war
 
 The **Policy** pane shows what applies to the repo: the harness's limits from **Settings** (⌘,), tightened
 by the repo's `.agentos/config.json`, each value with its source. The config says how to build and test.
+**Pipeline** defaults to `relay`. Settings can select `single-owner`, but a repo can only require
+`relay`, not enable `single-owner` on its own. The Policy pane explains refused or unrecognized values.
 The read-only **Process** tab diagrams requirement and leaf workflows for that effective policy, with
 node counts and person-wait marks. Select a stage for its actor, limits and settings, or an outgoing
 transition for its reason and condition; selections never write to the ledger.
@@ -285,11 +287,11 @@ the checkout was modified. With Copilot CLI installed and signed in, run:
 ```sh
 cd AgentOS/HarnessApp/AgentOSKit
 swift build -c release
-.build/release/agentos bench <set.json> --out <new-or-empty-folder> [--variant relay] [--runs 1] [--allow-modified]
+.build/release/agentos bench <set.json> --out <new-or-empty-folder> [--variant relay|single-owner] [--runs 1] [--allow-modified]
 ```
 
-`--runs` is the number of repetitions per entry (default 1). `--variant` defaults to `relay`, the
-only supported variant. Invalid options, malformed sets (including unknown categories, missing or
+`--runs` is the number of repetitions per entry (default 1). `--variant` is the pipeline every entry runs
+with, `relay` (default) or `single-owner`, whatever the harness or repo settings say. Invalid options, malformed sets (including unknown categories, missing or
 cyclic dependencies), and unsuitable output folders stop the command before replay starts.
 Unknown or modified harness builds are refused unless `--allow-modified` is set; the report records
 the build and the override.

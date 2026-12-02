@@ -13,6 +13,8 @@ public struct AgentTask: Sendable {
     /// The test area's root; feature-layout authors add new files anywhere under it.
     public let testArea: String
     public let recordedTestFiles: [String]
+    public let acceptanceTestsLocked: Bool
+    public var testsLocked: Bool { acceptanceTestsLocked }
     public let takenTestPaths: [String]
     public let leafTestLayout: LeafTestLayout
     /// Writable experiment space for this run, inside `directory` and excluded from its submission.
@@ -51,7 +53,8 @@ public struct AgentTask: Sendable {
                 unfinishedWork: [String] = [], draftCheck: String? = nil, earlierTestReviews: [[String]] = [],
                 earlierBrokenTests: [String] = [], approvedTestUpdates: [String] = [],
                 leafTestLayout: LeafTestLayout = .ticket, testArea: String? = nil,
-                recordedTestFiles: [String] = [], takenTestPaths: [String] = []) {
+                recordedTestFiles: [String] = [], takenTestPaths: [String] = [], acceptanceTestsLocked: Bool = false,
+                testsLocked: Bool = false) {
         self.spec = spec
         let inferredTicket = spec.id.hasPrefix("wn-") ? String(spec.id.dropFirst(3)) : spec.id
         self.identity = NodeIdentity(ticketKey: ticketKey ?? inferredTicket, nodeID: spec.id)
@@ -60,6 +63,7 @@ public struct AgentTask: Sendable {
         self.testFolder = testFolder
         self.testArea = testArea ?? testFolder.split(separator: "/").dropLast().joined(separator: "/") + "/"
         self.recordedTestFiles = recordedTestFiles
+        self.acceptanceTestsLocked = acceptanceTestsLocked || testsLocked
         self.takenTestPaths = takenTestPaths
         self.leafTestLayout = leafTestLayout
         self.scratchDirectory = scratchDirectory
@@ -348,6 +352,24 @@ public protocol Implementer: Sendable {
     func implement(_ task: AgentTask) async throws -> ImplementationReport
 }
 
+/// Writes a leaf's acceptance tests and implementation together.
+public protocol Owner: Sendable {
+    func own(_ task: AgentTask) async throws -> AgentReport
+
+    /// Legacy entry point for owner implementations that predate `own`.
+    func build(_ task: AgentTask) async throws -> AgentReport
+}
+
+extension Owner {
+    public func own(_ task: AgentTask) async throws -> AgentReport {
+        try await build(task)
+    }
+
+    public func build(_ task: AgentTask) async throws -> AgentReport {
+        throw AgentFailure("This owner implements own(_:); call that entry point instead.")
+    }
+}
+
 /// Reads why a ticket went to a person (the escalation, the ledger history, the agents' logs and the work so far)
 /// and suggests the next step. Read-only: it never changes the work, and only a person acts on its suggestion.
 public protocol Diagnoser: Sendable {
@@ -393,14 +415,16 @@ public struct Diagnosis: Codable, Sendable, Equatable {
     }
 }
 
-/// Verification runs checks independently of implementation. Repository teams also assign a reviewer;
-/// scripted and legacy teams may omit it.
+/// Verification runs checks independently of implementation. Single-owner work also requires a reviewer.
 public struct AgentTeam: Sendable {
     public let name: String
     public let decomposer: any Decomposer
     public let testAuthor: any TestAuthor
     public let implementer: any Implementer
+    public var owner: (any Owner)?
     public var reviewer: (any Reviewer)?
+    /// A fallback used only for single-owner work, so a scripted team can keep relay unchanged.
+    public var singleOwnerReviewer: (any Reviewer)?
     /// Explains escalations; without one they wait for a person unexplained.
     public var diagnoser: (any Diagnoser)?
     /// The model and reasoning effort a role's next run uses, recorded with its claim (nil: not known).

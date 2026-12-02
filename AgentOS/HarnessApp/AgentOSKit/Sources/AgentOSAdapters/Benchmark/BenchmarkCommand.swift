@@ -8,8 +8,8 @@ public struct BenchmarkCommandResult: Sendable {
 
 public enum BenchmarkCommand {
     public static let usage = "usage: agentos bench <set.json> --out <folder> [--variant <name>] [--runs <n>] [--allow-modified]"
-    private static let defaultVariant = "relay"
-    private static let knownVariants = [defaultVariant]
+    private static let defaultVariant = AgentPipeline.relay.rawValue
+    private static let knownVariants = AgentPipeline.allCases.map(\.rawValue)
 
     /// Validates the whole invocation before handing off to the runner, which owns all writes.
     public static func run(

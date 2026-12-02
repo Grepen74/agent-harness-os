@@ -105,8 +105,10 @@ extension GH_171Tests {
             team.runSettings = { _ in AgentRunSettings(model: "fixture-model", effort: "high") }
             let tracker = Tracker(preview: path == .preview, key: spec.id)
             if let variant {
+                var policy = Policy()
+                policy.pipeline = try #require(AgentPipeline(rawValue: variant))
                 reconciler = Reconciler(ledger: ledger, tracker: tracker, external: NoExternal(), workspace: workspace,
-                                        artifacts: Artifacts(), checks: Checks(), team: team, pipelineVariant: variant)
+                                        artifacts: Artifacts(), checks: Checks(), team: team, policy: policy)
             } else {
                 reconciler = Reconciler(ledger: ledger, tracker: tracker, external: NoExternal(), workspace: workspace,
                                         artifacts: Artifacts(), checks: Checks(), team: team)
@@ -132,7 +134,11 @@ extension GH_171Tests {
                     ])
                 }
                 if path == .diagnoser {
-                    try await ledger.append([event(.flagSet(.escalated, reason: "Fixture diagnosis requested"))])
+                    // A single-owner leaf waits for the build gate before anything, diagnosis included.
+                    try await ledger.append([
+                        LedgerEvent(node: spec.id, by: .human("Fixture operator"), kind: .gateOpened(.build)),
+                        event(.flagSet(.escalated, reason: "Fixture diagnosis requested")),
+                    ])
                 }
             }
             try await withHangGuard("GH-171 \(path) run") {
