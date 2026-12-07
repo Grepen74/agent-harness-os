@@ -96,7 +96,10 @@ final class SimulatorModel: HarnessActions {
                 agentMode = .scripted
                 return
             }
-            await simulation.reconciler.setTeam(.copilot(CopilotCLI(executable: path)))
+            var cli = CopilotCLI(executable: path)
+            cli.agentGuard = CopilotGuardConfiguration.forHarness(
+                mode: simulation.reconciler.policy.agentGuard, storage: directory)
+            await simulation.reconciler.setTeam(.copilot(cli))
         }
         view.activity.insert("Agents: \(agentMode.rawValue)", at: 0)
     }

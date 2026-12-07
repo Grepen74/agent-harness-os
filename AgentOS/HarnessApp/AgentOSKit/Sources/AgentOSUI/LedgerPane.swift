@@ -82,6 +82,11 @@ public struct LedgerPane: View {
                                      + (batch.detail.map { "\n\($0)" } ?? ""))
                                     .font(.body)
                                     .fixedSize(horizontal: false, vertical: true)
+                            } else if case .guardHitRecorded = record.event.kind {
+                                Text(record.event.kind.summary)
+                                    .font(.body)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .textSelection(.enabled)
                             } else if record.event.kind.isLandingBatchPartition || record.event.kind.isTestUpdateApproval {
                                 Text(record.event.kind.summary)
                                     .font(.body)

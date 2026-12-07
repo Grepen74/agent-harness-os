@@ -26,6 +26,8 @@ public final class RepositorySession: Sendable {
                 lease: RepositoryLease? = nil,
                 benchmark: BenchmarkSessionContext? = nil) throws {
         let policy = try Self.policy(policy, for: benchmark)
+        let guardConfiguration = CopilotGuardConfiguration.forHarness(mode: policy.policy.agentGuard, storage: storage)
+        let team = guardConfiguration.map { team.withCopilotGuard($0) } ?? team
         self.storage = storage
         self.lease = lease
         self.ledger = ledger

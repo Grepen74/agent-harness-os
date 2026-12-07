@@ -11,7 +11,10 @@
 		30AFD386237FE9AC21B54D9A /* ExternalSystemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26E7E7D1CAF1A8D3FED6EA07 /* ExternalSystemView.swift */; };
 		3A518B492C284DD964523EEB /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDCBA8A671A55442565047E1 /* WelcomeView.swift */; };
 		418CF15F8959F3968ED79FAB /* AgentOSAdapters in Frameworks */ = {isa = PBXBuildFile; productRef = FE296BE1A993FA323E062E12 /* AgentOSAdapters */; };
+		54F24494E2671A3BF8E0CC20 /* AgentOSAdapters in Frameworks */ = {isa = PBXBuildFile; productRef = 057AED7271008C7BABAA7663 /* AgentOSAdapters */; };
 		56AF553AEE2C2BFB764E5AAB /* RepositoryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F381171DA2FE4E2FC283F1E /* RepositoryModel.swift */; };
+		5C8D6A93C785357490BFA31B /* agentos in Embed Dependencies */ = {isa = PBXBuildFile; fileRef = 0C2374835723229C1529CBAD /* agentos */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		6365EA02ECEC6B35A521E384 /* GuardHookCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 105BCCA21C20DF73864C0CC4 /* GuardHookCommand.swift */; };
 		6442A8ECDC9DE1AE1944721B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56FB234A7EE189B8E1D578A3 /* SettingsView.swift */; };
 		70F37A567A3A348697D888D8 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B4FA498FE96FF5FB2A74D78 /* App.swift */; };
 		8ABAD8989FB5E445E4C61C68 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 10D7D42085200B9D5A861A54 /* Assets.xcassets */; };
@@ -20,11 +23,38 @@
 		AE7742C7230AA8DA43547C06 /* AgentOSUI in Frameworks */ = {isa = PBXBuildFile; productRef = 2DF16EF0B38E44188D54C793 /* AgentOSUI */; };
 		BF20E8D66076B6B0E20618DC /* SimulatorModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97DDF3944C94CAA7FE84FD06 /* SimulatorModel.swift */; };
 		E44D7E06A5BD46CEAFA5D505 /* RepositoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 570782AF2459BDAC2449DF49 /* RepositoryView.swift */; };
+		E7DCF0D0BCE0C84A0EA63EA1 /* AgentOSCore in Frameworks */ = {isa = PBXBuildFile; productRef = 74A804586C3B8DAD61555C88 /* AgentOSCore */; };
 		EA4DED5FCC479BE95819292D /* SimulatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA00C04A15E9FB73A6076D00 /* SimulatorView.swift */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		4950EF46524767DF9A608EAC /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A402E68126CC5C17CD189C56 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 85259C72DDDB1E520F795947;
+			remoteInfo = AgentOSGuardHelper;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		FA71A407E90073BB8ABB1E86 /* Embed Dependencies */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 6;
+			files = (
+				5C8D6A93C785357490BFA31B /* agentos in Embed Dependencies */,
+			);
+			name = "Embed Dependencies";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		0C2374835723229C1529CBAD /* agentos */ = {isa = PBXFileReference; includeInIndex = 0; path = agentos; sourceTree = BUILT_PRODUCTS_DIR; };
 		0F381171DA2FE4E2FC283F1E /* RepositoryModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RepositoryModel.swift; sourceTree = "<group>"; };
+		105BCCA21C20DF73864C0CC4 /* GuardHookCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuardHookCommand.swift; sourceTree = "<group>"; };
 		10D7D42085200B9D5A861A54 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		137002C5BA00F7CA0979FD24 /* AgentOS Harness.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "AgentOS Harness.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		1B1CFA16C7B2BFC73F303A0C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -43,6 +73,15 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		5FDFBB4986C1758B05E6462B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E7DCF0D0BCE0C84A0EA63EA1 /* AgentOSCore in Frameworks */,
+				54F24494E2671A3BF8E0CC20 /* AgentOSAdapters in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		FB2AD7CCDA233C3A75CFE722 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -75,6 +114,14 @@
 			path = App;
 			sourceTree = "<group>";
 		};
+		03A971CA2CF4A789CBD84FC9 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				B67EF92AA2B7418FE0792D4F /* agentos */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
 		8417C1DC214F91D338A261AD /* docs */ = {
 			isa = PBXGroup;
 			children = (
@@ -88,6 +135,7 @@
 			children = (
 				CF459F8315CC9DCCADFD42D8 /* project.yml */,
 				FA9718ACE196DA8E32EE3BEA /* README.md */,
+				8CFBD003A72DA4BCB729004C /* AgentOSKit */,
 				013C86D66B7C58229F9A02B4 /* App */,
 				8417C1DC214F91D338A261AD /* docs */,
 				989FF7770CDB13DF18E14EBD /* Packages */,
@@ -95,9 +143,18 @@
 			);
 			sourceTree = "<group>";
 		};
+		8CFBD003A72DA4BCB729004C /* AgentOSKit */ = {
+			isa = PBXGroup;
+			children = (
+				03A971CA2CF4A789CBD84FC9 /* Sources */,
+			);
+			path = AgentOSKit;
+			sourceTree = "<group>";
+		};
 		8D6361B8F58BC1181F6D72F3 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				0C2374835723229C1529CBAD /* agentos */,
 				137002C5BA00F7CA0979FD24 /* AgentOS Harness.app */,
 			);
 			name = Products;
@@ -111,6 +168,14 @@
 			name = Packages;
 			sourceTree = "<group>";
 		};
+		B67EF92AA2B7418FE0792D4F /* agentos */ = {
+			isa = PBXGroup;
+			children = (
+				105BCCA21C20DF73864C0CC4 /* GuardHookCommand.swift */,
+			);
+			path = agentos;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -121,11 +186,13 @@
 				E275B0E2381881D9F629A864 /* Sources */,
 				2F25DB951B92C5844CE6264C /* Resources */,
 				FB2AD7CCDA233C3A75CFE722 /* Frameworks */,
+				FA71A407E90073BB8ABB1E86 /* Embed Dependencies */,
 				93F873769A0442F93927E069 /* Stamp harness build */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				153839DC61C05B753B92C382 /* PBXTargetDependency */,
 			);
 			name = AgentOSHarness;
 			packageProductDependencies = (
@@ -138,6 +205,26 @@
 			productReference = 137002C5BA00F7CA0979FD24 /* AgentOS Harness.app */;
 			productType = "com.apple.product-type.application";
 		};
+		85259C72DDDB1E520F795947 /* AgentOSGuardHelper */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A8609B4AF1E78FB49574DE12 /* Build configuration list for PBXNativeTarget "AgentOSGuardHelper" */;
+			buildPhases = (
+				FFF0B5247016B1AB7CE480DA /* Sources */,
+				5FDFBB4986C1758B05E6462B /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AgentOSGuardHelper;
+			packageProductDependencies = (
+				74A804586C3B8DAD61555C88 /* AgentOSCore */,
+				057AED7271008C7BABAA7663 /* AgentOSAdapters */,
+			);
+			productName = AgentOSGuardHelper;
+			productReference = 0C2374835723229C1529CBAD /* agentos */;
+			productType = "com.apple.product-type.tool";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -148,6 +235,9 @@
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
 					29F75AEC8714A15AD9B7C160 = {
+						ProvisioningStyle = Manual;
+					};
+					85259C72DDDB1E520F795947 = {
 						ProvisioningStyle = Manual;
 					};
 				};
@@ -170,6 +260,7 @@
 			projectRoot = "";
 			targets = (
 				29F75AEC8714A15AD9B7C160 /* AgentOSHarness */,
+				85259C72DDDB1E520F795947 /* AgentOSGuardHelper */,
 			);
 		};
 /* End PBXProject section */
@@ -225,7 +316,23 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		FFF0B5247016B1AB7CE480DA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6365EA02ECEC6B35A521E384 /* GuardHookCommand.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		153839DC61C05B753B92C382 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 85259C72DDDB1E520F795947 /* AgentOSGuardHelper */;
+			targetProxy = 4950EF46524767DF9A608EAC /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		1A47C68AD297942B3D30A273 /* Debug */ = {
@@ -290,6 +397,23 @@
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		4FE26EB2B891532A7CF0ADC6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.grepen74.AgentOSGuardHelper;
+				PRODUCT_NAME = agentos;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) AGENTOS_GUARD_HELPER";
 			};
 			name = Debug;
 		};
@@ -372,6 +496,23 @@
 			};
 			name = Release;
 		};
+		A140C3425E90E50C2C3D4D3B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.grepen74.AgentOSGuardHelper;
+				PRODUCT_NAME = agentos;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) AGENTOS_GUARD_HELPER";
+			};
+			name = Release;
+		};
 		C174B8CCFC12BA602BCAC44C /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -414,6 +555,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
+		A8609B4AF1E78FB49574DE12 /* Build configuration list for PBXNativeTarget "AgentOSGuardHelper" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4FE26EB2B891532A7CF0ADC6 /* Debug */,
+				A140C3425E90E50C2C3D4D3B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -424,6 +574,10 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		057AED7271008C7BABAA7663 /* AgentOSAdapters */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = AgentOSAdapters;
+		};
 		066D14AA802BB8E6C881F775 /* AgentOSSimulation */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = AgentOSSimulation;
@@ -431,6 +585,10 @@
 		2DF16EF0B38E44188D54C793 /* AgentOSUI */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = AgentOSUI;
+		};
+		74A804586C3B8DAD61555C88 /* AgentOSCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = AgentOSCore;
 		};
 		9B1E7A3F56A6A608CEFC0110 /* AgentOSCore */ = {
 			isa = XCSwiftPackageProductDependency;

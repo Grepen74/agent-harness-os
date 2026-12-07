@@ -2,13 +2,15 @@ import Foundation
 
 /// What the readiness scan knows about a repo: the files on its default branch and the contents of the
 /// few that matter. Gathered by `ReadinessScanner`, judged by `ReadinessRules`.
-struct RepositorySnapshot: Sendable {
+public struct RepositorySnapshot: Sendable {
     var branch: String
     var commit: String
     /// Every tracked path on `branch`.
     var files: [String]
     /// Contents of the files in `interestingPaths(of:)`.
     var contents: [String: String] = [:]
+    /// Detected Copilot CLI version, if available.
+    public var copilotVersion: String?
     /// Line counts of tracked source files (`sourcePatterns`), vendored folders left out.
     var sourceLines: [String: Int] = [:]
     var swiftTestingFiles = 0
@@ -23,6 +25,13 @@ struct RepositorySnapshot: Sendable {
     var simulators: [String: Set<String>]?
     /// When `branch` is a remote-tracking branch (`origin/…`): when it was last updated by a fetch or the clone.
     var lastFetched: Date?
+
+    public init(branch: String, commit: String, files: [String], contents: [String: String] = [:]) {
+        self.branch = branch
+        self.commit = commit
+        self.files = files
+        self.contents = contents
+    }
 
     private static let vendored: Set<String> = [".build", "Pods", "Carthage", "DerivedData", "SourcePackages", "node_modules"]
 
