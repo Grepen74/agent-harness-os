@@ -11,6 +11,10 @@ let package = Package(
         .library(name: "AgentOSUI", targets: ["AgentOSUI"]),
         .executable(name: "agentos", targets: ["agentos"]),
     ],
+    dependencies: [
+        // Renders ticket text as GitHub-flavoured Markdown in the tracker.
+        .package(url: "https://github.com/gonzalezreal/swift-markdown-ui", from: "2.4.1"),
+    ],
     // Every target lists every module of this package it imports, even one it also gets through another dependency:
     // the incremental build only recompiles a target when a listed dependency changes, so a type's new layout would
     // otherwise leave stale code that crashes the tests (PackageDependencyTests checks this).
@@ -23,7 +27,7 @@ let package = Package(
         // The simulated world: generated monorepo, mock external system, scripted agents, demo content.
         .target(name: "AgentOSSimulation", dependencies: ["AgentOSCore", "AgentOSAdapters"]),
         // SwiftUI panes shared by every kind of window: tracker, work tree, ledger.
-        .target(name: "AgentOSUI", dependencies: ["AgentOSCore"]),
+        .target(name: "AgentOSUI", dependencies: ["AgentOSCore", .product(name: "MarkdownUI", package: "swift-markdown-ui")]),
         // Headless demo runner.
         .executableTarget(
             name: "agentos",
