@@ -272,7 +272,7 @@ public struct WorkingState: Sendable {
                 items.append((node, .needsInput,
                               "Final verification needs a person: \(node.requirementVerification?.summary ?? "interrupted"). Fix the problem, then add harness:retry."))
             }
-            if let failure = node.publicationFailure {
+            if let failure = node.publicationFailure, !node.publicationRetryPending {
                 items.append((node, .needsInput, failure))
             }
             for commit in node.verificationStatusPostFailures.keys.sorted() {

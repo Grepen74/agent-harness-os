@@ -64,10 +64,17 @@ public struct CheckOutput: Sendable {
 public protocol CheckRunner: Sendable {
     /// Runs all tests in the package, or only one node's test target.
     func runChecks(in directory: URL, only testTarget: String?) async -> CheckOutput
+    /// The same, also appending the output to `log` as it comes, so people can follow a running check.
+    func runChecks(in directory: URL, only testTarget: String?, log: URL?) async -> CheckOutput
     /// Whether `only` really runs just that suite. If not, it runs all tests.
     var selectsSuites: Bool { get }
 }
 
 public extension CheckRunner {
     var selectsSuites: Bool { true }
+
+    /// Runners that can't stream their output write no live log; the output is still in the result.
+    func runChecks(in directory: URL, only testTarget: String?, log: URL?) async -> CheckOutput {
+        await runChecks(in: directory, only: testTarget)
+    }
 }

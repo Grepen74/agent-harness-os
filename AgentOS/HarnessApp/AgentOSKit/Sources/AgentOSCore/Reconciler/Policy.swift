@@ -183,7 +183,8 @@ extension WorkingState {
         if node.spec.parent == nil, node.requirementMerged { return "Done" }
         if node.ticketClosed && node.phase != .proven { return "Closed" }
         if node.catchUpConflict != nil { return "Needs human" }
-        if node.publicationFailure != nil { return "Needs input" }
+        // Once a person asked for a retry, the harness is on it again: nobody needs to act.
+        if node.publicationFailure != nil && !node.publicationRetryPending { return "Needs input" }
         if node.flags[.escalated] != nil { return "Needs human" }
         if node.awaitingHumanReview { return "In review" }
         if node.flags[.needsInput] != nil { return "Needs input" }

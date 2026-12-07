@@ -14,9 +14,11 @@ extension Reconciler {
             output = CheckOutput(passed: false, summary: tampered, log: tampered)
         } else {
             try await workspace.prepareBuild(in: directory)
-            output = await checks.runChecks(in: directory, only: suite)
+            let log = agentLog(node, run)
+            output = await checks.runChecks(in: directory, only: suite, log: log)
             if case .runnerCrash = output.failureKind {
-                output = await checks.runChecks(in: directory, only: suite)
+                AgentLog.append("The test runner crashed; checking again.", to: log)
+                output = await checks.runChecks(in: directory, only: suite, log: log)
             }
             if Self.ranNoTests(output) {
                 output = CheckOutput(

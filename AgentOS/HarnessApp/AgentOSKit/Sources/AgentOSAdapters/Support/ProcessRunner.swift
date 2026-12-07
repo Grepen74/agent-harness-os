@@ -45,12 +45,13 @@ public enum ProcessRunner {
 
     /// - `log`: a file to write the output to as it comes, e.g. to follow it live, which is kept afterwards.
     ///   Without one, the output goes to a temporary file.
+    /// - `appendToLog`: adds to the end of `log` instead of starting it over.
     /// - `environment`: added to the cleaned environment, e.g. a token for this one command.
     public static func run(_ executable: String, _ arguments: [String], in directory: URL,
-                    timeout: Duration = .seconds(1200), log keptLog: URL? = nil,
+                    timeout: Duration = .seconds(1200), log keptLog: URL? = nil, appendToLog: Bool = false,
                     environment extra: [String: String] = [:], idleTimeout: Duration? = nil) async throws -> Result {
         try await run(executable, arguments, in: directory, timeout: timeout, log: keptLog,
-                      timeZone: nil, environment: extra, logPreamble: "", appendToLog: false,
+                      timeZone: nil, environment: extra, logPreamble: "", appendToLog: appendToLog,
                       idleTimeout: idleTimeout, stallWatch: nil)
     }
 

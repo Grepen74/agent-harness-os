@@ -102,7 +102,7 @@ extension HarnessViewModel {
             return "Merge main into the requirement branch and resolve conflicts in "
                 + conflict.files.joined(separator: ", ") + ". There is no retry signal."
         }
-        if let failure = node.publicationFailure { return failure }
+        if let failure = node.publicationFailure, !node.publicationRetryPending { return failure }
         if node.awaitingHumanReview {
             return "Review this candidate, then add harness:build to approve it."
         }
