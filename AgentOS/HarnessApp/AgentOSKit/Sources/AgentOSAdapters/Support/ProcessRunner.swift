@@ -50,7 +50,8 @@ public enum ProcessRunner {
                     timeout: Duration = .seconds(1200), log keptLog: URL? = nil,
                     environment extra: [String: String] = [:], idleTimeout: Duration? = nil) async throws -> Result {
         try await run(executable, arguments, in: directory, timeout: timeout, log: keptLog,
-                      timeZone: nil, environment: extra, logPreamble: "", idleTimeout: idleTimeout, stallWatch: nil)
+                      timeZone: nil, environment: extra, logPreamble: "", appendToLog: false,
+                      idleTimeout: idleTimeout, stallWatch: nil)
     }
 
     /// Runs a command and timestamps each persisted output line in the supplied time zone.
@@ -58,19 +59,23 @@ public enum ProcessRunner {
                     timeout: Duration = .seconds(1200), log keptLog: URL? = nil,
                     timeZone: TimeZone,
                     environment extra: [String: String] = [:], logPreamble: String = "",
-                    stallWatch: StallWatch? = nil) async throws -> Result {
+                    appendToLog: Bool = false, stallWatch: StallWatch? = nil) async throws -> Result {
         try await run(executable, arguments, in: directory, timeout: timeout, log: keptLog,
-                      timeZone: Optional(timeZone), environment: extra, logPreamble: logPreamble, idleTimeout: nil,
-                      stallWatch: stallWatch)
+                      timeZone: Optional(timeZone), environment: extra, logPreamble: logPreamble,
+                      appendToLog: appendToLog, idleTimeout: nil, stallWatch: stallWatch)
     }
 
     private static func run(_ executable: String, _ arguments: [String], in directory: URL,
                     timeout: Duration, log keptLog: URL?, timeZone: TimeZone?,
-                    environment extra: [String: String], logPreamble: String, idleTimeout: Duration?,
+                    environment extra: [String: String], logPreamble: String, appendToLog: Bool, idleTimeout: Duration?,
                     stallWatch: StallWatch?) async throws -> Result {
         try Task.checkCancellation()
         let logURL = keptLog ?? FileManager.default.temporaryDirectory.appending(path: "agentos-\(UUID().uuidString).log")
-        FileManager.default.createFile(atPath: logURL.path, contents: Data(logPreamble.utf8))
+        if appendToLog {
+            try AgentLog.appendChecked(Data(logPreamble.utf8), to: logURL)
+        } else {
+            FileManager.default.createFile(atPath: logURL.path, contents: Data(logPreamble.utf8))
+        }
         let outputPipe = Pipe()
         let activity = OutputActivity(marker: stallWatch?.marker)
         let outputTask = Task {

@@ -170,6 +170,7 @@ read from `main` only.
 | Avoid building overlapping work at the same time | On | Turn on, but not off |
 | Guesswork | `assume and report`: carry on and post assumptions; a leaf whose work rests on assumptions waits for a person to see its acceptance tests before build, even under `harness:go`. Guesses about what users observe (what to check, which screen, which behaviour) always stop the node; guesses about implementation don't. Other levels: `ask` (assumptions are questions too), `autonomous` (assumptions are posted, nothing waits) | Choose a stricter level (`agents.guesswork`) |
 | Pipeline | `relay`; the harness may allow `single-owner` | Require `relay` with `agents.pipeline`, but never enable `single-owner` on its own |
+| Agent guard | `enforce` keeps guard decisions unchanged; `warn` turns denials into warnings; `off` suppresses guard decisions | Choose the same or a stricter mode with `agents.guard` (`off` < `warn` < `enforce`) |
 | Signals people may use (doc 05 §3) | All, including `harness:go` | Switch some off, e.g. `go` to force a breakdown review |
 | Required checks | Build + the leaf's tests on branch; all tests at landing | Add more (lint, snapshot tests…) |
 | Protected paths | Tests of proven leaves, `.agentos/`, AGENTS.md, CONTRIBUTING, CODEOWNERS, copilot-instructions | Add more |
@@ -616,6 +617,7 @@ is configured, Copilot CLI chooses its own default. Display titles are not confi
 | `agents.timeouts` | Object from agent role (`decomposer`, `testAuthor`, `implementer`, `reviewer`, `diagnoser`) to seconds | Each role's harness timeout; built-in 1200 for each role, 600 for the diagnoser | 60 seconds to the harness's longest timeout (built-in 3600); may raise as well as lower the harness's value; unknown roles and values out of range are refused, and that role keeps the harness's timeout |
 | `agents.guesswork` | String: `ask`, `assume-and-report`, or `autonomous` | Inherit harness setting; built-in `assume-and-report` | Same or stricter than current harness setting; strictest to loosest: `ask`, `assume-and-report`, `autonomous` |
 | `agents.pipeline` | String: `relay` or `single-owner` | Inherit harness setting; built-in `relay` | `relay` always applies when requested. A `single-owner` request is refused unless the harness already allows it. Refused or unknown values are blockers; the harness setting still applies |
+| `agents.guard` | String: `off`, `warn`, or `enforce` | Inherit harness setting; built-in `enforce` | The same or a stricter mode (`off` < `warn` < `enforce`) applies with source `repo` in the Policy pane. A looser or unknown value is a `config.policy` blocker; the harness value still applies |
 | `agents.context` | Array of repository-relative tracked file paths or globs; only tracked matches are read | `["README.md", "AGENTS.md"]` | None beyond tracked-file selection; explicit list replaces default context, and an empty list selects none |
 | `protectedPaths` | Array of strings: additional protected file paths, folder prefixes or globs | No additions to harness protected paths | Additive union; cannot remove harness protection or approved leaf-test protection |
 | `tracker` | Object selecting the tracker and optional GitHub project | Local tracker | Supported tracker types only; GitHub requires usable `gh` authentication |
@@ -1313,6 +1315,43 @@ the findings, policy and ledger, with Step and Run once nothing blocks agents. W
 out-of-date baseline blocks them, Run becomes **Run baseline, then Run** (a circular arrow around a small play
 symbol): it runs the baseline on the current commit, rescans, and starts Run if nothing blocks agents then. A
 baseline that fails on the current commit still needs a person.
+
+### Copilot run guard
+
+The guard rule is tool-neutral: it decides allow, warn or deny with a reason from the role, write
+scope and normalized tool call. Each agent tool needs its own adapter to translate hook calls and
+replies and attach the hook for that run only. The Copilot adapter uses `preToolUse` and invokes
+`agentos guard --tool copilot --run <manifest>`. The hook configuration and write-scope manifest
+live in harness storage, not in the worktree or the person's `$COPILOT_HOME` (normally `~/.copilot`).
+The macOS app bundles the helper; the terminal harness uses its own `agentos` executable.
+
+| Rule | Why it applies |
+|---|---|
+| Deny edits, creations, moves and deletions that verification would reject as changes to locked acceptance tests or other nodes' tests. | The implementation must satisfy independently approved tests, not rewrite them. Report an incorrect test as a broken test in `.agentos-report.json`. |
+| Deny writes to protected paths. | Agents cannot rewrite the project instructions, harness configuration or other protected files. |
+| Deny destructive Git commands on a best-effort basis: `git push`, `git reset --hard`, `git clean`, switching or deleting branches, `git worktree`, `git update-ref` and rebasing. | Leave shared Git state alone and let the harness manage branches and worktrees. |
+| Deny writes or deletions outside the run directory and its extra readable folders, including shell commands the guard can recognize. | Keep unrelated files out of the job's reach. |
+| Deny writes by read-only roles except to their own report files. | A review or diagnosis reports findings without altering the work. |
+| Warn on writes outside predicted paths. | Unexpected edits are useful scope feedback but may be legitimate. |
+
+`agents.guard` is `enforce` by default (honor denials and warnings), `warn` (allow calls but record
+what would have been denied or warned about), or `off` (attach no hook). A repo can inherit the
+harness setting or tighten it (`off` < `warn` < `enforce`), never loosen it. **Policy** shows the
+effective value and its source.
+
+Denials and warnings appear in the live run log. Even if the run fails, each hit becomes a
+`guardHitRecorded` ledger event with the run, rule, target, decision and reason. Filter **Ledger**
+by that event or select a node to see its **Guard history**, which the diagnoser also uses.
+
+The harness supports per-run hook plugins on Copilot CLI 1.x and later. When the guard is enabled
+in policy but a detected CLI is older, readiness warns but does not block work. Runs proceed without
+the guard, and **Activity** explains why it is off. Update Copilot CLI to enable the guard.
+This is different from a missing or nonexecutable guard helper on a supported CLI:
+the harness refuses to start that run. Rebuild or reinstall the harness, then retry the work.
+
+The after-run checks are still the safety net, with or without the guard. Shell checks cannot see
+every edit: missed changes to locked tests, another node's tests or protected paths still fail
+verification with the same rejection.
 
 ## Packaging
 

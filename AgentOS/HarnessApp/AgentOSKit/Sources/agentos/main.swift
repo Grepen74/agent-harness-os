@@ -11,6 +11,7 @@ let usage = """
     usage: agentos demo [--dir <path>] [--agents scripted|copilot] [--keep]
            agentos tree [--dir <path>]
            agentos verify [--dir <path>]
+           agentos guard --tool copilot --run <manifest>
            agentos scan [<repo path>]      readiness scan of a real repo (read-only)
            agentos baseline [<repo path>] [--config <file>]
                                            run the repo's checks on its default branch, outside your checkout
@@ -64,7 +65,9 @@ func makeTeam() -> AgentTeam {
         print("Copilot CLI not found; using scripted agents.")
         return .scripted
     }
-    return .copilot(CopilotCLI(executable: path))
+    var cli = CopilotCLI(executable: path)
+    cli.agentGuard = CopilotGuardConfiguration.forHarness(mode: Policy().agentGuard, storage: directory)
+    return .copilot(cli)
 }
 
 func say(_ text: String) { print("\n\u{001B}[1m\(text)\u{001B}[0m") }
@@ -83,6 +86,9 @@ func comments(_ sim: Simulation, _ key: String, last count: Int = 1) async {
 }
 
 switch command {
+case "guard":
+    try GuardHookCommand.run(Array(arguments.dropFirst()))
+
 case "demo":
     if !arguments.contains("--keep") { try Simulation.reset(directory: directory) }
     let sim = try Simulation(directory: directory, team: makeTeam())

@@ -20,7 +20,8 @@ public struct CopilotDiagnoser: Diagnoser {
         var cli = cli
         cli.extraDirectories = logs.isEmpty ? [] : [copies]
         let prompt = Self.prompt(for: request, logs: logs)
-        let run = try await cli.runFallingBack(prompt, in: request.directory ?? copies, log: request.log)
+        let run = try await cli.runFallingBack(prompt, in: request.directory ?? copies, log: request.log,
+                                               guardContext: .init(role: .diagnoser))
         return try Self.diagnosis(from: run.output)
     }
 

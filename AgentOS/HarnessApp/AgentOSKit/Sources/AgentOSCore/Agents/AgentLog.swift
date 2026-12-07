@@ -29,14 +29,19 @@ public enum AgentLog {
     /// each other.
     private static func write(_ text: String, to url: URL?) {
         guard let url else { return }
+        try? appendChecked(Data(text.utf8), to: url)
+    }
+
+    /// Appends a complete record without racing a separate process writing to the same file.
+    public static func appendChecked(_ data: Data, to url: URL) throws {
         let descriptor = open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
-        guard descriptor >= 0 else { return }
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { close(descriptor) }
-        var bytes = Array(text.utf8)[...]
+        var bytes = data[...]
         while !bytes.isEmpty {
             let written = bytes.withUnsafeBytes { Darwin.write(descriptor, $0.baseAddress, $0.count) }
             if written < 0, errno == EINTR { continue }
-            guard written > 0 else { return }
+            guard written > 0 else { throw POSIXError(written == 0 ? .EIO : POSIXErrorCode(rawValue: errno) ?? .EIO) }
             bytes = bytes.dropFirst(written)
         }
     }

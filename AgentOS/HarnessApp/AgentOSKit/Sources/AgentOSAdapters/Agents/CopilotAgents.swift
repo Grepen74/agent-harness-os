@@ -31,8 +31,11 @@ public struct CopilotCLI: Sendable {
 
     /// Where the CLI keeps its own settings, including your default model and effort (`$COPILOT_HOME`, else ~/.copilot).
     public var cliSettings = CopilotCLI.defaultSettingsFile()
-    /// The environment the CLI runs with, for the defaults it takes from it (`COPILOT_MODEL`).
+    /// Environment used to read Copilot defaults and honor an explicit Copilot home for guarded runs.
     public var environment = ProcessInfo.processInfo.environment
+    public var agentGuard: CopilotGuardConfiguration?
+    /// Optional alternative hook attachment arguments, given the run's working directory.
+    public var preToolUseLaunchArguments: (@Sendable (URL) -> [String])?
 
     public init(executable: String, model: String? = nil, fallbackModels: [String?] = [], effort: ReasoningEffort? = nil,
                 timeout: Duration = .seconds(1200), deniedTools: [String] = HarnessSettings.deniedTools,
@@ -111,9 +114,11 @@ public struct CopilotCLI: Sendable {
     }
 
     func run(_ prompt: String, in directory: URL, log: URL? = nil, silent: Bool = true,
-             agentContext: AgentContext = AgentContext(), includeComments: Bool = true) async throws -> String {
+             agentContext: AgentContext = AgentContext(), includeComments: Bool = true,
+             guardContext: CopilotGuardContext = .init(role: .implementer)) async throws -> String {
         try await runFallingBack(prompt, in: directory, log: log, silent: silent,
-                                 agentContext: agentContext, includeComments: includeComments).output
+                                 agentContext: agentContext, includeComments: includeComments,
+                                 guardContext: guardContext).output
     }
 
     struct Run: Sendable {
@@ -130,8 +135,10 @@ public struct CopilotCLI: Sendable {
     /// with the CLI's default effort when a model doesn't support `effort`. Every attempt shares one `timeout`.
     /// Settings it falls back to are reported to `AgentRunRecording.current`.
     func runFallingBack(_ prompt: String, in directory: URL, log: URL? = nil, silent: Bool = true,
-                        agentContext: AgentContext = AgentContext(), includeComments: Bool = true) async throws -> Run {
+                        agentContext: AgentContext = AgentContext(), includeComments: Bool = true,
+                        guardContext: CopilotGuardContext = .init(role: .implementer)) async throws -> Run {
         let deadline = ContinuousClock.now + timeout
+        let runID = guardContext.id ?? AgentRunRecording.current?.runID ?? UUID().uuidString
         var candidates: [String?] = []
         for candidate in [model] + fallbackModels where !candidates.contains(candidate) { candidates.append(candidate) }
         var unavailable: [String] = []
@@ -150,7 +157,8 @@ public struct CopilotCLI: Sendable {
                 do {
                     let output = try await attempt.runOnce(prompt, in: directory, log: log, silent: silent, note: note,
                                                            deadline: deadline, agentContext: agentContext,
-                                                           includeComments: includeComments)
+                                                           includeComments: includeComments, guardContext: guardContext,
+                                                           runID: runID)
                     return Run(output: output, model: candidate, unavailableModels: unavailable, settings: settings)
                 } catch let failure as UnsupportedEffort where attempt.effort != nil {
                     note += "Reasoning effort \"\(failure.effort)\" isn't supported by this model; running with the "
@@ -175,26 +183,44 @@ public struct CopilotCLI: Sendable {
 
     private func runOnce(_ prompt: String, in directory: URL, log: URL?, silent: Bool, note: String,
                          deadline: ContinuousClock.Instant, agentContext: AgentContext,
-                         includeComments: Bool) async throws -> String {
+                         includeComments: Bool, guardContext: CopilotGuardContext, runID: RunID) async throws -> String {
         let limit = ContinuousClock.now.duration(to: deadline)
         guard limit > .zero else {
             throw AgentFailure("copilot timed out after \(timeout) (falling back took it all)", outOfTime: true)
         }
         let count = includeComments ? agentContext.ticketComments.count + (agentContext.parent?.comments.count ?? 0) : 0
         let settings = runSettings()
+        let guardUnavailable = self.guardUnavailable
+        if let guardUnavailable { AgentRunRecording.current?.record(activity: guardUnavailable) }
+        let guardNotice = guardUnavailable.map { "\($0)\n" } ?? ""
         let inventory = """
-        \(note)Model: \(settings.model) · reasoning effort: \(settings.effort)
+        \(guardNotice)\(note)Model: \(settings.model) · reasoning effort: \(settings.effort)
         Context inventory: comments: \(count)
         Linked issues: \(agentContext.linkedIssues.map(\.key).joined(separator: ", "))
         Parent: \(agentContext.parent?.key ?? "none")
         Design documents: \(agentContext.designDocumentPaths.joined(separator: ", "))
 
         """
+        let canAttachHook = guardUnavailable == nil && agentGuard?.mode != .off
+        let customArguments = canAttachHook ? preToolUseLaunchArguments?(directory) : nil
+        let guarded = canAttachHook ? try configureGuard(guardContext, runID: runID, in: directory, log: log) : nil
+        let log = guarded?.run.liveLog ?? log
         let logStart = log.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int } ?? 0
-        let result = try await ProcessRunner.run(executable, arguments(prompt: prompt, in: directory, silent: silent), in: directory,
-                                                 timeout: limit, log: log, timeZone: .current, logPreamble: inventory,
+        let arguments = arguments(prompt: prompt, in: directory, silent: silent) + (customArguments ?? guarded?.arguments ?? [])
+        let hookEnvironment = guarded == nil ? [:] : environment.filter { $0.key == "COPILOT_HOME" }
+        let result: ProcessRunner.Result
+        do {
+            result = try await ProcessRunner.run(executable, arguments, in: directory,
+                                                 timeout: limit, log: log, timeZone: .current, environment: hookEnvironment,
+                                                 logPreamble: inventory, appendToLog: guarded != nil,
                                                  stallWatch: silent ? nil : ProcessRunner.StallWatch(
                                                     marker: Self.serverErrorMarker, limit: serverErrorStallLimit))
+        } catch {
+            do { try recordGuardHits(guarded) }
+            catch { AgentLog.append("Could not read agent guard hits: \(error)", to: log) }
+            throw error
+        }
+        try recordGuardHits(guarded)
         if let credits = Self.aiCredits(in: result.output) {
             AgentRunRecording.current?.record(usage: RunUsage(costs: [.aiCredits: credits]))
         }
@@ -421,7 +447,7 @@ public struct CopilotDecomposer: Decomposer {
         defer { if request.codebase == nil { try? FileManager.default.removeItem(at: scratch) } }
 
         let output = try await cli.run(Self.prompt(for: request), in: request.codebase ?? scratch, log: request.log,
-                                       agentContext: request.agentContext)
+                                       agentContext: request.agentContext, guardContext: .init(role: .decomposer))
         guard let breakdown = Self.parse(output) else {
             throw AgentFailure("Decomposer didn't return a usable JSON proposal: \(output.prefix(300))")
         }
@@ -546,7 +572,7 @@ public struct CopilotTestAuthor: TestAuthor {
 
     public func writeAcceptanceTests(_ task: AgentTask) async throws -> AgentReport {
         _ = try await cli.run(Self.prompt(for: task), in: task.directory, log: task.log, silent: false,
-                              agentContext: task.agentContext)
+                              agentContext: task.agentContext, guardContext: .init(role: .testAuthor, task: task))
         return try AgentReportFile.take(from: task.directory)
     }
 
@@ -807,7 +833,8 @@ public struct CopilotImplementer: Implementer {
     public func implement(_ task: AgentTask) async throws -> AgentReport {
         let prompt = Self.prompt(for: task)
         _ = try await cli.run(prompt, in: task.directory, log: task.log, silent: false,
-                              agentContext: task.agentContext, includeComments: false)
+                              agentContext: task.agentContext, includeComments: false,
+                              guardContext: .init(role: .implementer, task: task))
         return try AgentReportFile.take(from: task.directory)
     }
 }

@@ -55,6 +55,7 @@ public struct Policy: Sendable, Equatable {
     public var protectedPaths: [String]
     public var guesswork: Guesswork
     public var pipeline = AgentPipeline.relay
+    public internal(set) var agentGuard = AgentGuardMode.enforce
 
     public init(maxAttempts: Int = 3, maxReworks: Int = 3, maxAgentRuns: Int = 12, maxParallelAgents: Int = 1,
                 allowedSignals: Set<HarnessCommand> = Set(HarnessCommand.allCases), protectedPaths: [String] = [],

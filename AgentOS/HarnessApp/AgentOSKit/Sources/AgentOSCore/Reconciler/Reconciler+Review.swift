@@ -66,7 +66,9 @@ extension Reconciler {
             brokenTestReports: reports, clarifications: await reviewClarifications(for: node.id),
             approvedTestUpdates: node.approvedTestUpdates, testFiles: node.recordedTests?.files,
             checkResults: results)
-        var result = try await watchingUserGitState(node, run: run) { try await reviewer.review(request) }
+        var result = try await recordingGuardHits(node.id, run: run) {
+            try await watchingUserGitState(node, run: run) { try await reviewer.review(request) }
+        }.result.get()
         try Task.checkCancellation()
         let after = try await workspace.reviewContext(in: directory, against: context.baseBranch)
         guard after.commit == context.commit, after.fullDiff == context.fullDiff,

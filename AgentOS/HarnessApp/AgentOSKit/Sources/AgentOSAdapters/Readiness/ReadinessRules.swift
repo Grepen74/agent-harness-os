@@ -4,7 +4,7 @@ import Foundation
 /// The readiness checks for a Swift / Xcode repo (design: docs/real-repo-mode.md, "Readiness scan").
 /// Pure: everything they need is in the snapshot, so they never touch the repo.
 /// Deliberately generous with findings: a gap found now is cheaper than one an agent finds halfway through a leaf.
-enum ReadinessRules {
+public enum ReadinessRules {
     /// Everything the scan concludes about a repo.
     struct Assessment {
         var findings: [Finding]
@@ -15,8 +15,8 @@ enum ReadinessRules {
         var draft: RepoConfig?
     }
 
-    static func findings(for repo: RepositorySnapshot, harness: HarnessSettings = HarnessSettings(),
-                         baseline: Baseline? = nil) -> [Finding] {
+    public static func findings(for repo: RepositorySnapshot, harness: HarnessSettings = HarnessSettings(),
+                                baseline: Baseline? = nil) -> [Finding] {
         assess(repo, harness: harness, baseline: baseline).findings
     }
 
@@ -54,6 +54,13 @@ enum ReadinessRules {
         findings += build.findings
         findings += config.findings(repo, build, draft: draft)
         findings += policy.problems
+        if policy.policy.agentGuard != .off, let version = repo.copilotVersion,
+           CopilotRuntimeVersion.lacksPreToolUse(version) {
+            findings.append(Finding(
+                check: "agents.guard", severity: .warning, title: "Agent runs are unguarded",
+                detail: "Copilot CLI \(version) doesn't support the harness's preToolUse hooks. After-run checks still apply.",
+                suggestion: "Update Copilot CLI to enable the guard."))
+        }
         findings += agentContext(repo, config.config)
         findings += self.baseline(repo, config.config, baseline)
         findings += simulators(repo, config.config)
