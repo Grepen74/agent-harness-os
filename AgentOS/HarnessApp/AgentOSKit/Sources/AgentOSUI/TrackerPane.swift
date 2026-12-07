@@ -159,62 +159,6 @@ struct TicketDetail: View {
     }
 }
 
-struct TicketEditor: View {
-    enum Mode: Identifiable {
-        case new
-        case edit(Ticket)
-        var id: String { if case .edit(let ticket) = self { ticket.key } else { "new" } }
-    }
-
-    @Environment(HarnessViewModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    let mode: Mode
-    @State private var title = ""
-    @State private var description = ""
-    @State private var criteria = ""
-    @State private var blockedBy = ""
-
-    init(mode: Mode) {
-        self.mode = mode
-        if case .edit(let ticket) = mode {
-            _title = State(initialValue: ticket.title)
-            _description = State(initialValue: ticket.description)
-            _criteria = State(initialValue: ticket.acceptanceCriteria.joined(separator: "\n"))
-            _blockedBy = State(initialValue: ticket.blockedBy.joined(separator: ", "))
-        }
-    }
-
-    var body: some View {
-        Form {
-            TextField("Title", text: $title)
-            TextField("Description (the why)", text: $description, axis: .vertical).lineLimit(2...4)
-            LabeledContent("Acceptance criteria\n(one per line)") {
-                TextEditor(text: $criteria).frame(height: 90).font(.body)
-            }
-            TextField("Needs from other systems (e.g. BACKEND-42)", text: $blockedBy)
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }
-                Button("Save") { save() }.keyboardShortcut(.defaultAction).disabled(title.isEmpty)
-            }
-        }
-        .padding()
-        .frame(width: 480)
-    }
-
-    private func save() {
-        let lines = criteria.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        let refs = blockedBy.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        Task {
-            switch mode {
-            case .new: await model.createTicket(title: title, description: description, criteria: lines, blockedBy: refs)
-            case .edit(let ticket): await model.edit(ticket.key, title: title, description: description, criteria: lines, blockedBy: refs)
-            }
-        }
-        dismiss()
-    }
-}
-
 #Preview {
     TrackerPane()
         .environment(HarnessViewModel())
