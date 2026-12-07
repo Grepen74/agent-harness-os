@@ -16,7 +16,9 @@ extension HarnessMove {
     /// Seals this Mac's ledger for the repo at `location` and writes a move folder into `parent`. Run again on a
     /// sealed ledger, it writes the folder again for the same move (until another Mac brought it in).
     public static func export(_ location: RepositoryLocation, to parent: URL, by person: String,
-                              storageRoot: URL = RepositoryStorage.root, remote: String = "origin") async throws -> Exported {
+                              storageRoot: URL = RepositoryStorage.root, remote: String = "origin",
+                              githubAccount: String? = nil) async throws -> Exported {
+        let github = GitHubGitAuthentication(account: githubAccount)
         let storage = RepositoryStorage.directory(for: location.identity, in: storageRoot)
         let store = RepositoryStorage.ledgerStore(for: location.identity, in: storageRoot)
         guard FileManager.default.fileExists(atPath: store.fileURL.path) else {
@@ -39,7 +41,7 @@ extension HarnessMove {
         if let sealed = await ledger.workingState().movedAway {
             moveID = sealed
             // Brought in already: nothing to write again.
-            if let (record, _) = try await readRecord(moveID, remote: remote, in: root), record.state == .claimed {
+            if let (record, _) = try await readRecord(moveID, remote: remote, in: root, github: github), record.state == .claimed {
                 return Exported(folder: parent.appending(path: "\(root.lastPathComponent)-\(moveID.prefix(8)).\(folderExtension)"),
                                 moveID: moveID, resumed: true, manifest: nil, claimedBy: record.claimedBy ?? "?")
             }
@@ -47,7 +49,7 @@ extension HarnessMove {
             resumed = false
             moveID = UUID().uuidString.lowercased()
             // Read before sealing: a Mac that can't reach the remote isn't left sealed with nothing to show for it.
-            _ = try await readRecord(moveID, remote: remote, in: root)
+            _ = try await readRecord(moveID, remote: remote, in: root, github: github)
             // Nothing runs while the lock is held: runs the ledger has as running were interrupted.
             _ = try await RepositorySession.recoverInterruptedRuns(in: ledger)
             let refs = try await harnessRefs(in: root)
@@ -129,7 +131,7 @@ extension HarnessMove {
         let pending = Record(moveID: moveID, state: .pending, source: source.id, sealedHash: sealed.hash,
                              manifest: manifestSHA, machine: source.machine)
         for _ in 0..<3 {
-            let current = try await readRecord(moveID, remote: remote, in: root)
+            let current = try await readRecord(moveID, remote: remote, in: root, github: github)
             if let (record, _) = current {
                 if record.state == .claimed {
                     return Exported(folder: folder, moveID: moveID, resumed: resumed, manifest: manifest,
@@ -142,7 +144,7 @@ extension HarnessMove {
                     return Exported(folder: folder, moveID: moveID, resumed: resumed, manifest: manifest, claimedBy: nil)
                 }
             }
-            if case .written = try await write(pending, replacing: current?.commit, remote: remote, in: root) {
+            if case .written = try await write(pending, replacing: current?.commit, remote: remote, in: root, github: github) {
                 return Exported(folder: folder, moveID: moveID, resumed: resumed, manifest: manifest, claimedBy: nil)
             }
         }

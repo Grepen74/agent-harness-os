@@ -272,7 +272,8 @@ case "work":
     let tracker = RepositorySession.tracker(scanned.tracker, storage: storage, githubAccount: option("--github-account"))
     // As in the app: one harness runs the repo at a time while other Macs read the same GitHub issues.
     let lease = tracker is GitHubIssuesTracker
-        ? await RepositoryLease.forRepository(at: location.root, storage: storage) : nil
+        ? await RepositoryLease.forRepository(at: location.root, storage: storage,
+                                              githubAccount: option("--github-account")) : nil
     let session = try RepositorySession(
         location: location, storage: storage, ledger: ledger, config: config,
         policy: scanned.policy, team: RepositorySession.copilotTeam(executable: copilot, policy: scanned.policy),

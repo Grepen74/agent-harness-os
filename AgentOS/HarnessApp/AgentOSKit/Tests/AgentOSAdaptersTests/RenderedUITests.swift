@@ -32,6 +32,10 @@ struct RenderedUITests {
         #expect(!RenderedUI.shows("Reviewer A", in: "Reviewer B"))
         #expect(!RenderedUI.shows("Reviewer A done", in: "Reviewer B done"), "Removing spaces doesn't join it to a word")
         #expect(RenderedUI.shows("All kinds", in: "All kibds"), "Next to a letter that folds into a digit")
+        #expect(RenderedUI.shows("Landing batch run-8b8a3d", in: "#0 © Landing batch run-868a3d: failed"))
+        #expect(RenderedUI.shows("Landing batch run-cf833e", in: "#36 © Landing batch run-cf833\u{435}: passed"),
+                "A Cyrillic look-alike letter")
+        #expect(!RenderedUI.shows("run-8b8a3d", in: "run-8b8a3f"))
     }
 
     @Test

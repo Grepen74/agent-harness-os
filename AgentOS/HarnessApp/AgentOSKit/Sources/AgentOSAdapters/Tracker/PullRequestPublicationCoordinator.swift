@@ -9,19 +9,23 @@ public actor PullRequestPublicationCoordinator: RequirementPublisher, Requiremen
     let policy: EffectivePolicy
     let transport: any GitHubTransport
     private let git: @Sendable ([String]) async throws -> String
+    /// Git for pushing to GitHub, signed in as the harness's GitHub account; `git` when nil.
+    private let remoteGit: (@Sendable ([String]) async throws -> String)?
     private var reconciling = false
     var reconcilingVerificationStatuses = false
     var attemptedVerificationStatuses: Set<String> = []
 
     public init(ledger: Ledger, tracker: any TrackerAdapter, repository: String, policy: EffectivePolicy,
                 transport: any GitHubTransport,
-                git: @escaping @Sendable ([String]) async throws -> String) {
+                git: @escaping @Sendable ([String]) async throws -> String,
+                remoteGit: (@Sendable ([String]) async throws -> String)? = nil) {
         self.ledger = ledger
         self.tracker = tracker
         self.repository = repository
         self.policy = policy
         self.transport = transport
         self.git = git
+        self.remoteGit = remoteGit
     }
 
     public func publish(requirement: NodeIdentity, branch: String, commit: String) async throws {
@@ -150,7 +154,7 @@ public actor PullRequestPublicationCoordinator: RequirementPublisher, Requiremen
         let tip = try await git(["rev-parse", "--verify", "refs/heads/\(branch)"])
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let ref = "refs/heads/\(branch)"
-        _ = try await git(["push", "--no-force", "--no-follow-tags", "--no-mirror",
+        _ = try await (remoteGit ?? git)(["push", "--no-force", "--no-follow-tags", "--no-mirror",
                           "--recurse-submodules=no", "origin", "\(ref):\(ref)"])
         return tip
     }
