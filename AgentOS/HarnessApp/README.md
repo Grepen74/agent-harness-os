@@ -287,6 +287,9 @@ Reset, restart and restore discard stale pages. Agent-run history remains comple
 
 ### Replay a ticket benchmark
 
+The app's **Help › AgentOS Help** (⌘?) has a step-by-step guide, *Running benchmarks*, rendered from
+`AgentOSKit/Sources/AgentOSUI/Help/benchmarks.md`. Update that page with any change to benchmarking.
+
 A benchmark set is a JSON object with a `name` and an `entries` array. Each entry has a
 `repository` (local path, relative to the command's working directory, or a Git clone URL), a pinned
 `commit`, a `ticket` with `title`, `description` and `acceptanceCriteria`, a `category` (`small`,
