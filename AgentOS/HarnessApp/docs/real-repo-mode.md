@@ -242,7 +242,9 @@ the harness's GitHub API calls: the *GitHub account* in Settings (`--github-acco
 `gh`'s active login without one. The harness runs `git` with github.com's credential helpers replaced by
 `gh auth git-credential` for that one command, so a keychain entry for another account doesn't decide who
 pushes; the token is never written to the ledger, logs or messages, and agents never get it. Without `gh`,
-git signs in with its own credential helpers. A push refused for lack of access (`403`) means that account
+git signs in with its own credential helpers. An SSH remote (`git@github.com:…`) signs in with your SSH key
+instead, whichever account that belongs to; use an `https://` remote for pushes as the configured account. A
+push refused for lack of access (`403`) means that account
 can't write to `origin`: choose an account that can in Settings (sign it in with `gh auth login`), then add
 `harness:retry`.
 

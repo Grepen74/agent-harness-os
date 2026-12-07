@@ -40,6 +40,8 @@ final class RepositoryModel: HarnessActions {
     @ObservationIgnored private var session: RepositorySession?
     /// One harness runs the repo at a time while its tickets are on GitHub, where other Macs read them too.
     @ObservationIgnored private var lease: RepositoryLease?
+    /// The GitHub account `lease` reaches the remote as.
+    @ObservationIgnored private var leaseAccount: String?
     @ObservationIgnored private var recovered = false
     /// A scan is under way (until its session has started and tickets are read); `view.isScanning` only covers the
     /// readiness scan itself, so the findings don't wait for GitHub.
@@ -184,8 +186,16 @@ final class RepositoryModel: HarnessActions {
                 }
                 let shared = tracker is GitHubIssuesTracker
                 if !shared { await lease?.release() }
-                if shared, lease == nil { lease = await RepositoryLease.forRepository(
-                    at: location.root, storage: storage, githubAccount: harness.githubAccount) }
+                if shared, lease != nil, leaseAccount != harness.githubAccount {
+                    // Signed in as the account the tracker now uses, like the rest of the harness.
+                    await lease?.release()
+                    lease = nil
+                }
+                if shared, lease == nil {
+                    lease = await RepositoryLease.forRepository(
+                        at: location.root, storage: storage, githubAccount: harness.githubAccount)
+                    leaseAccount = harness.githubAccount
+                }
                 session = try RepositorySession(
                     location: location, storage: storage, ledger: ledger, config: config, policy: result.policy,
                     team: RepositorySession.copilotTeam(executable: copilot, policy: result.policy), tracker: tracker,

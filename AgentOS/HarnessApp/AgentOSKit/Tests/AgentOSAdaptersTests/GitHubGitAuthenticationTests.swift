@@ -17,7 +17,10 @@ struct GitHubGitAuthenticationTests {
         func run(_ arguments: [String], _ environment: [String: String]) throws -> String {
             pushes.append((arguments, environment))
             if failWithToken {
-                throw GH_91Tests.Failure(description: "remote: denied for https://x-access-token:\(GitHubGitAuthenticationTests.token)@github.com")
+                let token = GitHubGitAuthenticationTests.token
+                // Output cut short (as callers keep only its end) can start partway into the token.
+                throw GH_91Tests.Failure(description: "\(token.dropFirst(5))@github.com: remote: denied for "
+                                         + "https://x-access-token:\(token)@github.com")
             }
             return ""
         }
@@ -83,10 +86,11 @@ struct GitHubGitAuthenticationTests {
         #expect(await recording.pushes.count == 1)
         #expect(try await GH_91Tests.hasEvent(in: fixture.ledger, node: fixture.root.id,
                                               containing: ["remote: denied", "harness:retry"]))
-        let ledger = try JSONEncoder().encode(await fixture.ledger.allRecords())
-        #expect(!String(decoding: ledger, as: UTF8.self).contains(Self.token))
+        let fragment = String(Self.token.suffix(10))
+        let ledger = String(decoding: try JSONEncoder().encode(await fixture.ledger.allRecords()), as: UTF8.self)
+        #expect(!ledger.contains(fragment))
         let comments = try #require(await fixture.tracker.local.ticket("GH-91")).comments
         #expect(comments.contains { $0.text.contains("remote: denied") })
-        #expect(!comments.contains { $0.text.contains(Self.token) })
+        #expect(!comments.contains { $0.text.contains(fragment) })
     }
 }

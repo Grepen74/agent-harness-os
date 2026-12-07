@@ -272,17 +272,20 @@ extension RepositoryLease {
     public static func forRepository(at root: URL, storage: URL, remote: String = "origin",
                                      githubAccount: String? = nil) async -> RepositoryLease? {
         let authentication = GitHubGitAuthentication(account: githubAccount)
-        let git: Git = { arguments, environment in
-            try await authentication.run(arguments, environment: environment) { signedIn, environment in
-                let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + signedIn, in: root,
-                                                         timeout: .seconds(60), environment: environment)
-                guard result.status == 0 else {
-                    throw AgentFailure("git \(arguments.first ?? "") failed: \(result.output.suffix(300))")
-                }
-                return result.output
+        let local: Git = { arguments, environment in
+            let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: root,
+                                                     timeout: .seconds(60), environment: environment)
+            guard result.status == 0 else {
+                let subcommand = arguments.first { !$0.hasPrefix("-") && !$0.contains("=") } ?? ""
+                throw AgentFailure("git \(subcommand) failed: \(result.output.suffix(300))")
             }
+            return result.output
         }
-        guard (try? await git(["remote", "get-url", remote], [:])) != nil else { return nil }
+        let git: Git = { arguments, environment in
+            try await authentication.run(arguments, environment: environment, git: local)
+        }
+        // Read without signing in: a missing login must show up as a lease problem, not as nothing to share.
+        guard (try? await local(["remote", "get-url", remote], [:])) != nil else { return nil }
         return RepositoryLease(remote: remote, holder: .stored(in: storage), git: git)
     }
 }

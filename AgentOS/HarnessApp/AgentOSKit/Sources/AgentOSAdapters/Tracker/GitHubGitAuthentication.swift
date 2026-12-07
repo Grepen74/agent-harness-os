@@ -37,8 +37,23 @@ public struct GitHubGitAuthentication: Sendable {
         do {
             return try await git(options + arguments, environment.merging(token) { _, new in new })
         } catch {
-            guard let value = token["GH_TOKEN"], String(describing: error).contains(value) else { throw error }
-            throw GitHubError(description: String(describing: error).replacingOccurrences(of: value, with: "***"))
+            guard let value = token["GH_TOKEN"] else { throw error }
+            let description = String(describing: error)
+            let masked = Self.masking(value, in: description)
+            if masked == description { throw error }
+            throw GitHubError(description: masked)
         }
+    }
+
+    /// `text` with `token` masked, also where output cut short kept only its start or end (8 characters or more).
+    static func masking(_ token: String, in text: String) -> String {
+        var text = text.replacingOccurrences(of: token, with: "***")
+        guard token.count > 8 else { return text }
+        for length in stride(from: token.count - 1, through: 8, by: -1) {
+            for fragment in [String(token.prefix(length)), String(token.suffix(length))] where text.contains(fragment) {
+                text = text.replacingOccurrences(of: fragment, with: "***")
+            }
+        }
+        return text
     }
 }
