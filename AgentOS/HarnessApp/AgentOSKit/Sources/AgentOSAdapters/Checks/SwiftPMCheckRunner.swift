@@ -31,9 +31,11 @@ public struct SwiftPMCheckRunner: CheckRunner {
         }
     }
 
-    /// Picks the first meaningful error line so the same failure gives the same summary.
+    /// Picks the first meaningful error line so the same failure gives the same summary. Skips Swift Testing's
+    /// progress lines ("◇ … started", "✔ … passed", "↳ …"): they quote test arguments, which may contain "error:".
     static func summarize(_ log: String) -> String {
         let lines = log.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { line in !["◇", "✔", "↳"].contains { line.hasPrefix($0) } }
         let interesting = lines.first { $0.contains("error:") }
             ?? lines.first { $0.contains("Expectation failed") || $0.contains("recorded an issue") }
             ?? lines.last ?? "swift test failed"
