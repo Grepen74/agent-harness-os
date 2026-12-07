@@ -167,14 +167,22 @@ public enum RenderedUI {
     /// Whether recognised `text` shows `expected`. Ignores case and whitespace: recognition sometimes drops or
     /// adds a space, for example reading a picker value "All kinds" as "Allkinds". Also allows the misreads it
     /// makes in text that differs every run, such as run ids and times: "0" and "O" count as the same, as do
-    /// "1", "l" and "I", and in 8 or more characters one letter inside a word may be read as another ("Ledger" as
-    /// "Ledder"). Digits, punctuation and letters next to them must match, so "GH-68" never shows "GH-69" and
-    /// "Control-A" never shows "Control-B".
+    /// "1", "l" and "I", "b" and "6", and Cyrillic letters that look like Latin ones ("е" and "e"). In 8 or more
+    /// characters one letter inside a word may be read as another ("Ledger" as "Ledder"). Other digits,
+    /// punctuation and letters next to them must match, so "GH-68" never shows "GH-69" and "Control-A" never
+    /// shows "Control-B".
     public static func shows(_ expected: String, in text: String) -> Bool {
         func folded(_ character: Character) -> Character {
             switch Character(character.lowercased()) {
-            case "o": "0"
-            case "l", "i", "|": "1"
+            case "o", "о": "0"
+            case "l", "i", "|", "і": "1"
+            case "b": "6"
+            case "а": "a"
+            case "е": "e"
+            case "с": "c"
+            case "р": "p"
+            case "х": "x"
+            case "у": "y"
             case let lower: lower
             }
         }
