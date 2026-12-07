@@ -8,7 +8,7 @@ simple as the concepts allow. Comments marked *Production:* say what a real syst
 | `AgentOSCore` (library) | The harness: model, ledger, reconciler, policy, and the protocols for everything outside it (tracker adapter, workspace, check runner, agents, ledger/ticket/artifact stores). No UI, files or processes. |
 | `AgentOSAdapters` (library) | Real adapters: file stores, the local tracker, the SwiftPM and config-driven check runners, the baseline runner, Copilot CLI agents (denied tools, a model per role), the read-only readiness scan, and the real-repo workspace and session (worktrees outside the repo, landing on `agentos/main`). |
 | `AgentOSSimulation` (library) | The simulated world: a generated git monorepo, the other team's system, scripted agents, demo tickets. `Simulation` wires everything together. |
-| `AgentOSUI` (library) | The SwiftUI panes (tracker, work tree, ledger, readiness findings, policy) and `HarnessViewModel`, which any backend can drive. |
+| `AgentOSUI` (library) | The SwiftUI panes (tracker, work tree, ledger, readiness findings, policy) and `HarnessViewModel`, which any backend can drive. Ticket text is rendered as Markdown with [MarkdownUI](https://github.com/gonzalezreal/swift-markdown-ui), the package's only external dependency. |
 | `agentos` (executable) | Runs the whole demo in the terminal, with the human steps scripted; scans a real repo, runs its baseline, and runs Copilot agents on it (`work`). |
 | `AgentOS…Tests` | Ledger rules and policy resolution (Core), file stores, the readiness scan, the check runners and the repository workspace with fake agents (Adapters), and the flows with a fast fake check runner (Simulation), in Swift Testing. |
 
