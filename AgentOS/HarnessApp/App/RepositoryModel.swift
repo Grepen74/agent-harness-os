@@ -40,6 +40,8 @@ final class RepositoryModel: HarnessActions {
     @ObservationIgnored private var session: RepositorySession?
     /// One harness runs the repo at a time while its tickets are on GitHub, where other Macs read them too.
     @ObservationIgnored private var lease: RepositoryLease?
+    /// The GitHub account `lease` reaches the remote as.
+    @ObservationIgnored private var leaseAccount: String?
     @ObservationIgnored private var recovered = false
     /// A scan is under way (until its session has started and tickets are read); `view.isScanning` only covers the
     /// readiness scan itself, so the findings don't wait for GitHub.
@@ -184,7 +186,16 @@ final class RepositoryModel: HarnessActions {
                 }
                 let shared = tracker is GitHubIssuesTracker
                 if !shared { await lease?.release() }
-                if shared, lease == nil { lease = await RepositoryLease.forRepository(at: location.root, storage: storage) }
+                if shared, lease != nil, leaseAccount != harness.githubAccount {
+                    // Signed in as the account the tracker now uses, like the rest of the harness.
+                    await lease?.release()
+                    lease = nil
+                }
+                if shared, lease == nil {
+                    lease = await RepositoryLease.forRepository(
+                        at: location.root, storage: storage, githubAccount: harness.githubAccount)
+                    leaseAccount = harness.githubAccount
+                }
                 session = try RepositorySession(
                     location: location, storage: storage, ledger: ledger, config: config, policy: result.policy,
                     team: RepositorySession.copilotTeam(executable: copilot, policy: result.policy), tracker: tracker,
@@ -379,13 +390,19 @@ final class RepositoryModel: HarnessActions {
     /// Seals this Mac's ledger for the repo and writes a move folder into `parent` (File → Export Harness…).
     func exportHarness(to parent: URL) async throws -> HarnessMove.Exported {
         let person = person
-        return try await withStorageReleased { try await HarnessMove.export($0, to: parent, by: person) }
+        let account = harness.githubAccount
+        return try await withStorageReleased {
+            try await HarnessMove.export($0, to: parent, by: person, githubAccount: account)
+        }
     }
 
     /// Brings the move in `folder` into this window's clone (File → Import Harness…).
     func importHarness(from folder: URL) async throws -> HarnessMove.Imported {
         let person = person
-        return try await withStorageReleased { try await HarnessMove.importFolder(folder, into: $0, by: person) }
+        let account = harness.githubAccount
+        return try await withStorageReleased {
+            try await HarnessMove.importFolder(folder, into: $0, by: person, githubAccount: account)
+        }
     }
 
     private var person: String { view.you.isEmpty ? NSUserName() : view.you }

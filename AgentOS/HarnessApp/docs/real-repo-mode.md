@@ -237,7 +237,16 @@ person merges its tip into `main`. The harness detects that merge and marks it *
 With publishing on, passing final verification pushes `agentos/<ticket key>` to `origin` and opens one
 pull request into `main`. Later catch-ups and landings push new tips and update that same pull request,
 including across restarts. Only requirement branches are pushed, never with force; the harness does not
-push tags or leaf branches and never merges a pull request.
+push tags or leaf branches and never merges a pull request. Pushes sign in to GitHub as the same account as
+the harness's GitHub API calls: the *GitHub account* in Settings (`--github-account` for `agentos work`), or
+`gh`'s active login without one. The harness runs `git` with github.com's credential helpers replaced by
+`gh auth git-credential` for that one command, so a keychain entry for another account doesn't decide who
+pushes; the token is never written to the ledger, logs or messages, and agents never get it. Without `gh`,
+git signs in with its own credential helpers. An SSH remote (`git@github.com:…`) signs in with your SSH key
+instead, whichever account that belongs to; use an `https://` remote for pushes as the configured account. A
+push refused for lack of access (`403`) means that account
+can't write to `origin`: choose an account that can in Settings (sign it in with `gh auth login`), then add
+`harness:retry`.
 
 With **Push / open pull requests** on, each round starts by fetching the default branch from `origin`,
 before reading ticket signals. The main baseline, requirement catch-up, cross-requirement dependency
@@ -269,7 +278,8 @@ a repo at a time, even when several Macs have it open with the same GitHub accou
 ledger, so two harnesses running one repo would both pick up the same `harness:go`, and neither would see the
 other's work, dependencies, or budgets. Before its first round, a harness takes the repo's lease: the ref
 `refs/agentos/lease` on `origin`, a commit naming the harness (`harness-id` in its storage) and its Mac, pushed
-with `--force-with-lease`, so only one of two harnesses taking it at once gets it. The harness renews the lease
+with `--force-with-lease` (signed in as the harness's GitHub account, like requirement pushes), so only one of
+two harnesses taking it at once gets it. The harness renews the lease
 every 3 minutes while it runs, also while its agents finish after **Pause**, and gives it back when nothing
 runs any more or the window closes. A lease not renewed for 15 minutes (the Mac slept or was switched off) may
 be taken by another harness. Expiry compares the lease's time with the other Mac's clock, so it assumes the
@@ -1502,7 +1512,8 @@ Each phase is usable on its own.
      the reply names its ticket and asks you to wait for it to land. Alternatively, change the test on
      the default branch and commit, then add `harness:retry` after the harness catches up.
    - The harness talks to GitHub through `gh api` with your login, or the account set in Settings
-     (*GitHub account*; `--github-account` for `agentos work`). Agents never get the token. Since it acts as
+     (*GitHub account*; `--github-account` for `agentos work`); its pushes to GitHub use the same account.
+     Agents never get the token. Since it acts as
      you, everything it writes carries a hidden `<!-- agentos -->` marker. A comment counts as the
      harness's own only when it carries that marker **and** was written by the login the harness posts
      with (read from the authenticated GitHub connection). Anyone can type the marker, so a marked
