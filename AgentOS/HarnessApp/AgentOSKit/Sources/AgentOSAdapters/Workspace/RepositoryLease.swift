@@ -268,15 +268,19 @@ public actor RepositoryLease {
 
 extension RepositoryLease {
     /// The lease for the repo checked out at `root`, held by this Mac's harness; nil when the repo has no `remote`
-    /// another Mac could share.
-    public static func forRepository(at root: URL, storage: URL, remote: String = "origin") async -> RepositoryLease? {
+    /// another Mac could share. It reaches GitHub as `githubAccount` (nil: `gh`'s active login), like the tracker.
+    public static func forRepository(at root: URL, storage: URL, remote: String = "origin",
+                                     githubAccount: String? = nil) async -> RepositoryLease? {
+        let authentication = GitHubGitAuthentication(account: githubAccount)
         let git: Git = { arguments, environment in
-            let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: root,
-                                                     timeout: .seconds(60), environment: environment)
-            guard result.status == 0 else {
-                throw AgentFailure("git \(arguments.first ?? "") failed: \(result.output.suffix(300))")
+            try await authentication.run(arguments, environment: environment) { signedIn, environment in
+                let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + signedIn, in: root,
+                                                         timeout: .seconds(60), environment: environment)
+                guard result.status == 0 else {
+                    throw AgentFailure("git \(arguments.first ?? "") failed: \(result.output.suffix(300))")
+                }
+                return result.output
             }
-            return result.output
         }
         guard (try? await git(["remote", "get-url", remote], [:])) != nil else { return nil }
         return RepositoryLease(remote: remote, holder: .stored(in: storage), git: git)

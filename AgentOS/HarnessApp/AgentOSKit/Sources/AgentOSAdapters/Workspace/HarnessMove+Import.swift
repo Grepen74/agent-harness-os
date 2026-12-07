@@ -20,7 +20,9 @@ extension HarnessMove {
     /// journal (`move-in.json`), which keeps the harness from running here until the import is finished and lets
     /// a rerun finish what an interrupted one started.
     public static func importFolder(_ folder: URL, into location: RepositoryLocation, by person: String,
-                                    storageRoot: URL = RepositoryStorage.root, remote: String = "origin") async throws -> Imported {
+                                    storageRoot: URL = RepositoryStorage.root, remote: String = "origin",
+                                    githubAccount: String? = nil) async throws -> Imported {
+        let github = GitHubGitAuthentication(account: githubAccount)
         let (manifest, manifestSHA) = try verifiedManifest(in: folder)
         let tag = String(manifest.moveID.prefix(8))
         let moved = try Ledger(store: FileLedgerStore(fileURL: folder.appending(path: ledgerFile)))
@@ -51,7 +53,7 @@ extension HarnessMove {
             }
             if kept.moveID == manifest.moveID, kept.manifest == manifestSHA {
                 journal = kept
-            } else if let (record, _) = try await readRecord(kept.moveID, remote: remote, in: root),
+            } else if let (record, _) = try await readRecord(kept.moveID, remote: remote, in: root, github: github),
                       record.state == .claimed, record.claimedBy == kept.harnessID {
                 guard kept.moveID == manifest.moveID else {
                     throw Refused("Move \(kept.moveID.prefix(8)) is being brought into this clone: finish it with its own "
@@ -178,7 +180,7 @@ extension HarnessMove {
             journal = started
         }
         do {
-            try await claim(manifest, manifestSHA: manifestSHA, for: holder, remote: remote, in: root)
+            try await claim(manifest, manifestSHA: manifestSHA, for: holder, remote: remote, in: root, github: github)
         } catch let refused as NotClaimed {
             // The remote says this Mac doesn't have the move, so nothing of it was installed here.
             try? FileManager.default.removeItem(at: journalURL)
@@ -267,10 +269,10 @@ extension HarnessMove {
 
     /// Records on the remote that `holder` brought the move in, unless another harness did.
     private static func claim(_ manifest: Manifest, manifestSHA: String, for holder: RepositoryLease.Holder,
-                              remote: String, in root: URL) async throws {
+                              remote: String, in root: URL, github: GitHubGitAuthentication) async throws {
         let tag = manifest.moveID.prefix(8)
         for _ in 0..<3 {
-            guard let (record, commit) = try await readRecord(manifest.moveID, remote: remote, in: root) else {
+            guard let (record, commit) = try await readRecord(manifest.moveID, remote: remote, in: root, github: github) else {
                 throw NotClaimed(reason: Refused("The remote '\(remote)' has no record of move \(tag). Export again on "
                                                  + "the old Mac while it can reach the remote."))
             }
@@ -290,7 +292,7 @@ extension HarnessMove {
             claim.state = .claimed
             claim.claimedBy = holder.id
             claim.machine = holder.machine
-            if try await write(claim, replacing: commit, remote: remote, in: root) == .written { return }
+            if try await write(claim, replacing: commit, remote: remote, in: root, github: github) == .written { return }
         }
         throw NotClaimed(reason: Refused("The move's record on the remote kept changing; import again."))
     }

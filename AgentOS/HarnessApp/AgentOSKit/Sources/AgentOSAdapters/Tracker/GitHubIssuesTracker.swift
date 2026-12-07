@@ -45,7 +45,8 @@ public struct GhCLITransport: GitHubTransport {
         return Data(result.output.utf8)
     }
 
-    private func environment() async throws -> [String: String] {
+    /// `GH_TOKEN` for `account` (looked up once), or nothing to use `gh`'s active login.
+    func environment() async throws -> [String: String] {
         guard let account else { return [:] }
         if let cached = await token.value { return ["GH_TOKEN": cached] }
         let result = try await ProcessRunner.run(executable, ["auth", "token", "--user", account],

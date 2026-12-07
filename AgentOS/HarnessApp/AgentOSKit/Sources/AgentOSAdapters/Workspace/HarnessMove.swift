@@ -319,16 +319,22 @@ public enum HarnessMove {
 
     /// The move as the remote has it now, and its commit; nil when the remote has none. Throws when the remote
     /// can't be read: a move is never decided without it.
-    static func readRecord(_ moveID: String, remote: String, in root: URL) async throws -> (Record, commit: String)? {
+    static func readRecord(_ moveID: String, remote: String, in root: URL,
+                           github: GitHubGitAuthentication = .unchanged) async throws -> (Record, commit: String)? {
         let ref = ref(for: moveID)
         let listing: String
-        do { listing = try await git(["ls-remote", remote, ref], in: root, timeout: .seconds(120)) } catch {
+        do {
+            listing = try await github.run(["ls-remote", remote, ref]) {
+                try await git($0, in: root, environment: $1, timeout: .seconds(120))
+            }
+        } catch {
             throw Refused("Couldn't reach the remote '\(remote)', where the move is recorded: \(error)")
         }
         guard RepositoryLease.objectID(in: listing, ref: ref) != nil else { return nil }
         let seen = "refs/agentos/moves-seen/\(moveID)"
-        try await git(["fetch", "--quiet", "--no-write-fetch-head", "--no-tags", remote, "+\(ref):\(seen)"], in: root,
-                      timeout: .seconds(120))
+        _ = try await github.run(["fetch", "--quiet", "--no-write-fetch-head", "--no-tags", remote, "+\(ref):\(seen)"]) {
+            try await git($0, in: root, environment: $1, timeout: .seconds(120))
+        }
         // What was fetched, which may be newer than what was listed: the compare-and-swap expects this one.
         let commit = try await git(["rev-parse", "--verify", "--quiet", seen + "^{commit}"], in: root)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -342,17 +348,27 @@ public enum HarnessMove {
     enum Written { case written, rejected }
 
     /// Writes `record` as the move's ref if the remote still has `expected` (nil: no ref yet).
-    static func write(_ record: Record, replacing expected: String?, remote: String, in root: URL) async throws -> Written {
+    static func write(_ record: Record, replacing expected: String?, remote: String, in root: URL,
+                      github: GitHubGitAuthentication = .unchanged) async throws -> Written {
         let emptyTree = try RepositoryLease.objectID(in: await git(["hash-object", "-t", "tree", "-w", "/dev/null"], in: root))
         let commit = try RepositoryLease.objectID(in: await git(["commit-tree", emptyTree, "-m", record.message], in: root,
                                                                 environment: gitIdentity))
         let ref = ref(for: record.moveID)
-        let result = try await ProcessRunner.run(
-            "/usr/bin/env", ["git", "push", "--quiet", "--no-verify", "--force-with-lease=\(ref):\(expected ?? "")",
-                             remote, "\(commit):\(ref)"], in: root, timeout: .seconds(120))
-        guard result.status != 0 else { return .written }
-        if result.output.contains("stale info") || result.output.contains("rejected") { return .rejected }
+        let output: String
+        do {
+            _ = try await github.run(["push", "--quiet", "--no-verify", "--force-with-lease=\(ref):\(expected ?? "")",
+                                      remote, "\(commit):\(ref)"]) { arguments, environment in
+                let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: root,
+                                                         timeout: .seconds(120), environment: environment)
+                guard result.status == 0 else { throw Refused(result.output) }
+                return result.output
+            }
+            return .written
+        } catch {
+            output = String(describing: error)
+        }
+        if output.contains("stale info") || output.contains("rejected") { return .rejected }
         throw Refused("Couldn't record the move on the remote '\(remote)': "
-                      + result.output.trimmingCharacters(in: .whitespacesAndNewlines).suffix(300))
+                      + output.trimmingCharacters(in: .whitespacesAndNewlines).suffix(300))
     }
 }

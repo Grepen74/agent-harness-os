@@ -36,10 +36,15 @@ public final class RepositorySession: Sendable {
             root: location.root, storage: storage, config: config, landingBranch: policy.landingBranch,
             defaultBranch: location.branch, protectedPaths: policy.protectedPaths)
         catchUp = CatchUpCoordinator(workspace: workspace, ledger: ledger, tracker: self.tracker)
+        let gh = GhCLITransport.locate().map { GhCLITransport(executable: $0, account: policy.githubAccount) }
+        let authentication = GitHubGitAuthentication(gh: gh)
         let publication = benchmark == nil ? PullRequestPublicationCoordinator(
             ledger: ledger, tracker: self.tracker.adapter, repository: "", policy: policy,
-            transport: PublicationTransport(account: policy.githubAccount),
-            git: { [workspace] arguments in try await workspace.git(arguments, in: workspace.root) }) : nil
+            transport: PublicationTransport(gh: gh),
+            git: { [workspace] arguments in try await workspace.git(arguments, in: workspace.root) },
+            remoteGit: { [workspace] arguments in
+                try await authentication.run(arguments) { try await workspace.git($0, in: workspace.root, environment: $1) }
+            }) : nil
         let copilot = (team.decomposer as? CopilotDecomposer)?.cli
         let runtimeVersion = copilot.map { CopilotRuntimeVersion.read(executable: $0.executable, in: location.root) }
         reconciler = Reconciler(
@@ -68,13 +73,13 @@ public final class RepositorySession: Sendable {
     }
 
     private struct PublicationTransport: GitHubTransport {
-        let account: String?
+        let gh: GhCLITransport?
 
         func request(_ method: String, _ path: String, body: Data?) async throws -> Data {
-            guard let executable = GhCLITransport.locate() else {
+            guard let gh else {
                 throw GitHubError(description: "GitHub CLI not found. Install gh and sign in, then add harness:retry.")
             }
-            return try await GhCLITransport(executable: executable, account: account).request(method, path, body: body)
+            return try await gh.request(method, path, body: body)
         }
     }
 

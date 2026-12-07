@@ -213,7 +213,10 @@ enum HarnessMoveFlow {
                 repository = existing
             } else {
                 let progress = MoveProgress("Importing the harness into \(location.root.lastPathComponent)…", over: nil)
-                let outcome = await capturing { try await HarnessMove.importFolder(folder, into: location, by: NSUserName()) }
+                let account = SettingsModel().settings.githubAccount
+                let outcome = await capturing {
+                    try await HarnessMove.importFolder(folder, into: location, by: NSUserName(), githubAccount: account)
+                }
                 progress.close()
                 do {
                     report(try outcome.get())
