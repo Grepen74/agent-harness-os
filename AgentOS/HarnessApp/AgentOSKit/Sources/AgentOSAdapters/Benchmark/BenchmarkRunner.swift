@@ -88,7 +88,7 @@ public struct BenchmarkRunner: Sendable {
                 throw BenchmarkInputError("Unknown benchmark category '\(entry.category)'.")
             }
             let row = BenchmarkReport.Entry(id: entry.id ?? "entry-\(index + 1)", title: entry.ticket.title,
-                                            category: category, budget: entry.budget)
+                                            category: category, budget: entry.budget, budgetUnit: entry.budgetUnit)
             for repetition in 1...plan.runs {
                 try Task.checkCancellation()
                 let folder = output.appending(path: "entry-\(index + 1)-run-\(repetition)", directoryHint: .isDirectory)
@@ -121,7 +121,8 @@ public struct BenchmarkRunner: Sendable {
         let ticketStore: FileTicketStore
         let runLedger: Ledger
         let runStorage = folder.appending(path: "storage", directoryHint: .isDirectory)
-        let context = BenchmarkSessionContext(startedBy: login, aiCreditBudget: entry.budget,
+        let budget = RunBudget(amount: entry.budget, unit: entry.budgetUnit)
+        let context = BenchmarkSessionContext(startedBy: login, budget: budget,
                                               pipelineVariant: plan.variant, harnessBuild: plan.harnessBuild)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)

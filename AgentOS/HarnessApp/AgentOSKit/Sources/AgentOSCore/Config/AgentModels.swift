@@ -74,7 +74,7 @@ public final class AgentRunRecording: @unchecked Sendable {
 
     private let lock = NSLock()
     private var settings: AgentRunSettings?
-    private var credits: Double?
+    private var totalUsage: RunUsage?
     private var hits: [AgentGuardHit] = []
     private var activities: [String] = []
     public let runID: RunID?
@@ -104,15 +104,22 @@ public final class AgentRunRecording: @unchecked Sendable {
 
     public func record(fallback settings: AgentRunSettings) { lock.withLock { self.settings = settings } }
 
-    /// Incremental usage for this run; an explicit zero still reports a known cost.
-    public func record(credits: Double) {
-        lock.withLock { self.credits = (self.credits ?? 0) + credits }
+    /// Incremental usage for this run; an explicit zero is still a report.
+    public func record(usage: RunUsage) {
+        guard !usage.isEmpty else { return }
+        lock.withLock {
+            if totalUsage == nil { totalUsage = usage }
+            else { totalUsage?.add(usage) }
+        }
     }
 
-    /// Total CLI-reported usage across attempts, including nested reviews; nil when none was reported.
-    public var aiCredits: Double? { lock.withLock { credits } }
+    /// Report incremental AI credits without a token count.
+    public func record(credits: Double) { record(usage: RunUsage(costs: [.aiCredits: credits])) }
 
-    var recordedCredits: Double? { aiCredits }
+    /// Total reported usage across attempts, including nested reviews; nil when none was reported.
+    public var usage: RunUsage? { lock.withLock { totalUsage } }
+
+    public var aiCredits: Double? { usage?.costs[.aiCredits] }
 }
 
 extension AgentRole {

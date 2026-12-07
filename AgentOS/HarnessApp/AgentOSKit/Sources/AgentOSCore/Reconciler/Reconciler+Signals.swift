@@ -99,7 +99,7 @@ extension Reconciler {
                     """)
                 outcome = "preview #\(number) posted"
             }
-        } catch let stop as Ledger.AICreditBudgetReached {
+        } catch let stop as Ledger.RunBudgetReached {
             outcome = stop.description
             comment = "⏹ \(HarnessCommand.preview.label) (\(run)): \(outcome)"
         } catch {
@@ -183,9 +183,9 @@ extension Reconciler {
                     "Its result will be posted here when it's done.")
             }
             let answers = try (node?.clarifications ?? []) + Self.newPreviewAnswers(on: ticket, for: node)
-            if let aiCreditBudget {
-                do { try await ledger.checkAICreditBudget(aiCreditBudget) }
-                catch let stop as Ledger.AICreditBudgetReached { throw Rejection(reason: stop.description) }
+            if let runBudget {
+                do { try await ledger.checkRunBudget(runBudget) }
+                catch let stop as Ledger.RunBudgetReached { throw Rejection(reason: stop.description) }
             }
             guard quietLandings == 0, slotsInUse < max(1, policy.maxParallelAgents) else { throw WaitingForSlot() }
             let run = Self.newRunID()

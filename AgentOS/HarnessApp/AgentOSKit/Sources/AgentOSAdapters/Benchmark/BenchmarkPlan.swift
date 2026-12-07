@@ -63,8 +63,15 @@ public struct BenchmarkEntry: Codable, Sendable {
     public let commit: String
     public let ticket: BenchmarkTicket
     public let category: String
-    public let budget: Double
+    private let budgetSetting: SetBudget
+    public var budget: Double { budgetSetting.value.amount }
+    public var budgetUnit: RunCostUnit { budgetSetting.value.unit }
     public let blockedBy: [String]
+
+    private enum CodingKeys: String, CodingKey {
+        case id, repository, commit, ticket, category, blockedBy
+        case budgetSetting = "budget"
+    }
 
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
@@ -73,8 +80,30 @@ public struct BenchmarkEntry: Codable, Sendable {
         commit = try fields.decode(String.self, forKey: .commit)
         ticket = try fields.decode(BenchmarkTicket.self, forKey: .ticket)
         category = try fields.decode(String.self, forKey: .category)
-        budget = try fields.decode(Double.self, forKey: .budget)
+        budgetSetting = try fields.decode(SetBudget.self, forKey: .budgetSetting)
         blockedBy = try fields.decodeIfPresent([String].self, forKey: .blockedBy) ?? []
+    }
+
+    private struct SetBudget: Codable {
+        let value: RunBudget
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            do {
+                value = RunBudget(amount: try container.decode(Double.self), unit: .aiCredits)
+            } catch DecodingError.typeMismatch {
+                value = try RunBudget(from: decoder)
+            }
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            if value.unit == .aiCredits {
+                var container = encoder.singleValueContainer()
+                try container.encode(value.amount)
+            } else {
+                try value.encode(to: encoder)
+            }
+        }
     }
 }
 

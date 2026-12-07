@@ -134,6 +134,8 @@ public enum EventKind: Codable, Sendable {
     case guardHitRecorded(run: RunID, hit: GuardHit)
     /// Credits charged to this event's node for a run, including failed or retried work.
     case runCostRecorded(run: RunID, aiCredits: Double)
+    /// The reported cost and tokens across all attempts in one agent run.
+    case runUsageRecorded(run: RunID, usage: RunUsage)
     case runFinished(run: RunID, outcome: String)
     case changeSubmitted(run: RunID, commit: String)
     case actualChangedFilesRecorded(files: [String])
@@ -263,6 +265,16 @@ public struct RecordedEvent: Codable, Sendable, Identifiable {
 }
 
 extension EventKind {
+    public var recordedRunCosts: (run: RunID, costs: [RunCostUnit: Double])? {
+        switch self {
+        case .agentCreditsRecorded(let run, let credits), .runCostRecorded(let run, let credits):
+            (run, [.aiCredits: credits])
+        case .runUsageRecorded(let run, let usage):
+            (run, usage.costs)
+        default: nil
+        }
+    }
+
     /// Records a cost while preserving the existing ledger encoding's `aiCredits` label.
     public static func runCostRecorded(run: RunID, credits: Double) -> EventKind {
         .runCostRecorded(run: run, aiCredits: credits)
@@ -363,6 +375,7 @@ extension EventKind {
         case .guardHitRecorded(let run, let hit):
             "Guard \(hit.decision.rawValue) — \(run): \(hit.rule) — \(hit.target). \(hit.reason)"
         case .runCostRecorded(let run, let credits): "\(run) used \(credits) AI credits"
+        case .runUsageRecorded(let run, let usage): usage.summary(for: run)
         case .changeSubmitted(let run, let commit): "change submitted by \(run) (\(commit.prefix(8)))"
         case .actualChangedFilesRecorded(let files): "actual changed files: \(files.joined(separator: ", "))"
         case .predictedPathsExpanded(let files): "predicted paths expanded: \(files.joined(separator: ", "))"
@@ -403,7 +416,7 @@ extension EventKind {
         case .readinessScanned(let scan):
             "readiness scan of \(scan.branch ?? "?") at \((scan.commit ?? "?").prefix(8)): \(scan.summary)"
         case .benchmarkSessionStarted(let session):
-            "Benchmark started by \(session.startedBy): \(session.pipelineVariant), \(session.aiCreditBudget) AI credits, harness \(session.harnessBuild.summary)"
+            "Benchmark started by \(session.startedBy): \(session.pipelineVariant), \(session.budget.summary), harness \(session.harnessBuild.summary)"
         case .baselineChecked(let baseline):
             "baseline at \(baseline.commit.prefix(8)) \(baseline.passed ? "passed" : "FAILED") in \(baseline.seconds)s – \(baseline.summary)"
         case .mainFetchWarningChanged(let warning):

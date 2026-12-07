@@ -46,7 +46,7 @@ public actor Reconciler {
     let agentRuntimeVersion: String
     let effectivePolicyJSON: String?
     let benchmarkPerson: String?
-    let aiCreditBudget: Double?
+    let runBudget: RunBudget?
     public private(set) var team: AgentTeam
     /// Watched intervals, including finished intervals still needed by an overlapping watch.
     var agentRuns: [RunID: AgentRunSpan] = [:]
@@ -99,13 +99,14 @@ public actor Reconciler {
                 agentRuntimeVersion: String? = nil,
                 effectivePolicyJSON: String? = nil,
                 benchmarkPerson: String? = nil,
-                aiCreditBudget: Double? = nil) {
+                aiCreditBudget: Double? = nil,
+                budget: RunBudget? = nil) {
         self.harnessBuild = harnessBuild ?? HarnessBuild(commit: nil, modified: false)
         self.agentRuntimeName = agentRuntimeName ?? "unknown"
         self.agentRuntimeVersion = agentRuntimeVersion ?? "unknown"
         self.effectivePolicyJSON = effectivePolicyJSON
         self.benchmarkPerson = benchmarkPerson
-        self.aiCreditBudget = aiCreditBudget
+        self.runBudget = budget ?? aiCreditBudget.map { RunBudget(amount: $0, unit: .aiCredits) }
         self.beforeStep = beforeStep
         self.now = now
         self.ledger = ledger
@@ -360,7 +361,7 @@ public actor Reconciler {
     private func scheduleAvailableSteps(in state: WorkingState, order: [NodeID]? = nil, excluding: Set<NodeID> = [],
                                         reportCompletion: Bool = true) async throws -> [(NodeID, Task<String?, Never>)] {
         guard quietLandings == 0, !isCatchingUpRequirements else { return [] }
-        let budgetReached = creditBudgetReached(in: state)
+        let budgetReached = runBudgetReached(in: state)
         let waitingToLand = !budgetReached && !isLanding && state.landingQueue.contains {
             tasks[$0.id] == nil && !$0.awaitingHumanReview && !landingWaits.contains($0.id)
         }
@@ -418,7 +419,7 @@ public actor Reconciler {
             } else {
                 result = try await advance(node, in: state)
             }
-        } catch is Ledger.AICreditBudgetReached {
+        } catch is Ledger.RunBudgetReached {
             return nil
         } catch LedgerError.conflict {
             failure = "ledger changed during the run"
@@ -497,12 +498,11 @@ public actor Reconciler {
             (node.flags[.blocked] == nil || unresolvedDependencies(of: node, in: state).isEmpty)
     }
 
-    func creditBudgetReached(in state: WorkingState) -> Bool {
-        guard let aiCreditBudget else { return false }
-        return state.totalRecordedAICredits >= aiCreditBudget
+    func runBudgetReached(in state: WorkingState) -> Bool {
+        runBudget?.isReached(in: state) == true
     }
 
-    /// Steps that only record state, so they still run once the AI credit budget is reached.
+    /// Steps that only record state, so they still run once the budget is reached.
     private func advancesWithoutRun(_ node: NodeState, in state: WorkingState) -> Bool {
         guard !wantsDiagnosis(node) else { return false }
         switch (node.spec.kind, node.phase) {

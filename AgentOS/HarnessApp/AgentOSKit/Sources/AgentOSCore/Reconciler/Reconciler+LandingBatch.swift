@@ -4,7 +4,7 @@ extension Reconciler {
     func drainLandingQueue(_ report: inout RoundReport) async throws {
         guard quietLandings == 0 else { return }
         let state = await ledger.workingState()
-        guard !creditBudgetReached(in: state) else { return }
+        guard !runBudgetReached(in: state) else { return }
         let queue = state.landingQueue
         var considered: Set<NodeID> = []
         for queued in queue {
@@ -156,7 +156,7 @@ extension Reconciler {
             await workspace.removeSnapshot(batch.directory)
             for node in nodes { ownedRuns[node.id] = nil }
             return "\(name) on \(batch.branch): checked"
-        } catch is Ledger.AICreditBudgetReached {
+        } catch is Ledger.RunBudgetReached {
             return nil
         } catch {
             if let candidate { await workspace.removeSnapshot(candidate.directory) }

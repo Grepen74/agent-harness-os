@@ -57,7 +57,7 @@ public final class RepositorySession: Sendable {
             agentRuntimeName: copilot == nil ? "unknown" : "copilot",
             agentRuntimeVersion: runtimeVersion,
             effectivePolicyJSON: try RepositoryRunPolicy(policy: policy, config: config).json(),
-            benchmarkPerson: benchmark?.startedBy, aiCreditBudget: benchmark?.aiCreditBudget)
+            benchmarkPerson: benchmark?.startedBy, budget: benchmark?.budget)
     }
 
     /// A benchmark's pipeline variant decides the pipeline its entries run with, whatever the settings say.

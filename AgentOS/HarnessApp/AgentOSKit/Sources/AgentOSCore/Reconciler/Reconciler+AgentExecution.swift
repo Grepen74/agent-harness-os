@@ -145,7 +145,7 @@ extension Reconciler {
             + (try agentConfiguration(run, role: role, settings: settings))
     }
 
-    /// Records reported credits and fallback settings whether the agent succeeds or fails.
+    /// Records reported usage and fallback settings whether the agent succeeds or fails.
     /// Written directly: a stopped run's record still says what ran and what it cost.
     func recordingFallback<T>(_ node: NodeID?, run: RunID, _ agent: () async throws -> T) async throws -> T {
         try await recordingFallbackSettings(node, run: run, agent).result
@@ -158,10 +158,16 @@ extension Reconciler {
         if let settings = recording.fellBack {
             try? await ledger.append([LedgerEvent(node: node, by: .reconciler, kind: .agentConfigured(run: run, settings: settings))])
         }
-        if (node != nil || aiCreditBudget != nil), let credits = recording.recordedCredits {
-            try await ledger.append([
-                LedgerEvent(node: node, by: .reconciler, kind: .agentCreditsRecorded(run: run, credits: credits)),
-            ])
+        if let usage = recording.usage {
+            let kind: EventKind
+            // Preserve the established event for AI-credit-only reports.
+            if usage.inputTokens == nil, usage.outputTokens == nil,
+               usage.costs.count == 1, let credits = usage.costs[.aiCredits] {
+                kind = .agentCreditsRecorded(run: run, credits: credits)
+            } else {
+                kind = .runUsageRecorded(run: run, usage: usage)
+            }
+            try await ledger.append([LedgerEvent(node: node, by: .reconciler, kind: kind)])
         }
         return (try result.get(), recording.fellBack)
     }

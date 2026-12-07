@@ -222,7 +222,7 @@ public struct CopilotCLI: Sendable {
         }
         try recordGuardHits(guarded)
         if let credits = Self.aiCredits(in: result.output) {
-            AgentRunRecording.current?.record(credits: credits)
+            AgentRunRecording.current?.record(usage: RunUsage(costs: [.aiCredits: credits]))
         }
         if let log, let data = try? Data(contentsOf: log), data.count > logStart,
            let summary = Self.unattendedDenialSummary(String(decoding: data.dropFirst(logStart), as: UTF8.self)) {

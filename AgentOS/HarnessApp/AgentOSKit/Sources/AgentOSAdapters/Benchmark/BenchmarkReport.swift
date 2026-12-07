@@ -20,12 +20,14 @@ public struct BenchmarkReport: Codable, Sendable {
         public let title: String
         public let category: Category
         public let budget: Double
+        public let budgetUnit: RunCostUnit
 
-        public init(id: String, title: String, category: Category, budget: Double) {
+        public init(id: String, title: String, category: Category, budget: Double, budgetUnit: RunCostUnit = .aiCredits) {
             self.id = id
             self.title = title
             self.category = category
             self.budget = budget
+            self.budgetUnit = budgetUnit
         }
     }
 
@@ -59,7 +61,9 @@ public struct BenchmarkReport: Codable, Sendable {
         public let runNumber: Int
         public let baselineResult: String
         public let budget: Double
-        public let aiCredits: Double
+        public let budgetUnit: RunCostUnit
+        public let costs: [RunCostUnit: Double]
+        public let runsNotCoveredByBudget: [RunID]
         public let overBudget: Bool
         public let wallTime: TimeInterval
         public let leaves: [Leaf]
@@ -67,6 +71,7 @@ public struct BenchmarkReport: Codable, Sendable {
         public let storage: URL?
         public let baselinePassed: Bool?
         public let reason: String?
+        public var aiCredits: Double { costs[.aiCredits, default: 0] }
         public var runIndex: Int { runNumber }
     }
 
@@ -78,10 +83,11 @@ public struct BenchmarkReport: Codable, Sendable {
         public let completedUnattended: Bool
         public let stopReason: String
         public let integration: Bool
-        public let aiCredits: Double
+        public let costs: [RunCostUnit: Double]
         public let agentRuns: Int
         public let landingAttempts: Int
         public let configurationFingerprints: [String]
+        public var aiCredits: Double { costs[.aiCredits, default: 0] }
         public var reason: String? {
             if completedUnattended { return nil }
             if stopReason.hasPrefix("Needs input:") { return "Needs input" }
@@ -98,8 +104,9 @@ public struct BenchmarkReport: Codable, Sendable {
         public let leavesStarted: Int
         public let leavesCompletedUnattended: Int
         public let shareCompletedUnattended: Double?
-        public let aiCredits: Double
+        public let costs: [RunCostUnit: Double]
         public let agentRuns: Int
+        public var aiCredits: Double { costs[.aiCredits, default: 0] }
         public var completedUnattended: Int { leavesCompletedUnattended }
         public var completedUnattendedShare: Double { shareCompletedUnattended ?? 0 }
     }
@@ -113,3 +120,65 @@ public struct BenchmarkReport: Codable, Sendable {
 }
 
 public typealias BenchmarkEntryRunReport = BenchmarkReport.EntryResult
+
+extension BenchmarkReport.EntryResult {
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        entryID = try fields.decode(String.self, forKey: .entryID)
+        title = try fields.decode(String.self, forKey: .title)
+        category = try fields.decode(BenchmarkReport.Category.self, forKey: .category)
+        runNumber = try fields.decode(Int.self, forKey: .runNumber)
+        baselineResult = try fields.decode(String.self, forKey: .baselineResult)
+        budget = try fields.decode(Double.self, forKey: .budget)
+        budgetUnit = try fields.decodeIfPresent(RunCostUnit.self, forKey: .budgetUnit) ?? .aiCredits
+        costs = try fields.reportCosts(forKey: .costs, from: decoder)
+        runsNotCoveredByBudget = try fields.decodeIfPresent([RunID].self, forKey: .runsNotCoveredByBudget) ?? []
+        overBudget = try fields.decode(Bool.self, forKey: .overBudget)
+        wallTime = try fields.decode(TimeInterval.self, forKey: .wallTime)
+        leaves = try fields.decode([BenchmarkReport.Leaf].self, forKey: .leaves)
+        repository = try fields.decodeIfPresent(URL.self, forKey: .repository)
+        storage = try fields.decodeIfPresent(URL.self, forKey: .storage)
+        baselinePassed = try fields.decodeIfPresent(Bool.self, forKey: .baselinePassed)
+        reason = try fields.decodeIfPresent(String.self, forKey: .reason)
+    }
+}
+
+extension BenchmarkReport.Leaf {
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        nodeID = try fields.decode(NodeID.self, forKey: .nodeID)
+        ticket = try fields.decode(String.self, forKey: .ticket)
+        title = try fields.decode(String.self, forKey: .title)
+        proven = try fields.decode(Bool.self, forKey: .proven)
+        completedUnattended = try fields.decode(Bool.self, forKey: .completedUnattended)
+        stopReason = try fields.decode(String.self, forKey: .stopReason)
+        integration = try fields.decode(Bool.self, forKey: .integration)
+        costs = try fields.reportCosts(forKey: .costs, from: decoder)
+        agentRuns = try fields.decode(Int.self, forKey: .agentRuns)
+        landingAttempts = try fields.decode(Int.self, forKey: .landingAttempts)
+        configurationFingerprints = try fields.decode([String].self, forKey: .configurationFingerprints)
+    }
+}
+
+extension BenchmarkReport.Totals {
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        leavesStarted = try fields.decode(Int.self, forKey: .leavesStarted)
+        leavesCompletedUnattended = try fields.decode(Int.self, forKey: .leavesCompletedUnattended)
+        shareCompletedUnattended = try fields.decodeIfPresent(Double.self, forKey: .shareCompletedUnattended)
+        costs = try fields.reportCosts(forKey: .costs, from: decoder)
+        agentRuns = try fields.decode(Int.self, forKey: .agentRuns)
+    }
+}
+
+private enum LegacyReportCostKey: String, CodingKey {
+    case aiCredits
+}
+
+private extension KeyedDecodingContainer {
+    func reportCosts(forKey key: Key, from decoder: any Decoder) throws -> [RunCostUnit: Double] {
+        if contains(key) { return try decode([RunCostUnit: Double].self, forKey: key) }
+        let legacy = try decoder.container(keyedBy: LegacyReportCostKey.self)
+        return [.aiCredits: try legacy.decode(Double.self, forKey: .aiCredits)]
+    }
+}

@@ -42,7 +42,7 @@ public struct CopilotReviewer: Reviewer {
         let enclosing = AgentRunRecording.current
         let recording = AgentRunRecording(runID: enclosing?.runID, runtimeVersion: enclosing?.runtimeVersion)
         defer {
-            if let credits = recording.aiCredits { enclosing?.record(credits: credits) }
+            if let usage = recording.usage { enclosing?.record(usage: usage) }
             enclosing?.record(guardHits: recording.guardHits)
             for message in recording.activity { enclosing?.record(activity: message) }
         }

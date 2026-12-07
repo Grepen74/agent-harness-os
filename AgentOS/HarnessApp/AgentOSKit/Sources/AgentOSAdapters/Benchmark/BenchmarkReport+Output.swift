@@ -1,3 +1,4 @@
+import AgentOSCore
 import Foundation
 
 extension BenchmarkReport {
@@ -13,16 +14,18 @@ extension BenchmarkReport {
         for entry in entryRuns {
             let heading = "### \(Self.escape(entry.entryID)): \(Self.escape(entry.title)) (run \(entry.runNumber))"
             let metadata = Self.table(
-                ["Entry", "Category", "Run", "Baseline", "Budget", "AI credits", "Over budget", "Wall time (s)", "Reason"],
+                ["Entry", "Category", "Run", "Baseline", "Budget", "Cost", "Over budget",
+                 "Runs not covered by budget", "Wall time (s)", "Reason"],
                 [[entry.entryID, entry.category.rawValue, String(entry.runNumber), entry.baselineResult,
-                  String(entry.budget), String(entry.aiCredits), Self.yesNo(entry.overBudget), String(entry.wallTime),
-                  entry.reason ?? ""]])
+                  entry.budgetUnit.formatAmount(entry.budget), RunCostUnit.formatTotals(entry.costs),
+                  Self.yesNo(entry.overBudget), entry.runsNotCoveredByBudget.joined(separator: ", "),
+                  String(entry.wallTime), entry.reason ?? ""]])
             let leaves = Self.table(
                 ["Ticket", "Title", "Proven", "Completed unattended", "Stop reason", "Integration",
-                 "AI credits", "Agent runs", "Landing attempts", "Configuration fingerprints"],
+                 "Cost", "Agent runs", "Landing attempts", "Configuration fingerprints"],
                 entry.leaves.map { leaf in
                     [leaf.ticket, leaf.title, Self.yesNo(leaf.proven), Self.yesNo(leaf.completedUnattended),
-                     leaf.stopReason, Self.yesNo(leaf.integration), String(leaf.aiCredits), String(leaf.agentRuns),
+                     leaf.stopReason, Self.yesNo(leaf.integration), RunCostUnit.formatTotals(leaf.costs), String(leaf.agentRuns),
                      String(leaf.landingAttempts), leaf.configurationFingerprints.joined(separator: ", ")]
                 })
             sections.append([heading, metadata, leaves].joined(separator: "\n\n"))
@@ -42,9 +45,9 @@ extension BenchmarkReport {
     private static func summaryTable(_ totals: Totals) -> String {
         let share = totals.shareCompletedUnattended.map { String(format: "%.1f%%", $0 * 100) } ?? "N/A"
         return table(
-            ["Leaves started", "Completed unattended", "Share completed unattended", "AI credits", "Agent runs"],
+            ["Leaves started", "Completed unattended", "Share completed unattended", "Cost", "Agent runs"],
             [[String(totals.leavesStarted), String(totals.leavesCompletedUnattended), share,
-              String(totals.aiCredits), String(totals.agentRuns)]])
+              RunCostUnit.formatTotals(totals.costs), String(totals.agentRuns)]])
     }
 
     private static func table(_ headings: [String], _ rows: [[String]]) -> String {

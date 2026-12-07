@@ -205,17 +205,18 @@ identical harnesses. Runs in older ledgers have no configuration record.
 
 Whenever a composite becomes proven, the harness posts one cost comment on its ticket after
 **✅ Proven**. Linked leaves appear in depth-first current breakdown order, each with its recorded
-run credits. **Breakdown** sums recorded credits on that composite and all nested composites;
-**Total** adds those credits and the leaf rows. Amounts have at most two decimals and no trailing zeros
-(for example `3 AI credits` or `1.5 AI credits`). Failed and retried runs and earlier runs of retained
+run costs by unit. **Breakdown** sums recorded costs on that composite and all nested composites;
+**Total** adds those amounts to the leaf costs in the same units. Amounts are comma-separated, for
+example `1.5 AI credits, 0.42 USD`. Failed and retried runs and earlier runs of retained
 nodes count; nodes removed by replanning do not. Later rounds and ledger replay do not repost the
 comment, but a new transition to proven after replanning posts a fresh summary.
 
-If a leaf has runs without reported usage, its credits end with `(N runs without a reported cost)`
+If a leaf has runs without reported usage, its cost row ends with `(N runs without a reported cost)`
 (or `(1 run without a reported cost)`). **Breakdown** uses the same marker for unreported runs on
 the composite and its nested composites. When any row has missing costs, the total is a lower bound,
 for example `Total: at least 4.5 AI credits`. Explicitly reported zero counts as a known cost;
-when every run reports a cost, neither the markers nor `at least` appear.
+when every run reports usage, neither the markers nor `at least` appear. The Process pane's selected
+node details show that node's recorded amounts by unit, with the same missing-run marker.
 
 After the last leaf is proven, the harness checks a disposable checkout of the requirement branch tip:
 After the last leaf is proven, and once the step that marked the requirement proven has finished, the harness checks a disposable checkout of the requirement branch tip:
@@ -655,6 +656,13 @@ do not read untracked files. Protected paths and denied tools, unlike context, o
 lists. The harness always denies agent push/fetch/pull/remote/config/stash operations, `gh` and network
 installs, and protects its steering files and approved acceptance tests. Agents are told to use git
 only to read history (`git log`, `git show`, `git diff`, `git status`).
+
+### Cost budgets
+
+When a benchmark session has a cost budget, the Policy pane shows its amount, its unit, and how
+much has been used in that unit. Only run costs in the budget's unit count toward it. A budget
+without a unit means AI credits. The pane lists runs with costs in other units as not covered by
+the budget; amounts in different units are not converted or compared.
 
 ### Choosing and activating repo overrides
 
@@ -1194,7 +1202,11 @@ config-driven checks, the local tracker (project key `WORK`) and the repo's ledg
   `agentConfigured` with what ran and why. Falling back doesn't extend the run's timeout: all its attempts share
   it. A preview's breakdown is recorded the same way (without a claim, since a preview adopts nothing), keeps its
   log, and its comment names the model; a review records what it ran with in its review result.
-- **AI credits.** Each agent run's AI credits, as reported by the Copilot CLI, are recorded in the ledger.
+- **Run usage.** The ledger records each run's reported cost in AI credits or USD and any reported
+  input and output token counts. Old ledger cost events read as AI credits. Nodes keep totals per
+  unit; amounts in different units are never added together or converted. Tokens are not used to
+  estimate missing costs.
+- **Copilot AI credits.** Each agent run's AI credits, as reported by the Copilot CLI, are recorded in the ledger.
   The harness reads the CLI's closing summary line, `AI Credits 24.25 (6m 54s)` (the last such line wins,
   so a line quoted in the agent's answer doesn't count; the older `Total usage est: N AI credits` form is
   still accepted). Older harness builds missed that line, so their runs have no recorded cost. Credits are added across model and reasoning-effort fallback attempts, including unsuccessful attempts

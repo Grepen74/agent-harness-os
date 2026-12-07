@@ -210,10 +210,16 @@ refreshes predictions even for leaves whose tickets, tests and approvals are kep
 
 Each time a parent becomes proven, its ticket gets one cost comment after **✅ Proven**, without
 reposting in later rounds or after restarting. It lists linked leaves at every depth in current breakdown
-order, followed by **Breakdown** (recorded credits on the parent and nested parents) and **Total**.
-Amounts use up to two decimals without trailing zeros, such as `1.5 AI credits`. All recorded runs count,
+order, followed by **Breakdown** (recorded costs on the parent and nested parents) and **Total**.
+Each row lists amounts by unit, such as `1.5 AI credits, 0.42 USD`. Rows with unreported costs
+show the number of unreported runs, and the total is marked `at least`. All recorded runs count,
 including failed attempts, retries and earlier runs of retained nodes; removed nodes are excluded.
 A parent proven again after a replan gets a new summary without changing its historical comments.
+
+The ledger records each run's reported cost in AI credits or USD, and input and output token counts
+when reported. Old ledger cost events still read as AI credits. The selected node's details in the
+Process pane show its amounts by unit and any unreported run count. Amounts in different units are
+never added together or converted.
 
 With overlap avoidance on, a ready leaf waits for overlapping work that is building, being checked,
 in review or landing on the same requirement branch. Workspaces with a shared landing branch also hold
@@ -284,8 +290,10 @@ Reset, restart and restore discard stale pages. Agent-run history remains comple
 A benchmark set is a JSON object with a `name` and an `entries` array. Each entry has a
 `repository` (local path, relative to the command's working directory, or a Git clone URL), a pinned
 `commit`, a `ticket` with `title`, `description` and `acceptanceCriteria`, a `category` (`small`,
-`cross-cutting`, `ui` or `harness-core`), and a `budget` in AI credits. Give an entry an `id` to refer
-to it from another entry's optional `blockedBy` list. All repetitions of a blocker finish before the
+`cross-cutting`, `ui` or `harness-core`), and a `budget`. A number such as `4.25` means AI credits.
+An object such as `{"amount": 2, "unit": "usd"}` sets an explicit unit (`aiCredits` or `usd`).
+Give an entry an `id` to refer to it from another entry's optional `blockedBy` list.
+All repetitions of a blocker finish before the
 dependent entry starts; changes from one replay aren't carried into another. See the
 [example set](Benchmarks/sample-app.json) based on the simulator's sample tickets.
 
@@ -299,8 +307,9 @@ swift build -c release
 ```
 
 `--runs` is the number of repetitions per entry (default 1). `--variant` is the pipeline every entry runs
-with, `relay` (default) or `single-owner`, whatever the harness or repo settings say. Invalid options, malformed sets (including unknown categories, missing or
-cyclic dependencies), and unsuitable output folders stop the command before replay starts.
+with, `relay` (default) or `single-owner`, whatever the harness or repo settings say. Invalid options,
+malformed sets (including unknown categories or budget units and missing or cyclic dependencies),
+and unsuitable output folders stop the command before replay starts.
 Unknown or modified harness builds are refused unless `--allow-modified` is set; the report records
 the build and the override.
 
@@ -310,15 +319,22 @@ remote trackers, fetches, pushes, or pull requests. A clone, pin, or readiness f
 for that entry; a failed baseline is reported as `baseline fails` and no ticket or agent run starts.
 Other entries still run. The benchmark opens only the designed breakdown, build, and review gates
 on behalf of the local login and records those approvals in the ledger. It never answers questions
-or sends a retry signal. No new run starts when the recorded cost reaches the entry's budget;
-in-flight work finishes and the report shows the real cost, even if it exceeds the budget.
+or sends a retry signal. A session's budget records an amount and a cost unit; budgets without a
+unit mean AI credits. Only costs reported in the budget's own unit count toward it. When that total
+reaches the budget, no new agent runs start; in-flight work finishes and the report shows the real
+cost, even if it exceeds the budget. The Policy pane lists runs with costs in other units as not
+covered by the budget. Amounts in different units are not converted or compared.
 
 `report.json` and `report.md` are written at the top of `--out`. Per entry run they show the
-baseline result, any setup or stop reason, budget, credits, and wall time. Per leaf they show
-whether it was proven and completed unattended, why it stopped, whether it is an integration-test
-child, its credits, agent runs, landing attempts, and run configuration fingerprints. Category and
-overall totals give leaves started, completions and their share, credits, and agent runs. A leaf
-counts as completed unattended only if it was proven within budget without needing a person.
+baseline result, any setup or stop reason, budget and unit, cost, and wall time. An entry row
+lists runs reporting costs outside its budget unit, even if they also reported costs in the budget unit.
+Per leaf the reports show whether it was proven and completed unattended, why it stopped,
+whether it is an integration-test
+child, its cost, agent runs, landing attempts, and run configuration fingerprints. Category and
+overall totals give leaves started, completions and their share, cost, and agent runs. All costs
+are kept per unit in JSON and shown with their units in Markdown (for example `16 AI credits, 0.42 USD`).
+A leaf counts as completed unattended only if it was proven before the entry reached its budget
+in the budget's own unit, without needing a person.
 Designed approvals, automatic infrastructure retries that recover, and quiet reruns don't count
 against it; open questions, safe stops, and unresolved escalations do.
 

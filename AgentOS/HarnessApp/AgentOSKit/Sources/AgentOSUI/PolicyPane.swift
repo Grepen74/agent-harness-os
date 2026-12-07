@@ -13,6 +13,10 @@ public struct PolicyPane: View {
         VStack(spacing: 0) {
             PaneHeader(title: "Policy", subtitle: "Harness settings are the limits; \(RepoConfig.path) may only tighten them.")
             List {
+                if let budget = model.state.benchmarkSession?.budget {
+                    PolicyBudgetSection(budget: budget, used: model.state.totalRecordedCosts[budget.unit, default: 0],
+                                        history: model.records)
+                }
                 if model.readiness != nil { configFile }
                 if let snippet = model.repoConfigOverrideSnippet {
                     Section("Selected repo override") {
