@@ -123,8 +123,9 @@ extension Reconciler {
                 try await publisher?.verificationStarted(requirement: root.identity, commit: commit)
             }
             try await workspace.prepareBuild(in: checkout)
-            output = try await recheckedQuietly(root, after: await checks.runChecks(in: checkout, only: nil),
-                                                in: checkout)
+            let log = agentLog(root, run)
+            output = try await recheckedQuietly(root, after: await checks.runChecks(in: checkout, only: nil, log: log),
+                                                in: checkout, log: log)
         } catch is CancellationError {
             // Stopped while waiting to check again: no result, so it shows as interrupted.
             if let directory { await workspace.removeSnapshot(directory) }
@@ -163,14 +164,15 @@ extension Reconciler {
 
     /// A failed check runs once more in full, like a landing's, with no other work on the machine: other agents' builds
     /// and tests may be what failed it. Only a second failure waits for a person.
-    private func recheckedQuietly(_ root: NodeState, after initial: CheckOutput, in checkout: URL) async throws
+    private func recheckedQuietly(_ root: NodeState, after initial: CheckOutput, in checkout: URL, log: URL?) async throws
         -> CheckOutput {
         guard !initial.passed else { return initial }
         quietLandings += 1
         defer { quietLandings -= 1 }
+        AgentLog.append("Failed: \(initial.summary)\nWaiting for other work to finish, then checking again.", to: log)
         await waitForOtherWork(than: root.id)
         try Task.checkCancellation()
-        let again = await checks.runChecks(in: checkout, only: nil)
+        let again = await checks.runChecks(in: checkout, only: nil, log: log)
         let summary = again.passed
             ? "passed when checked again with no other work running (the first check failed: \(initial.summary))"
             : again.summary

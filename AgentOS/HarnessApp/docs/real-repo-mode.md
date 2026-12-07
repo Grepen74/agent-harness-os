@@ -363,7 +363,9 @@ verification and the latest result of each check always stay.
 Each push and the pull request number and URL are recorded in the ledger. A push or publication error
 waits without automatic retries or agent rework: its error appears in a ticket comment and **Needs
 attention**. Fix it and add `harness:retry` to push again and open or update the same pull request, including
-when GitHub created it but its response was lost.
+when GitHub created it but its response was lost. Once `harness:retry` is accepted, the error leaves
+**Needs attention** and the ticket no longer shows *Needs input* while the harness verifies and publishes
+again; a new failure brings it back.
 
 With publishing on, every requirement commit the harness successfully pushes gets the GitHub commit
 status **`agentos/verified`**, posted to `POST repos/{owner}/{repo}/statuses/{sha}`. Its state describes
@@ -1250,7 +1252,8 @@ config-driven checks, the local tracker (project key `WORK`) and the repo's ledg
     ticket name the person who stopped it; no failed attempt is counted. Add `harness:retry` to resume.
   - **Log**: the agent's output, followed live. Copilot writes each step as it goes (only the decomposer
     runs with `-s`, since its answer is parsed). The file is kept, and the node's details list every agent
-    run with its log. Checks have no live log; theirs is recorded as evidence when they finish.
+    run with its log. A check run (a leaf's own tests, final verification) streams each command and its
+    output to its log too; the complete output is also recorded as evidence when it finishes.
   - **Changes**: what the worktree changed since it left the landing branch, committed or not, including new
     files. Read with `git --no-optional-locks`, so looking never takes the index lock from an agent.
   - **Finder** and **Xcode**: the worktree itself. Look, don't change: anything changed there is committed

@@ -108,7 +108,7 @@ struct RunRow: View {
                 .help("Stop this run and its child processes; add harness:retry to resume")
                 Button("Log") { if let log { shown = .log(title, log) } }
                     .disabled(log == nil)
-                    .help(log == nil ? "This run writes no log (checks record theirs as evidence when done)" : "Follow the agent's output live")
+                    .help(log == nil ? "This run writes no live log; its output is recorded as evidence when it finishes" : "Follow the run's output live")
                 Button("Changes") { shown = .changes(title, node.id) }
                     .disabled(worktree == nil)
                     .help("What the working copy changed so far, committed or not")

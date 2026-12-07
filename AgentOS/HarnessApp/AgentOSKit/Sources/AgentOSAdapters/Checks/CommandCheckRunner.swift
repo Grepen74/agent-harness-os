@@ -75,12 +75,18 @@ public struct CommandCheckRunner: CheckRunner {
     /// differently from the committed one, say) are put back afterwards: otherwise the checkout is no longer
     /// clean, and landing it stops. Files already changed before the checks are left alone.
     public func runChecks(in directory: URL, only suite: String?) async -> CheckOutput {
+        await runChecks(in: directory, only: suite, log: nil)
+    }
+
+    /// Each command and its output is appended to `live` as it runs, so the run's Log button can follow it.
+    public func runChecks(in directory: URL, only suite: String?, log live: URL?) async -> CheckOutput {
         let changedBefore = await Self.trackedChanges(in: directory)
-        let output = await runSteps(in: directory, only: suite)
+        let output = await runSteps(in: directory, only: suite, live: live)
         guard let changedBefore else { return output }
         // Not cancelled with the checks: the checkout is put back either way.
         let note = await Task { await Self.restoreTrackedFiles(changedSince: changedBefore, in: directory) }.value
         guard let note else { return output }
+        AgentLog.append(note, to: live)
         return CheckOutput(passed: output.passed, summary: output.summary, log: output.log + note + "\n",
                            failingTargets: output.failingTargets, failureKind: output.failureKind, checks: output.checks,
                            failureLocations: output.failureLocations)
@@ -115,8 +121,13 @@ public struct CommandCheckRunner: CheckRunner {
         return "Put back \(changed.count) tracked file(s) the checks changed, so the checkout stays as committed: \(files)"
     }
 
-    private func runSteps(in directory: URL, only suite: String?) async -> CheckOutput {
+    private func runSteps(in directory: URL, only suite: String?, live: URL?) async -> CheckOutput {
         var log = ""
+        /// Lines the harness adds itself; the commands' own output reaches `live` while they run.
+        func note(_ line: String) {
+            log += line
+            AgentLog.append(line, to: live)
+        }
         var completed: [CheckResult] = []
         var cleaned = false
         var pending = steps(only: suite)
@@ -125,8 +136,10 @@ public struct CommandCheckRunner: CheckRunner {
             let result: ProcessRunner.Result
             do {
                 let run: @Sendable (String) async throws -> (String, ProcessRunner.Result) = { [timeout, idleTimeout] command in
-                    (command, try await ProcessRunner.run("/bin/sh", ["-c", command], in: directory,
-                                                          timeout: timeout, idleTimeout: idleTimeout))
+                    AgentLog.append("$ \(command)\n", to: live)
+                    return (command, try await ProcessRunner.run("/bin/sh", ["-c", command], in: directory,
+                                                                 timeout: timeout, log: live, appendToLog: true,
+                                                                 idleTimeout: idleTimeout))
                 }
                 let (command, output) = if let simulators {
                     try await simulators.withSimulator(for: step.command, run)
@@ -137,7 +150,7 @@ public struct CommandCheckRunner: CheckRunner {
                 result = output
             } catch {
                 log += "$ \(step.command)\n"
-                log += "\(error)\n"
+                note("\(error)\n")
                 let summary = "\(step.name): could not run: \(error)"
                 return CheckOutput(passed: false, summary: summary, log: log,
                                    checks: completed + [CheckResult(name: step.name, passed: false, summary: summary)],
@@ -147,17 +160,17 @@ public struct CommandCheckRunner: CheckRunner {
             if !result.output.hasSuffix("\n") && !result.output.isEmpty { log += "\n" }
             if result.idleTimedOut {
                 let summary = "\(step.name) hung: no output for \(idleTimeout)"
-                log += summary + "\n"
+                note(summary + "\n")
                 return CheckOutput(passed: false, summary: summary, log: log, failureKind: .runnerCrash(signal: SIGKILL),
                                    checks: completed + [CheckResult(name: step.name, passed: false, summary: summary)],
                                    failureLocations: SwiftPMCheckRunner.failureLocations(in: result.output, checkout: directory))
             }
             guard result.status == 0 else {
-                log += "exit status \(result.status)\n"
+                note("exit status \(result.status)\n")
                 if !cleaned && Self.isStaleBuildFailure(result.output) {
                     cleaned = true
                     let removed = Self.removeBuildFolders(in: directory)
-                    log += "Possibly stale build output (link failure or test crash): removed \(removed.count) .build folder(s); running \(step.name) again.\n"
+                    note("Possibly stale build output (link failure or test crash): removed \(removed.count) .build folder(s); running \(step.name) again.\n")
                     pending.insert(step, at: 0)
                     continue
                 }
