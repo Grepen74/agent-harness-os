@@ -169,7 +169,7 @@ read from `main` only.
 | Landing batch size | 4; 1 lands one at a time | Choose from 1 through the current harness setting |
 | Avoid building overlapping work at the same time | On | Turn on, but not off |
 | Guesswork | `assume and report`: carry on and post assumptions; a leaf whose work rests on assumptions waits for a person to see its acceptance tests before build, even under `harness:go`. Guesses about what users observe (what to check, which screen, which behaviour) always stop the node; guesses about implementation don't. Other levels: `ask` (assumptions are questions too), `autonomous` (assumptions are posted, nothing waits) | Choose a stricter level (`agents.guesswork`) |
-| Pipeline | `relay`; the harness may allow `single-owner` | Require `relay` with `agents.pipeline`, but never enable `single-owner` on its own |
+| Pipeline | `relay` by default; select `single-owner` in Settings to allow it | Omit `agents.pipeline` to inherit the harness setting, or set it to `relay` to require relay. A request for `single-owner` is refused unless Settings already allows it |
 | Agent guard | `enforce` keeps guard decisions unchanged; `warn` turns denials into warnings; `off` suppresses guard decisions | Choose the same or a stricter mode with `agents.guard` (`off` < `warn` < `enforce`) |
 | Signals people may use (doc 05 §3) | All, including `harness:go` | Switch some off, e.g. `go` to force a breakdown review |
 | Required checks | Build + the leaf's tests on branch; all tests at landing | Add more (lint, snapshot tests…) |
