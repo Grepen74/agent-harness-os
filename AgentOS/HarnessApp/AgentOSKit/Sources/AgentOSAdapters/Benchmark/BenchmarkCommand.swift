@@ -44,7 +44,7 @@ public enum BenchmarkCommand {
                              harnessBuild: harnessBuild, allowModified: options.allowModified)
     }
 
-    private static func fileURL(_ path: String, in directory: URL) -> URL {
+    static func fileURL(_ path: String, in directory: URL) -> URL {
         let url = path.hasPrefix("/") ? URL(filePath: path, directoryHint: .checkFileSystem)
             : directory.appending(path: path, directoryHint: .checkFileSystem)
         return url.absoluteURL.standardizedFileURL

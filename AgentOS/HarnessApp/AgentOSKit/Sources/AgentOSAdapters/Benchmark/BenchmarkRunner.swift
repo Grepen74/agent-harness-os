@@ -100,7 +100,7 @@ public struct BenchmarkRunner: Sendable {
             }
         }
         let report = BenchmarkReport.build(from: runs, allowModified: plan.allowModified,
-                                           harnessBuild: plan.harnessBuild, setName: plan.set.name)
+                                           harnessBuild: plan.harnessBuild, setIdentity: .init(set: plan.set))
         try report.write(to: output)
         return report
     }

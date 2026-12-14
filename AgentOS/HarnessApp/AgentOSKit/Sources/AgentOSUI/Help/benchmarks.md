@@ -7,6 +7,19 @@ prompts, the pipeline or policy, and you measure the change instead of guessing.
 Benchmarks run from the command line with `agentos bench`, not from this app. They never touch your
 repositories' harness storage, your tracker, or GitHub.
 
+## Compare existing reports
+
+```sh
+.build/release/agentos bench compare baseline/report.json candidate/report.json [--out comparison.md]
+```
+
+The comparison prints Markdown unless you give `--out` with a new filename. It refuses reports without
+set identity, with different set names, entry counts, pinned commits or tickets in set order, or with
+different numbers of runs per entry. Replay reports that lack set identity with a newer `agentos`.
+
+For each entry it shows the share of runs on each side that passed the baseline and completed every
+started leaf unattended. The candidate wins with a higher share, loses with a lower share, or ties.
+
 ## What you need
 
 - **A clean checkout of this harness repository.** The `agentos` build records the harness's source commit.

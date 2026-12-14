@@ -50,13 +50,13 @@ extension BenchmarkReport {
               RunCostUnit.formatTotals(totals.costs), String(totals.agentRuns)]])
     }
 
-    private static func table(_ headings: [String], _ rows: [[String]]) -> String {
+    static func table(_ headings: [String], _ rows: [[String]]) -> String {
         ([headings, headings.map { _ in "---" }] + rows)
             .map { "| " + $0.map(escape).joined(separator: " | ") + " |" }
             .joined(separator: "\n")
     }
 
-    private static func escape(_ text: String) -> String {
+    static func escape(_ text: String) -> String {
         text.replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "|", with: "\\|")
             .components(separatedBy: .newlines).joined(separator: " ")

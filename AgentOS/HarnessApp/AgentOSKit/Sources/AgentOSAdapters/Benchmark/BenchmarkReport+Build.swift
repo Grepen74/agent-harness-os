@@ -2,18 +2,18 @@ import AgentOSCore
 
 extension BenchmarkReport {
     public static func build(from runs: [EntryRun], allowModified: Bool, harnessBuild: HarnessBuild) -> BenchmarkReport {
-        build(from: runs, allowModified: allowModified, harnessBuild: harnessBuild, setName: nil)
+        build(from: runs, allowModified: allowModified, harnessBuild: harnessBuild, setIdentity: nil)
     }
 
     static func build(from runs: [EntryRun], allowModified: Bool, harnessBuild: HarnessBuild,
-                      setName: String?) -> BenchmarkReport {
+                      setIdentity: SetIdentity?) -> BenchmarkReport {
         var configurationParts: [String: RunConfigurationParts] = [:]
         let scored = runs.map { score($0, configurationParts: &configurationParts) }
         let categories = Category.allCases.map { category in
             CategoryTotals(category: category, totals: totals(for: scored.filter { $0.entry.category == category }))
         }
         return BenchmarkReport(harnessBuild: harnessBuild, allowModified: allowModified,
-                               setName: setName, configurationParts: configurationParts,
+                               setName: setIdentity?.name, setIdentity: setIdentity, configurationParts: configurationParts,
                                entryRuns: scored.map(\.entry), categories: categories, overall: totals(for: scored))
     }
 

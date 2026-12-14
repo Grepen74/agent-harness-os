@@ -347,6 +347,21 @@ in the budget's own unit, without needing a person.
 Designed approvals, automatic infrastructure retries that recover, and quiet reruns don't count
 against it; open questions, safe stops, and unresolved escalations do.
 
+### Compare two benchmark reports
+
+```sh
+.build/release/agentos bench compare baseline/report.json candidate/report.json [--out comparison.md]
+```
+
+The command prints Markdown to standard output unless you give `--out`, which must name a new file.
+Both reports must record their set identity, with the same set name, number of entries, pinned commits,
+and tickets (title, description, and acceptance criteria) in set order. Each entry must have the same
+number of runs on both sides. If an older report lacks set identity, replay the set with a newer `agentos`.
+
+For each entry, the table shows the share of baseline and candidate runs that completed unattended.
+A run counts only if its baseline passed and every leaf it started completed unattended. The candidate
+wins with a higher share, loses with a lower share, and ties if the shares are equal.
+
 ### File-backed ledger benchmark
 
 The explicitly opt-in Swift Testing benchmark lives in

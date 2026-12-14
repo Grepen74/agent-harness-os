@@ -23,6 +23,22 @@ public struct BenchmarkReport: Codable, Sendable {
         public let ticket: BenchmarkTicket
     }
 
+    public struct SetIdentity: Codable, Sendable {
+        public struct Entry: Codable, Sendable {
+            public let id: String?
+            public let commit: String
+            public let ticket: BenchmarkTicket
+        }
+
+        public let name: String
+        public let entries: [Entry]
+
+        init(set: BenchmarkSet) {
+            name = set.name
+            entries = set.entries.map { Entry(id: $0.id, commit: $0.commit, ticket: $0.ticket) }
+        }
+    }
+
     public struct Entry: Sendable {
         public let id: String
         public let title: String
@@ -126,6 +142,7 @@ public struct BenchmarkReport: Codable, Sendable {
     public let harnessBuild: HarnessBuild
     public let allowModified: Bool
     public let setName: String?
+    public let setIdentity: SetIdentity?
     public let configurationParts: [String: RunConfigurationParts]?
     public let entryRuns: [EntryResult]
     public var entries: [EntryResult] { entryRuns }
