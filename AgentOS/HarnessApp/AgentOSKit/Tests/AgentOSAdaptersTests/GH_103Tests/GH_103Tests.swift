@@ -113,7 +113,8 @@ struct GH_103Tests {
             #expect(node.phase == .ready)
             #expect(comments.contains("change review findings:"))
             #expect(comments.contains("Return the missing validation error"))
-            #expect(comments.contains("harness:retry"))
+            #expect(comments.contains("Sent back to the implementer"))
+            #expect(!comments.contains("harness:retry"))
         } else {
             #expect(node.awaitingHumanReview)
             #expect(await f.ledger.workingState().status(of: node) == "In review")

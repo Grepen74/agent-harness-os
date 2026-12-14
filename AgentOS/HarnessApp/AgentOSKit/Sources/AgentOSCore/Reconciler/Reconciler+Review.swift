@@ -156,6 +156,9 @@ extension Reconciler {
         let singleOwner = policy.pipeline == .singleOwner
         let testProblems = stage == .change && !(result.testFindings ?? []).isEmpty
         let escalated = failures.count >= policy.review.maxRounds && !converging && (singleOwner || !testProblems)
+        // The implementer may not change the ticket's acceptance tests: problems in them go to the test author.
+        let toTestAuthor = !singleOwner && (stage == .acceptanceTests || (result.testFindings != nil && !escalated))
+        let writer = singleOwner ? "owner" : toTestAuthor ? "test author" : "implementer"
         let findings = result.allFindings.joined(separator: "\n")
         // Each round repeats the earlier findings still unfixed, so only the last round's are open.
         let earlier = failures.dropLast().flatMap(\.result.allFindings)
@@ -171,9 +174,8 @@ extension Reconciler {
             : "\(stage.rawValue) review findings:\n\(findings)\n"
                 + (converging ? "Review round \(failures.count) of at most \(Self.convergingRoundLimit(policy.review.maxRounds)): "
                     + "every earlier finding was fixed and no more new ones were found than in the round before, so it carries on.\n" : "")
-                + "Comment with guidance, then add harness:retry."
-        // The implementer may not change the ticket's acceptance tests: problems in them go to the test author.
-        let toTestAuthor = !singleOwner && (stage == .acceptanceTests || (result.testFindings != nil && !escalated))
+                + "Sent back to the \(writer), whose next run starts on its own with these findings. Nothing to do now; "
+                + "a comment with guidance reaches the runs that start after it."
         var keptImplementation: [String] = []
         if stage == .change, toTestAuthor, let directory {
             // The implementation may be fine: the implementer continues from it once the tests are fixed.
@@ -209,7 +211,6 @@ extension Reconciler {
         } else {
             await tracker.comment(on: node.ticket, reason)
         }
-        let writer = singleOwner ? "owner" : toTestAuthor ? "test author" : "implementer"
         return "\(node.displayName) review findings → \(escalated ? "Needs human" : writer)"
     }
 
