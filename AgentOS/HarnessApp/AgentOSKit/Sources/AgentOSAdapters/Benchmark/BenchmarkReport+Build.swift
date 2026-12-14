@@ -2,11 +2,18 @@ import AgentOSCore
 
 extension BenchmarkReport {
     public static func build(from runs: [EntryRun], allowModified: Bool, harnessBuild: HarnessBuild) -> BenchmarkReport {
-        let scored = runs.map(score)
+        build(from: runs, allowModified: allowModified, harnessBuild: harnessBuild, setName: nil)
+    }
+
+    static func build(from runs: [EntryRun], allowModified: Bool, harnessBuild: HarnessBuild,
+                      setName: String?) -> BenchmarkReport {
+        var configurationParts: [String: RunConfigurationParts] = [:]
+        let scored = runs.map { score($0, configurationParts: &configurationParts) }
         let categories = Category.allCases.map { category in
             CategoryTotals(category: category, totals: totals(for: scored.filter { $0.entry.category == category }))
         }
         return BenchmarkReport(harnessBuild: harnessBuild, allowModified: allowModified,
+                               setName: setName, configurationParts: configurationParts,
                                entryRuns: scored.map(\.entry), categories: categories, overall: totals(for: scored))
     }
 
@@ -15,7 +22,7 @@ extension BenchmarkReport {
         let agentRuns: Int
     }
 
-    private static func score(_ run: EntryRun) -> ScoredRun {
+    private static func score(_ run: EntryRun, configurationParts: inout [String: RunConfigurationParts]) -> ScoredRun {
         let history = BenchmarkLedgerHistory(records: run.ledger)
         let budget = RunBudget(amount: run.entry.budget, unit: run.entry.budgetUnit)
         let overBudget = history.costs[budget.unit, default: 0] >= budget.amount
@@ -31,7 +38,7 @@ extension BenchmarkReport {
             if nodes.isEmpty {
                 if let root = state.roots.first {
                     leaves = [leaf(root, in: state, history: history, budget: budget,
-                                   overBudget: overBudget, proven: false)]
+                                   overBudget: overBudget, proven: false, configurationParts: &configurationParts)]
                 } else {
                     let reason = run.reason ?? state.safeStop ?? "No requirement recorded"
                     leaves = [Leaf(nodeID: run.entry.id, ticket: run.entry.id, title: run.entry.title,
@@ -42,7 +49,7 @@ extension BenchmarkReport {
             } else {
                 leaves = nodes.map {
                     leaf($0, in: state, history: history, budget: budget, overBudget: overBudget,
-                         proven: $0.phase == .proven)
+                         proven: $0.phase == .proven, configurationParts: &configurationParts)
                 }
             }
         case .failed:
@@ -60,12 +67,14 @@ extension BenchmarkReport {
                                 runsNotCoveredByBudget: history.runsNotCovered(by: budget.unit),
                                 overBudget: overBudget, wallTime: run.wallTime, leaves: leaves,
                                 repository: run.repository, storage: run.storage, baselinePassed: baselinePassed,
-                                reason: run.reason ?? (baselinePassed == true ? (overBudget ? "over budget" : nil) : baseline))
+                                reason: run.reason ?? (baselinePassed == true ? (overBudget ? "over budget" : nil) : baseline),
+                                setEntry: run.entry.setEntry)
         return ScoredRun(entry: entry, agentRuns: history.agentRuns)
     }
 
     private static func leaf(_ node: NodeState, in state: WorkingState, history: BenchmarkLedgerHistory,
-                             budget: RunBudget, overBudget: Bool, proven: Bool) -> Leaf {
+                             budget: RunBudget, overBudget: Bool, proven: Bool,
+                             configurationParts: inout [String: RunConfigurationParts]) -> Leaf {
         let work = history.nodes[node.id]
         let withinBudgetAtProof = work?.costsAtProof.map { $0[budget.unit, default: 0] < budget.amount } == true
         let completed = proven && work?.stoppedForPerson == false && withinBudgetAtProof
@@ -80,7 +89,11 @@ extension BenchmarkReport {
             reason = ([status] + details + [state.safeStop].compactMap { $0 }).joined(separator: ": ")
         }
         let runs = work?.agentRuns ?? []
-        let fingerprints = Set(runs.compactMap { state.runConfigurations[$0]?.fingerprint }).sorted()
+        let configurations = runs.compactMap { state.runConfigurations[$0] }
+        for configuration in configurations {
+            configurationParts[configuration.fingerprint] = configuration.parts
+        }
+        let fingerprints = Set(configurations.map(\.fingerprint)).sorted()
         return Leaf(nodeID: node.id, ticket: node.ticket, title: node.spec.title, proven: proven,
                     completedUnattended: completed, stopReason: reason, integration: node.spec.integration,
                     costs: node.recordedCosts, agentRuns: runs.count, landingAttempts: work?.landingAttempts ?? 0,

@@ -336,6 +336,12 @@ whether it is an integration-test
 child, its cost, agent runs, landing attempts, and run configuration fingerprints. Category and
 overall totals give leaves started, completions and their share, cost, and agent runs. All costs
 are kept per unit in JSON and shown with their units in Markdown (for example `16 AI credits, 0.42 USD`).
+
+The JSON report also records the benchmark set's name and each entry's original position, optional ID,
+repository, pinned commit, and ticket (title, description, and acceptance criteria). It maps each leaf
+fingerprint to its recorded configuration parts: harness build, effective policy, role, model, effort,
+agent runtime name and version, and pipeline variant.
+
 A leaf counts as completed unattended only if it was proven before the entry reached its budget
 in the budget's own unit, without needing a person.
 Designed approvals, automatic infrastructure retries that recover, and quiet reruns don't count

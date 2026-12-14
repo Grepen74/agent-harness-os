@@ -127,6 +127,9 @@ Benchmarks use the default harness settings. The app's Settings window doesn't a
   unattended, stop reason, whether it is an integration-test child, cost, agent runs, landing attempts and
   configuration fingerprints.
 
+The JSON report also records the benchmark set's name and each entry's original position, optional ID,
+repository, pinned commit, and ticket (title, description, and acceptance criteria).
+
 **Completed unattended** means the leaf was proven before the entry reached its budget (in the budget's own
 unit) without needing a person. Designed gate approvals, automatic infrastructure retries that recover, and
 quiet reruns don't count against it. Open questions, safe stops and unresolved escalations do.
@@ -146,8 +149,8 @@ amount, unit and use, and lists runs whose costs aren't covered by it.
 When each agent run starts, the ledger records its configuration: the harness build (commit, *modified* or
 *unknown*), the effective policy affecting agents (never tokens or account names), role, model, reasoning
 effort, agent runtime and version (for example `copilot` and its `copilot --version`), and the pipeline
-variant. A SHA-256 fingerprint of these parts identifies matching configurations, and the report lists each
-leaf's fingerprints.
+variant. A SHA-256 fingerprint of these parts identifies matching configurations. The report lists each
+leaf's fingerprints, and `report.json` maps each listed fingerprint to its recorded configuration parts.
 
 In the app, the **Ledger** pane shows them as `run-… configuration <fingerprint>: harness …, copilot …, relay`.
 

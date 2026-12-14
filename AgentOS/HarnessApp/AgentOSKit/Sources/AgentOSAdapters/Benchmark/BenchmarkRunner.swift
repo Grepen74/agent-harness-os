@@ -87,8 +87,11 @@ public struct BenchmarkRunner: Sendable {
             guard let category = BenchmarkReport.Category(rawValue: entry.category) else {
                 throw BenchmarkInputError("Unknown benchmark category '\(entry.category)'.")
             }
+            let identity = BenchmarkReport.SetEntry(position: index + 1, id: entry.id, repository: entry.repository,
+                                                    commit: entry.commit, ticket: entry.ticket)
             let row = BenchmarkReport.Entry(id: entry.id ?? "entry-\(index + 1)", title: entry.ticket.title,
-                                            category: category, budget: entry.budget, budgetUnit: entry.budgetUnit)
+                                            category: category, budget: entry.budget, budgetUnit: entry.budgetUnit,
+                                            setEntry: identity)
             for repetition in 1...plan.runs {
                 try Task.checkCancellation()
                 let folder = output.appending(path: "entry-\(index + 1)-run-\(repetition)", directoryHint: .isDirectory)
@@ -96,7 +99,8 @@ public struct BenchmarkRunner: Sendable {
                     entry, row: row, repetition: repetition, source: sources[index].argument, folder: folder, plan: plan))
             }
         }
-        let report = BenchmarkReport.build(from: runs, allowModified: plan.allowModified, harnessBuild: plan.harnessBuild)
+        let report = BenchmarkReport.build(from: runs, allowModified: plan.allowModified,
+                                           harnessBuild: plan.harnessBuild, setName: plan.set.name)
         try report.write(to: output)
         return report
     }
