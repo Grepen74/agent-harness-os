@@ -1,3 +1,4 @@
+import AgentOSUI
 import SwiftUI
 
 /// The app's windows. At launch: the welcome window, plus any repository windows macOS restores.
@@ -6,6 +7,7 @@ struct AgentOSHarnessApp: App {
     @NSApplicationDelegateAdaptor(HarnessLifecycle.self) private var lifecycle
     static let welcomeID = "welcome"
     static let simulatorID = "simulator"
+    static let helpID = "help"
     @State private var settings = SettingsModel()
     @State private var simulator = Simulator()
 
@@ -17,6 +19,7 @@ struct AgentOSHarnessApp: App {
         .commands {
             AppCommands()
             HarnessMoveCommands()
+            HelpCommands()
         }
 
         // One window per repo (File → Open Repository…).
@@ -31,6 +34,13 @@ struct AgentOSHarnessApp: App {
                 .environment(simulator.model.view)
                 .frame(minWidth: 1200, minHeight: 700)
         }
+        .defaultLaunchBehavior(.suppressed)
+
+        // Only when asked for (Help → AgentOS Help).
+        Window("AgentOS Help", id: Self.helpID) {
+            HelpView().frame(minWidth: 760, minHeight: 520)
+        }
+        .defaultSize(width: 1000, height: 760)
         .defaultLaunchBehavior(.suppressed)
 
         Settings {

@@ -27,7 +27,9 @@ let package = Package(
         // The simulated world: generated monorepo, mock external system, scripted agents, demo content.
         .target(name: "AgentOSSimulation", dependencies: ["AgentOSCore", "AgentOSAdapters"]),
         // SwiftUI panes shared by every kind of window: tracker, work tree, ledger.
-        .target(name: "AgentOSUI", dependencies: ["AgentOSCore", .product(name: "MarkdownUI", package: "swift-markdown-ui")]),
+        // Help pages are Markdown files in Sources/AgentOSUI/Help, shown in the app's help window.
+        .target(name: "AgentOSUI", dependencies: ["AgentOSCore", .product(name: "MarkdownUI", package: "swift-markdown-ui")],
+                resources: [.copy("Help")]),
         // Headless demo runner.
         .executableTarget(
             name: "agentos",
