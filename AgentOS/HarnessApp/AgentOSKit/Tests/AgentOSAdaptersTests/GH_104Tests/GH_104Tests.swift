@@ -52,7 +52,7 @@ struct GH_104Tests {
         #expect(rejected.landedCommit == nil)
         #expect(rejected.latestReviewFeedback?.contains(ReviewerFake.finding) == true)
         #expect(await f.tracker.comments(on: rejected.ticket).contains {
-            $0.contains(ReviewerFake.finding) && $0.contains("harness:retry")
+            $0.contains(ReviewerFake.finding) && $0.contains("Sent back to the implementer")
         })
         #expect(!(await f.workspace.applied).contains(rejected.id))
         try await f.expectPassingBatch([f.ids[0], f.ids[2]])
