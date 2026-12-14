@@ -1223,7 +1223,8 @@ config-driven checks, the local tracker (project key `WORK`) and the repo's ledg
   work; nor does `origin/<default branch>` moving to a commit the harness's own fetch brought in. Worktrees share all of these with your repo. Nor do the GitHub Copilot app's checkpoint refs
   (`refs/copilot/checkpoints/`): the app saves one after each turn of a session working in any worktree of the repo,
   and they move no branch, tag, config or hook; other refs under `refs/copilot/` still count. Any change escalates the leaf instead of retrying it, naming what
-  changed; if it was you (e.g. you fetched meanwhile), add `harness:retry`. When agents ran side by side,
+  changed. A fetch or push from another worktree can also move a shared ref. If you recognize the change,
+  let that Git work finish, then add `harness:retry`. When agents ran side by side,
   the change can't be pinned on one: each of them is escalated and names the others it ran with.
 - **Parallel work.** Up to *max parallel agents* nodes take their step at the same time (breakdown,
   tests, build, pre-check), each in its own worktree. A round starts steps and returns without waiting
@@ -1337,6 +1338,8 @@ replies and attach the hook for that run only. The Copilot adapter uses `preTool
 `agentos guard --tool copilot --run <manifest>`. The hook configuration and write-scope manifest
 live in harness storage, not in the worktree or the person's `$COPILOT_HOME` (normally `~/.copilot`).
 The macOS app bundles the helper; the terminal harness uses its own `agentos` executable.
+Copilot's `apply_patch` calls are checked against the same write scope whether the CLI sends raw
+patch text or wraps it in an arguments object.
 
 | Rule | Why it applies |
 |---|---|

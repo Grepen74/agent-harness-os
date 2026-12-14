@@ -64,7 +64,12 @@ public struct CopilotHookAdapter: AgentToolHookAdapter {
             case "view", "read", "glob", "grep", "bash", "powershell", "shell", "edit", "write", "replace",
                  "multiedit", "str_replace_editor", "create", "delete", "move", "apply_patch":
                 if let string = try? fields.decode(String.self, forKey: .toolArgs) {
-                    toolArgs = try JSONDecoder().decode(Arguments.self, from: Data(string.utf8))
+                    if toolName == "apply_patch",
+                       string.split(maxSplits: 1, whereSeparator: \.isNewline).first == "*** Begin Patch" {
+                        toolArgs = Arguments(patch: string)
+                    } else {
+                        toolArgs = try JSONDecoder().decode(Arguments.self, from: Data(string.utf8))
+                    }
                 } else {
                     toolArgs = try fields.decodeIfPresent(Arguments.self, forKey: .toolArgs)
                 }
@@ -74,12 +79,12 @@ public struct CopilotHookAdapter: AgentToolHookAdapter {
     }
 
     private struct Arguments: Decodable {
-        let path: String?
-        let file_path: String?
-        let destination: String?
-        let command: String?
-        let patch: String?
-        let input: String?
+        var path: String?
+        var file_path: String?
+        var destination: String?
+        var command: String?
+        var patch: String?
+        var input: String?
     }
 
     private struct Reply: Encodable {
