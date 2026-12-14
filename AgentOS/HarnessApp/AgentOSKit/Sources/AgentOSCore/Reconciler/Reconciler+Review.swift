@@ -66,6 +66,10 @@ extension Reconciler {
             brokenTestReports: reports, clarifications: await reviewClarifications(for: node.id),
             approvedTestUpdates: node.approvedTestUpdates, testFiles: node.recordedTests?.files,
             checkResults: results)
+        // Record the reviewer without starting a second workflow claim on the same node.
+        let reviewRun = Self.newRunID()
+        try await write(node.id, by: .reconciler,
+                        agentConfiguration(reviewRun, role: .reviewer, settings: team.runSettings?(.reviewer)))
         var result = try await recordingGuardHits(node.id, run: run) {
             try await watchingUserGitState(node, run: run) { try await reviewer.review(request) }
         }.result.get()
@@ -109,7 +113,7 @@ extension Reconciler {
             return review.result.followUps ?? []
         })
         try await write(node.id, by: .reconciler, [.reviewRecorded(ReviewRecord(
-            stage: stage, result: result, commit: context.commit, uiEvidence: context.uiEvidence))])
+            stage: stage, result: result, commit: context.commit, uiEvidence: context.uiEvidence, run: reviewRun))])
         // Later rounds and re-reviews often repeat a follow-up: the ticket gets each one once.
         if let followUps = result.followUps?.filter({ !reported.contains($0) }), !followUps.isEmpty {
             await tracker.comment(on: node.ticket, "📝 The \(stage.rawValue) review noted follow-ups. They don't block this "

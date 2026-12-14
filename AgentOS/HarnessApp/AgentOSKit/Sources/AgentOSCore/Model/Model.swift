@@ -57,6 +57,7 @@ public enum AgentRole: String, Codable, Sendable, CaseIterable {
     /// Reads why a ticket went to a person and suggests what to do; never changes the work.
     case diagnoser
     case owner
+    case reviewer
 
     /// For people: "test author" rather than "testAuthor".
     public var title: String { self == .testAuthor ? "test author" : rawValue }
