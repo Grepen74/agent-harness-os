@@ -1,0 +1,19 @@
+GH-216 Pipeline snapshot check
+
+The scratch runner hosted the app's SettingsView and the shared PolicyPane in AppKit windows.
+Each window was visible after opening and no longer visible after closing. Images were rendered
+in-process through the shared RenderedUI helper, not captured from the screen.
+
+The baseline restores the pre-pipeline presentation from the parent of 5db3abb: no picker in
+Settings and no Pipeline row supplied to the Policy pane. Unrelated current settings are unchanged.
+
+settings-before: opened, rendered, and closed; no Pipeline picker.
+settings-after: opened, rendered, and closed; Pipeline picker shows relay.
+pipeline-choices: opened, rendered, and closed; segmented picker shows relay and single-owner.
+policy-before: opened, rendered, and closed; no Pipeline row.
+policy-refused: opened, rendered, and closed; relay, source harness, single-owner request refused.
+policy-repo: opened, rendered, and closed; relay, source repo.
+policy-inherited: opened, rendered, and closed; single-owner, source harness.
+
+All Pipeline snapshot checks passed. The GH_216Tests acceptance suite also passed all 8 tests,
+including its rendered picker and Policy pane assertions.

@@ -1,0 +1,16 @@
+{
+  "snapshotPaths": [
+    ".agentos-ui-evidence/settings-before.png",
+    ".agentos-ui-evidence/settings-after.png",
+    ".agentos-ui-evidence/pipeline-choices.png",
+    ".agentos-ui-evidence/policy-before.png",
+    ".agentos-ui-evidence/policy-refused.png",
+    ".agentos-ui-evidence/policy-repo.png",
+    ".agentos-ui-evidence/policy-inherited.png",
+    ".agentos-ui-evidence/snapshot-check.txt"
+  ],
+  "windowsOpened": true,
+  "windowsClosed": true,
+  "beforeScreenshot": ".agentos-ui-evidence/policy-before.png",
+  "afterScreenshot": ".agentos-ui-evidence/policy-refused.png"
+}
