@@ -336,10 +336,47 @@ whether it is an integration-test
 child, its cost, agent runs, landing attempts, and run configuration fingerprints. Category and
 overall totals give leaves started, completions and their share, cost, and agent runs. All costs
 are kept per unit in JSON and shown with their units in Markdown (for example `16 AI credits, 0.42 USD`).
+
+The JSON report also records the benchmark set's name and each entry's original position, optional ID,
+repository, pinned commit, and ticket (title, description, and acceptance criteria). It maps each leaf
+fingerprint to its recorded configuration parts: harness build, effective policy, role, model, effort,
+agent runtime name and version, and pipeline variant.
+
 A leaf counts as completed unattended only if it was proven before the entry reached its budget
 in the budget's own unit, without needing a person.
 Designed approvals, automatic infrastructure retries that recover, and quiet reruns don't count
 against it; open questions, safe stops, and unresolved escalations do.
+
+### Compare two benchmark reports
+
+```sh
+.build/release/agentos bench compare baseline/report.json candidate/report.json [--out comparison.md]
+```
+
+The command prints Markdown to standard output unless you give `--out`, which must name a new file.
+Both reports must record their set identity, with the same set name, number of entries, pinned commits,
+and tickets (title, description, and acceptance criteria) in set order. Each entry must have the same
+number of runs on both sides. If an older report lacks set identity, replay the set with a newer `agentos`.
+
+For each entry, the table shows the share of baseline and candidate runs that completed unattended.
+A run counts only if its baseline passed and every leaf it started completed unattended. The candidate
+wins with a higher share, loses with a lower share, and ties if the shares are equal.
+
+The **Regressions** section comes first and lists entries whose candidate share is lower, or says no
+entry regressed. The **Configuration differences** section shows the distinct values on each side for
+each changed part: harness build, policy keys, role, model, effort, agent runtime name and version, and
+pipeline variant. If the recorded values match, it says the configurations are the same.
+
+Per category and overall, the comparison sums both sides' leaves completed unattended across all runs
+and shows the difference (candidate minus baseline). It also shows each side's cost by unit, agent runs,
+and landing attempts.
+
+The verdict directly below the heading is **better** if the candidate completes more leaves unattended
+overall and fewer in no category, or if it matches every category's count and costs at least 10% less
+overall. The cost rule applies only when both sides record costs in the same single unit. Otherwise the
+comparison explains why the rule doesn't apply and shows the recorded amounts separately, without conversion.
+The verdict is **worse** if the candidate completes fewer leaves unattended overall, and
+**not shown to be better** in all other cases.
 
 ### File-backed ledger benchmark
 

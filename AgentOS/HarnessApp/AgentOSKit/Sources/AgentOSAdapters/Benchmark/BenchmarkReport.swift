@@ -15,19 +15,46 @@ public struct BenchmarkReport: Codable, Sendable {
         case setupFailed(reason: String)
     }
 
+    public struct SetEntry: Codable, Sendable {
+        public let position: Int
+        public let id: String?
+        public let repository: String
+        public let commit: String
+        public let ticket: BenchmarkTicket
+    }
+
+    public struct SetIdentity: Codable, Sendable {
+        public struct Entry: Codable, Sendable {
+            public let id: String?
+            public let commit: String
+            public let ticket: BenchmarkTicket
+        }
+
+        public let name: String
+        public let entries: [Entry]
+
+        init(set: BenchmarkSet) {
+            name = set.name
+            entries = set.entries.map { Entry(id: $0.id, commit: $0.commit, ticket: $0.ticket) }
+        }
+    }
+
     public struct Entry: Sendable {
         public let id: String
         public let title: String
         public let category: Category
         public let budget: Double
         public let budgetUnit: RunCostUnit
+        public let setEntry: SetEntry?
 
-        public init(id: String, title: String, category: Category, budget: Double, budgetUnit: RunCostUnit = .aiCredits) {
+        public init(id: String, title: String, category: Category, budget: Double, budgetUnit: RunCostUnit = .aiCredits,
+                    setEntry: SetEntry? = nil) {
             self.id = id
             self.title = title
             self.category = category
             self.budget = budget
             self.budgetUnit = budgetUnit
+            self.setEntry = setEntry
         }
     }
 
@@ -71,6 +98,7 @@ public struct BenchmarkReport: Codable, Sendable {
         public let storage: URL?
         public let baselinePassed: Bool?
         public let reason: String?
+        public let setEntry: SetEntry?
         public var aiCredits: Double { costs[.aiCredits, default: 0] }
         public var runIndex: Int { runNumber }
     }
@@ -113,6 +141,9 @@ public struct BenchmarkReport: Codable, Sendable {
 
     public let harnessBuild: HarnessBuild
     public let allowModified: Bool
+    public let setName: String?
+    public let setIdentity: SetIdentity?
+    public let configurationParts: [String: RunConfigurationParts]?
     public let entryRuns: [EntryResult]
     public var entries: [EntryResult] { entryRuns }
     public let categories: [CategoryTotals]
@@ -140,6 +171,7 @@ extension BenchmarkReport.EntryResult {
         storage = try fields.decodeIfPresent(URL.self, forKey: .storage)
         baselinePassed = try fields.decodeIfPresent(Bool.self, forKey: .baselinePassed)
         reason = try fields.decodeIfPresent(String.self, forKey: .reason)
+        setEntry = try fields.decodeIfPresent(BenchmarkReport.SetEntry.self, forKey: .setEntry)
     }
 }
 

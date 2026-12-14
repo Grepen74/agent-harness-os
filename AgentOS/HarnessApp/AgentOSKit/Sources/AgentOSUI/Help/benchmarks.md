@@ -7,6 +7,25 @@ prompts, the pipeline or policy, and you measure the change instead of guessing.
 Benchmarks run from the command line with `agentos bench`, not from this app. They never touch your
 repositories' harness storage, your tracker, or GitHub.
 
+## Compare existing reports
+
+```sh
+.build/release/agentos bench compare baseline/report.json candidate/report.json [--out comparison.md]
+```
+
+The output is Markdown; `--out` writes it to a new file. Reports must match in set name, tickets and pinned
+commits in set order, and runs per entry. Replay reports without set identity with a newer `agentos`.
+
+Entries win, lose or tie by the share of runs that passed the baseline and completed every leaf unattended.
+Regressions come first. The comparison lists each side's changed configuration values or says they match.
+Per category and overall it totals unattended leaf completions across all runs, with the candidate-minus-baseline
+difference and each side's cost by unit, agent runs, and landing attempts.
+
+The verdict is **better** with more unattended completions overall and no category declines, or with equal
+counts in every category and at least 10% lower overall cost. This cost rule requires both sides to use the same
+single unit; otherwise the report explains why it cannot apply and shows costs without conversion.
+Fewer completions overall is **worse**; all other results are **not shown to be better**.
+
 ## What you need
 
 - **A clean checkout of this harness repository.** The `agentos` build records the harness's source commit.
@@ -127,6 +146,9 @@ Benchmarks use the default harness settings. The app's Settings window doesn't a
   unattended, stop reason, whether it is an integration-test child, cost, agent runs, landing attempts and
   configuration fingerprints.
 
+The JSON report also records the benchmark set's name and each entry's original position, optional ID,
+repository, pinned commit, and ticket (title, description, and acceptance criteria).
+
 **Completed unattended** means the leaf was proven before the entry reached its budget (in the budget's own
 unit) without needing a person. Designed gate approvals, automatic infrastructure retries that recover, and
 quiet reruns don't count against it. Open questions, safe stops and unresolved escalations do.
@@ -146,8 +168,8 @@ amount, unit and use, and lists runs whose costs aren't covered by it.
 When each agent run starts, the ledger records its configuration: the harness build (commit, *modified* or
 *unknown*), the effective policy affecting agents (never tokens or account names), role, model, reasoning
 effort, agent runtime and version (for example `copilot` and its `copilot --version`), and the pipeline
-variant. A SHA-256 fingerprint of these parts identifies matching configurations, and the report lists each
-leaf's fingerprints.
+variant. A SHA-256 fingerprint of these parts identifies matching configurations. The report lists each
+leaf's fingerprints, and `report.json` maps each listed fingerprint to its recorded configuration parts.
 
 In the app, the **Ledger** pane shows them as `run-… configuration <fingerprint>: harness …, copilot …, relay`.
 

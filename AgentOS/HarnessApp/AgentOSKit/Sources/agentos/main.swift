@@ -20,6 +20,7 @@ let usage = """
                                            run Copilot agents on the repo's local tracker until nothing is left
                                            to do without a human; proven work lands on requirement branches
            \(BenchmarkCommand.usage.dropFirst("usage: ".count))
+           \(BenchmarkComparisonCommand.usage.dropFirst("usage: ".count))
            agentos move export [<repo path>] --to <folder>
                                            seal this Mac's harness for the repo and write a move folder
            agentos move import <move folder> [<repo path>]
@@ -222,6 +223,18 @@ case "baseline":
     exit(baseline.passed ? 0 : 1)
 
 case "bench":
+    if arguments.dropFirst().first == "compare" {
+        let result = BenchmarkComparisonCommand.run(
+            arguments: Array(arguments.dropFirst(2)), workingDirectory: .currentDirectory())
+        if !result.output.isEmpty {
+            if result.status == 0 {
+                print(result.output, terminator: "")
+            } else {
+                FileHandle.standardError.write(Data((result.output + "\n").utf8))
+            }
+        }
+        exit(result.status)
+    }
     let keepingAwake = ProcessInfo.processInfo.beginActivity(
         options: [.userInitiated, .idleSystemSleepDisabled], reason: "agentos bench is running")
     let result = await BenchmarkRunner.runCopilot(

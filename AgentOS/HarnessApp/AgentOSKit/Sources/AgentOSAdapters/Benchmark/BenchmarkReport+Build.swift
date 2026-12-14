@@ -2,11 +2,18 @@ import AgentOSCore
 
 extension BenchmarkReport {
     public static func build(from runs: [EntryRun], allowModified: Bool, harnessBuild: HarnessBuild) -> BenchmarkReport {
-        let scored = runs.map(score)
+        build(from: runs, allowModified: allowModified, harnessBuild: harnessBuild, setIdentity: nil)
+    }
+
+    static func build(from runs: [EntryRun], allowModified: Bool, harnessBuild: HarnessBuild,
+                      setIdentity: SetIdentity?) -> BenchmarkReport {
+        var configurationParts: [String: RunConfigurationParts] = [:]
+        let scored = runs.map { score($0, configurationParts: &configurationParts) }
         let categories = Category.allCases.map { category in
             CategoryTotals(category: category, totals: totals(for: scored.filter { $0.entry.category == category }))
         }
         return BenchmarkReport(harnessBuild: harnessBuild, allowModified: allowModified,
+                               setName: setIdentity?.name, setIdentity: setIdentity, configurationParts: configurationParts,
                                entryRuns: scored.map(\.entry), categories: categories, overall: totals(for: scored))
     }
 
@@ -15,7 +22,7 @@ extension BenchmarkReport {
         let agentRuns: Int
     }
 
-    private static func score(_ run: EntryRun) -> ScoredRun {
+    private static func score(_ run: EntryRun, configurationParts: inout [String: RunConfigurationParts]) -> ScoredRun {
         let history = BenchmarkLedgerHistory(records: run.ledger)
         let budget = RunBudget(amount: run.entry.budget, unit: run.entry.budgetUnit)
         let overBudget = history.costs[budget.unit, default: 0] >= budget.amount
@@ -27,6 +34,9 @@ extension BenchmarkReport {
             baseline = "passed"
             baselinePassed = true
             let state = WorkingState(replaying: run.ledger)
+            for configuration in state.runConfigurations.values {
+                configurationParts[configuration.fingerprint] = configuration.parts
+            }
             let nodes = state.creationOrder.compactMap { state.nodes[$0] }.filter { $0.spec.kind == .leaf }
             if nodes.isEmpty {
                 if let root = state.roots.first {
@@ -60,7 +70,8 @@ extension BenchmarkReport {
                                 runsNotCoveredByBudget: history.runsNotCovered(by: budget.unit),
                                 overBudget: overBudget, wallTime: run.wallTime, leaves: leaves,
                                 repository: run.repository, storage: run.storage, baselinePassed: baselinePassed,
-                                reason: run.reason ?? (baselinePassed == true ? (overBudget ? "over budget" : nil) : baseline))
+                                reason: run.reason ?? (baselinePassed == true ? (overBudget ? "over budget" : nil) : baseline),
+                                setEntry: run.entry.setEntry)
         return ScoredRun(entry: entry, agentRuns: history.agentRuns)
     }
 
