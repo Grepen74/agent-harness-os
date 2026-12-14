@@ -34,11 +34,14 @@ extension BenchmarkReport {
             baseline = "passed"
             baselinePassed = true
             let state = WorkingState(replaying: run.ledger)
+            for configuration in state.runConfigurations.values {
+                configurationParts[configuration.fingerprint] = configuration.parts
+            }
             let nodes = state.creationOrder.compactMap { state.nodes[$0] }.filter { $0.spec.kind == .leaf }
             if nodes.isEmpty {
                 if let root = state.roots.first {
                     leaves = [leaf(root, in: state, history: history, budget: budget,
-                                   overBudget: overBudget, proven: false, configurationParts: &configurationParts)]
+                                   overBudget: overBudget, proven: false)]
                 } else {
                     let reason = run.reason ?? state.safeStop ?? "No requirement recorded"
                     leaves = [Leaf(nodeID: run.entry.id, ticket: run.entry.id, title: run.entry.title,
@@ -49,7 +52,7 @@ extension BenchmarkReport {
             } else {
                 leaves = nodes.map {
                     leaf($0, in: state, history: history, budget: budget, overBudget: overBudget,
-                         proven: $0.phase == .proven, configurationParts: &configurationParts)
+                         proven: $0.phase == .proven)
                 }
             }
         case .failed:
@@ -73,8 +76,7 @@ extension BenchmarkReport {
     }
 
     private static func leaf(_ node: NodeState, in state: WorkingState, history: BenchmarkLedgerHistory,
-                             budget: RunBudget, overBudget: Bool, proven: Bool,
-                             configurationParts: inout [String: RunConfigurationParts]) -> Leaf {
+                             budget: RunBudget, overBudget: Bool, proven: Bool) -> Leaf {
         let work = history.nodes[node.id]
         let withinBudgetAtProof = work?.costsAtProof.map { $0[budget.unit, default: 0] < budget.amount } == true
         let completed = proven && work?.stoppedForPerson == false && withinBudgetAtProof
@@ -89,11 +91,7 @@ extension BenchmarkReport {
             reason = ([status] + details + [state.safeStop].compactMap { $0 }).joined(separator: ": ")
         }
         let runs = work?.agentRuns ?? []
-        let configurations = runs.compactMap { state.runConfigurations[$0] }
-        for configuration in configurations {
-            configurationParts[configuration.fingerprint] = configuration.parts
-        }
-        let fingerprints = Set(configurations.map(\.fingerprint)).sorted()
+        let fingerprints = Set(runs.compactMap { state.runConfigurations[$0]?.fingerprint }).sorted()
         return Leaf(nodeID: node.id, ticket: node.ticket, title: node.spec.title, proven: proven,
                     completedUnattended: completed, stopReason: reason, integration: node.spec.integration,
                     costs: node.recordedCosts, agentRuns: runs.count, landingAttempts: work?.landingAttempts ?? 0,

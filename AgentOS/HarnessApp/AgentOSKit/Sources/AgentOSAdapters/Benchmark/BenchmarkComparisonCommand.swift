@@ -1,3 +1,4 @@
+import AgentOSCore
 import Foundation
 
 public enum BenchmarkComparisonCommand {
@@ -24,6 +25,43 @@ public enum BenchmarkComparisonCommand {
         }
     }
 
+    public static func renderEntries(
+        _ entries: [(label: String, baseline: [BenchmarkReport.EntryResult], candidate: [BenchmarkReport.EntryResult])]
+    ) -> String {
+        let rows = entries.map { entry -> (regressed: Bool, cells: [String]) in
+            let baselineCount = entry.baseline.count
+            let candidateCount = entry.candidate.count
+            let baselineCompleted = completed(entry.baseline)
+            let candidateCompleted = completed(entry.candidate)
+            let baselineShare = baselineCompleted * candidateCount
+            let candidateShare = candidateCompleted * baselineCount
+            let comparable = baselineCount > 0 && candidateCount > 0
+            let regressed = comparable && candidateShare < baselineShare
+            let outcome = !comparable ? "N/A" : regressed ? "Lost" : candidateShare > baselineShare ? "Won" : "Tied"
+            return (regressed, [entry.label, share(baselineCompleted, of: baselineCount),
+                                share(candidateCompleted, of: candidateCount), outcome])
+        }
+        let columns = ["Entry", "Baseline", "Candidate", "Candidate outcome"]
+        let regressions = rows.filter(\.regressed).map(\.cells)
+        let others = rows.filter { !$0.regressed }.map(\.cells)
+        var sections = ["Share of runs completed unattended:", "## Regressions",
+                        regressions.isEmpty ? "No entry regressed." : BenchmarkReport.table(columns, regressions)]
+        if !others.isEmpty {
+            sections += ["## Other entries", BenchmarkReport.table(columns, others)]
+        }
+        return sections.joined(separator: "\n\n")
+    }
+
+    private static func completed(_ runs: [BenchmarkReport.EntryResult]) -> Int {
+        runs.count { $0.baselinePassed == true && $0.leaves.allSatisfy(\.completedUnattended) }
+    }
+
+    private static func share(_ completed: Int, of total: Int) -> String {
+        guard total > 0 else { return "No runs" }
+        let percentage = String(format: "%.1f%%", 100 * Double(completed) / Double(total))
+        return "\(completed)/\(total) (\(percentage))"
+    }
+
     private static func readReport(_ path: String, in directory: URL) throws -> ComparisonReport {
         let url = BenchmarkCommand.fileURL(path, in: directory)
         let report: BenchmarkReport
@@ -35,7 +73,8 @@ public enum BenchmarkComparisonCommand {
         guard let identity = report.setIdentity else {
             throw BenchmarkInputError("Benchmark report '\(url.path)' has no set identity. Replay the set with a newer agentos.")
         }
-        return ComparisonReport(identity: identity, runs: report.entryRuns, path: url.path)
+        return ComparisonReport(identity: identity, runs: report.entryRuns,
+                                configurationParts: report.configurationParts, path: url.path)
     }
 
     private static func write(_ markdown: String, to url: URL) throws {
@@ -52,6 +91,7 @@ public enum BenchmarkComparisonCommand {
 private struct ComparisonReport {
     let identity: BenchmarkReport.SetIdentity
     let runs: [BenchmarkReport.EntryResult]
+    let configurationParts: [String: RunConfigurationParts]?
     let path: String
 
     func markdown(comparedTo candidate: Self) throws -> String {
@@ -76,7 +116,7 @@ private struct ComparisonReport {
 
         let baselineRuns = try runsByEntry()
         let candidateRuns = try candidate.runsByEntry()
-        let rows = try identity.entries.enumerated().map { index, entry in
+        let entries = try identity.entries.enumerated().map { index, entry in
             let before = baselineRuns[index]
             let after = candidateRuns[index]
             let label = entry.label(at: index)
@@ -84,15 +124,14 @@ private struct ComparisonReport {
                 throw BenchmarkInputError("\(label): different numbers of runs: baseline \(before.count), candidate \(after.count).")
             }
             guard !before.isEmpty else { throw BenchmarkInputError("\(label): neither report records any runs.") }
-            let baselineCompleted = Self.completed(before)
-            let candidateCompleted = Self.completed(after)
-            let outcome = candidateCompleted > baselineCompleted ? "Won" : candidateCompleted < baselineCompleted ? "Lost" : "Tied"
-            return [entry.id.map { "\($0): \(entry.ticket.title)" } ?? label,
-                    Self.share(baselineCompleted, of: before.count), Self.share(candidateCompleted, of: after.count), outcome]
+            return (label: entry.id.map { "\($0): \(entry.ticket.title)" } ?? label, baseline: before, candidate: after)
         }
-        let table = BenchmarkReport.table(["Entry", "Baseline", "Candidate", "Candidate outcome"], rows)
-        return "# Benchmark comparison: \(BenchmarkReport.escape(identity.name))\n\n"
-             + "Share of runs completed unattended:\n\n\(table)\n"
+        let sections = ["# Benchmark comparison: \(BenchmarkReport.escape(identity.name))",
+                        BenchmarkComparisonCommand.renderEntries(entries),
+                        "## Configuration differences",
+                        try BenchmarkConfigurationComparison.markdown(baseline: configurationParts,
+                                                                      candidate: candidate.configurationParts)]
+        return sections.joined(separator: "\n\n") + "\n"
     }
 
     private enum RunEntryKey: Hashable {
@@ -117,15 +156,6 @@ private struct ComparisonReport {
             throw BenchmarkInputError("Benchmark report '\(path)' has runs that do not match its set identity.")
         }
         return result
-    }
-
-    private static func completed(_ runs: [BenchmarkReport.EntryResult]) -> Int {
-        runs.count { $0.baselinePassed == true && $0.leaves.allSatisfy(\.completedUnattended) }
-    }
-
-    private static func share(_ completed: Int, of total: Int) -> String {
-        let percentage = String(format: "%.1f%%", 100 * Double(completed) / Double(total))
-        return "\(completed)/\(total) (\(percentage))"
     }
 }
 

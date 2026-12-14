@@ -362,6 +362,11 @@ For each entry, the table shows the share of baseline and candidate runs that co
 A run counts only if its baseline passed and every leaf it started completed unattended. The candidate
 wins with a higher share, loses with a lower share, and ties if the shares are equal.
 
+The **Regressions** section comes first and lists entries whose candidate share is lower, or says no
+entry regressed. The **Configuration differences** section shows the distinct values on each side for
+each changed part: harness build, policy keys, role, model, effort, agent runtime name and version, and
+pipeline variant. If the recorded values match, it says the configurations are the same.
+
 ### File-backed ledger benchmark
 
 The explicitly opt-in Swift Testing benchmark lives in

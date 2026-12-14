@@ -20,6 +20,10 @@ different numbers of runs per entry. Replay reports that lack set identity with 
 For each entry it shows the share of runs on each side that passed the baseline and completed every
 started leaf unattended. The candidate wins with a higher share, loses with a lower share, or ties.
 
+**Regressions** lists entries with a lower candidate share before any other entries, or says no entry
+regressed. **Configuration differences** shows each side's values for changed parts (build, policy keys,
+role, model, effort, runtime name and version, pipeline variant), or says the configurations are the same.
+
 ## What you need
 
 - **A clean checkout of this harness repository.** The `agentos` build records the harness's source commit.
