@@ -199,13 +199,17 @@ public struct ReviewRecord: Codable, Sendable, Equatable {
     public let result: ReviewResult
     public let commit: String
     public let uiEvidence: UIReviewEvidence?
+    /// The reviewer configuration's run ID; absent in older ledgers.
+    public let run: RunID?
     /// When the ledger recorded it. Set when the working state is derived, never in the recorded event.
     public var recordedAt: Date? = nil
 
-    public init(stage: ReviewStage, result: ReviewResult, commit: String, uiEvidence: UIReviewEvidence?) {
+    public init(stage: ReviewStage, result: ReviewResult, commit: String, uiEvidence: UIReviewEvidence?,
+                run: RunID? = nil) {
         self.stage = stage
         self.result = result
         self.commit = commit
         self.uiEvidence = uiEvidence
+        self.run = run
     }
 }

@@ -117,7 +117,7 @@ public enum GuardRule {
             }
         }
         switch role {
-        case .agent(.diagnoser), .reviewer:
+        case .agent(.diagnoser), .agent(.reviewer), .reviewer:
             guard kind == .write, !targets.isEmpty,
                   targets.allSatisfy({ $0.relative == ".agentos-report.json" }) else {
                 return (.deny(rule: "read-only", reason: "This role is read-only. Write findings to .agentos-report.json in your directory."),

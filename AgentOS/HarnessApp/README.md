@@ -116,8 +116,10 @@ and lists its findings: blockers must be fixed before agents may work there, war
 
 The **Policy** pane shows what applies to the repo: the harness's limits from **Settings** (⌘,), tightened
 by the repo's `.agentos/config.json`, each value with its source. The config says how to build and test.
-**Pipeline** defaults to `relay`. Settings can select `single-owner`, but a repo can only require
-`relay`, not enable `single-owner` on its own. The Policy pane explains refused or unrecognized values.
+**Pipeline** defaults to `relay` in Settings, where you can select `single-owner` instead. If the repo
+omits `agents.pipeline`, it inherits the harness setting. A repo request for `relay` always applies;
+`single-owner` is refused unless the harness already allows it. The Policy pane explains refused or
+unrecognized values.
 The read-only **Process** tab diagrams requirement and leaf workflows for that effective policy, with
 node counts and person-wait marks. Select a stage for its actor, limits and settings, or an outgoing
 transition for its reason and condition; selections never write to the ledger.

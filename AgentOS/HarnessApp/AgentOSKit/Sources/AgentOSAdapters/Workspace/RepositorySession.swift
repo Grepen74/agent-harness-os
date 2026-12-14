@@ -110,13 +110,17 @@ public final class RepositorySession: Sendable {
             .seconds(policy.agentTimeouts[agent] ?? EffectivePolicy.defaultAgentTimeouts[agent] ?? 1200)
         }
         let selection = policy.policy.review.reviewer
+        let reviewerCLI: CopilotCLI?
         if let command = selection.command {
             team.reviewer = CommandReviewer(command: command)
+            reviewerCLI = nil
         } else {
-            team.reviewer = CopilotReviewer(cli: CopilotCLI(
+            let cli = CopilotCLI(
                 executable: executable, model: selection.model, fallbackModels: policy.policy.review.reviewerFallbacks,
                 timeout: timeout("reviewer"), deniedTools: policy.deniedTools + ["write", "git"],
-                protectedPaths: policy.protectedPaths))
+                protectedPaths: policy.protectedPaths)
+            team.reviewer = CopilotReviewer(cli: cli)
+            reviewerCLI = cli
         }
         // Read-only: no file writes and no shell at all, so it can read the worktree it diagnoses but not change
         // it. The CLI's default model.
@@ -125,7 +129,13 @@ public final class RepositorySession: Sendable {
             protectedPaths: policy.protectedPaths)
         team.diagnoser = CopilotDiagnoser(cli: diagnoser)
         let agents = team.runSettings
-        team.runSettings = { $0 == .diagnoser ? diagnoser.runSettings() : agents?($0) }
+        team.runSettings = { role in
+            switch role {
+            case .reviewer: reviewerCLI?.runSettings()
+            case .diagnoser: diagnoser.runSettings()
+            default: agents?(role)
+            }
+        }
         return team
     }
 

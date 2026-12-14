@@ -30,6 +30,9 @@ extension WorkflowCatalog {
         case .testAuthor: .testAuthoring
         case .implementer, .owner: .implementation
         case .diagnoser: .diagnosis
+        case .reviewer:
+            if run.phase == .specified || run.phase == .building { .acceptanceTestReview }
+            else { .singleChangeReview }
         case .verifier:
             if run.isFinalVerification { .finalVerification }
             else if run.phase == .landing { .landing }
