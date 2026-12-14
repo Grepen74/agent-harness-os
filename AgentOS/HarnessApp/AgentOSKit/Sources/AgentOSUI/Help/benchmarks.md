@@ -13,16 +13,18 @@ repositories' harness storage, your tracker, or GitHub.
 .build/release/agentos bench compare baseline/report.json candidate/report.json [--out comparison.md]
 ```
 
-The comparison prints Markdown unless you give `--out` with a new filename. It refuses reports without
-set identity, with different set names, entry counts, pinned commits or tickets in set order, or with
-different numbers of runs per entry. Replay reports that lack set identity with a newer `agentos`.
+The output is Markdown; `--out` writes it to a new file. Reports must match in set name, tickets and pinned
+commits in set order, and runs per entry. Replay reports without set identity with a newer `agentos`.
 
-For each entry it shows the share of runs on each side that passed the baseline and completed every
-started leaf unattended. The candidate wins with a higher share, loses with a lower share, or ties.
+Entries win, lose or tie by the share of runs that passed the baseline and completed every leaf unattended.
+Regressions come first. The comparison lists each side's changed configuration values or says they match.
+Per category and overall it totals unattended leaf completions across all runs, with the candidate-minus-baseline
+difference and each side's cost by unit, agent runs, and landing attempts.
 
-**Regressions** lists entries with a lower candidate share before any other entries, or says no entry
-regressed. **Configuration differences** shows each side's values for changed parts (build, policy keys,
-role, model, effort, runtime name and version, pipeline variant), or says the configurations are the same.
+The verdict is **better** with more unattended completions overall and no category declines, or with equal
+counts in every category and at least 10% lower overall cost. This cost rule requires both sides to use the same
+single unit; otherwise the report explains why it cannot apply and shows costs without conversion.
+Fewer completions overall is **worse**; all other results are **not shown to be better**.
 
 ## What you need
 

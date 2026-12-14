@@ -73,8 +73,7 @@ public enum BenchmarkComparisonCommand {
         guard let identity = report.setIdentity else {
             throw BenchmarkInputError("Benchmark report '\(url.path)' has no set identity. Replay the set with a newer agentos.")
         }
-        return ComparisonReport(identity: identity, runs: report.entryRuns,
-                                configurationParts: report.configurationParts, path: url.path)
+        return ComparisonReport(identity: identity, report: report, path: url.path)
     }
 
     private static func write(_ markdown: String, to url: URL) throws {
@@ -90,8 +89,7 @@ public enum BenchmarkComparisonCommand {
 
 private struct ComparisonReport {
     let identity: BenchmarkReport.SetIdentity
-    let runs: [BenchmarkReport.EntryResult]
-    let configurationParts: [String: RunConfigurationParts]?
+    let report: BenchmarkReport
     let path: String
 
     func markdown(comparedTo candidate: Self) throws -> String {
@@ -126,12 +124,11 @@ private struct ComparisonReport {
             guard !before.isEmpty else { throw BenchmarkInputError("\(label): neither report records any runs.") }
             return (label: entry.id.map { "\($0): \(entry.ticket.title)" } ?? label, baseline: before, candidate: after)
         }
-        let sections = ["# Benchmark comparison: \(BenchmarkReport.escape(identity.name))",
-                        BenchmarkComparisonCommand.renderEntries(entries),
-                        "## Configuration differences",
-                        try BenchmarkConfigurationComparison.markdown(baseline: configurationParts,
-                                                                      candidate: candidate.configurationParts)]
-        return sections.joined(separator: "\n\n") + "\n"
+        let details = [BenchmarkComparisonCommand.renderEntries(entries),
+                       "## Configuration differences",
+                       try BenchmarkConfigurationComparison.markdown(baseline: report.configurationParts,
+                                                                     candidate: candidate.report.configurationParts)]
+        return BenchmarkComparison.markdown(baseline: report, candidate: candidate.report, details: details)
     }
 
     private enum RunEntryKey: Hashable {
@@ -140,7 +137,7 @@ private struct ComparisonReport {
     }
 
     private func runsByEntry() throws -> [[BenchmarkReport.EntryResult]] {
-        var groups = Dictionary(grouping: runs) { run in
+        var groups = Dictionary(grouping: report.entryRuns) { run in
             run.setEntry.map { RunEntryKey.position($0.position) } ?? .id(run.entryID)
         }
         let result = try identity.entries.enumerated().map { index, entry in

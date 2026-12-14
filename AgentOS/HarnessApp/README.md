@@ -367,6 +367,17 @@ entry regressed. The **Configuration differences** section shows the distinct va
 each changed part: harness build, policy keys, role, model, effort, agent runtime name and version, and
 pipeline variant. If the recorded values match, it says the configurations are the same.
 
+Per category and overall, the comparison sums both sides' leaves completed unattended across all runs
+and shows the difference (candidate minus baseline). It also shows each side's cost by unit, agent runs,
+and landing attempts.
+
+The verdict directly below the heading is **better** if the candidate completes more leaves unattended
+overall and fewer in no category, or if it matches every category's count and costs at least 10% less
+overall. The cost rule applies only when both sides record costs in the same single unit. Otherwise the
+comparison explains why the rule doesn't apply and shows the recorded amounts separately, without conversion.
+The verdict is **worse** if the candidate completes fewer leaves unattended overall, and
+**not shown to be better** in all other cases.
+
 ### File-backed ledger benchmark
 
 The explicitly opt-in Swift Testing benchmark lives in
