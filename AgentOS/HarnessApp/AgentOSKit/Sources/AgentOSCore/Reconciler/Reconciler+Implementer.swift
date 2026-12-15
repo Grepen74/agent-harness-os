@@ -62,7 +62,11 @@ extension Reconciler {
                 }
             }
             try Task.checkCancellation()
-            let report = implementationResult as? AgentReport ?? AgentReport()
+            var report = implementationResult as? AgentReport ?? AgentReport()
+            if report.brokenTest == nil, let scope = report.scopeRequest, let missing = testAuthorsScopeRequest(scope) {
+                report.scopeRequest = nil
+                report.brokenTest = missing
+            }
             var questions = policy.questions(in: report)
             if let scope = report.scopeRequest {
                 // Never settled by a suggestion: only a person may widen what the work item touches. Stopping for a
