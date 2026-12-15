@@ -1,0 +1,110 @@
+{
+  "name": "Experiment B: relay vs single-owner leaves",
+  "entries": [
+    {
+      "id": "GH-220-report-set-identity",
+      "repository": "https://github.com/Grepen74/agent-harness-os.git",
+      "commit": "8967738d54f5d6b243f036fe86a84bd08ab5a799",
+      "ticket": {
+        "title": "Benchmark report records its set identity and the configuration parts of its runs",
+        "description": "Part of comparing two harness variants on paired benchmark runs. Make `agentos bench`'s report.json self-describing, so a later comparison can tell which set, pinned commits, tickets and configurations it came from.",
+        "acceptanceCriteria": [
+          "report.json written by `agentos bench` contains the benchmark set's name and, for each entry run, the entry's position in the set, its id (when given), its repository, its pinned commit and its ticket (title, description and acceptance criteria)",
+          "report.json contains, for every configuration fingerprint listed on its leaves, the configuration parts that fingerprint stands for: harness build, effective policy, role, model, effort, agent runtime name and version, and pipeline variant",
+          "A report.json written before this change still decodes, with the set identity and configuration parts absent",
+          "`AgentOS/HarnessApp/README.md` and the Help page `AgentOS/HarnessApp/AgentOSKit/Sources/AgentOSUI/Help/benchmarks.md` mention that the report records the set, the pinned commits and tickets, and each fingerprint's configuration parts"
+        ]
+      },
+      "category": "small",
+      "budget": 250
+    },
+    {
+      "id": "GH-205-cost-per-unit",
+      "repository": "https://github.com/Grepen74/agent-harness-os.git",
+      "commit": "a4fe5cb8830156dafbeec9b9a11111855553e0a6",
+      "ticket": {
+        "title": "Show requirement and node cost totals per unit",
+        "description": "Agent cost is recorded with its unit, so runtimes that don't report AI credits fit. Show cost totals per unit in the proven-parent cost comment and in the Process pane's node details, never adding amounts in different units together.",
+        "acceptanceCriteria": [
+          "The cost comment posted when a parent becomes proven shows each leaf row, the Breakdown and the Total as one amount per unit, joined with \", \" (for example \"1.5 AI credits, 0.42 USD\"). Amounts in different units are never added together.",
+          "When every run in the comment is in AI credits, each amount reads \"<n> AI credits\" and the total line reads \"**Total:** 3 AI credits\". A leaf row with runs lacking a cost ends with \"(N runs without a reported cost)\" (\"run\" when N is 1), and the total line then reads \"**Total:** at least <amounts>\". The same markers apply when amounts are in several units.",
+          "A node's details in the Process pane show its recorded cost per unit (for example \"Cost: 1.5 AI credits, 0.42 USD\"). When some runs have no reported cost, they add \"(N runs without a reported cost)\"."
+        ]
+      },
+      "category": "ui",
+      "budget": 200
+    },
+    {
+      "id": "GH-202-guard-hits-in-ledger",
+      "repository": "https://github.com/Grepen74/agent-harness-os.git",
+      "commit": "8702c0bcd4bbc395a9095d89e451b03267e75f91",
+      "ticket": {
+        "title": "Record guard hits in the ledger and show them in the ledger pane and node history",
+        "description": "Agent runs are guarded: edits to locked tests and destructive commands are refused (or warned about) while the agent runs. Record each guard hit in the ledger and show it in the ledger pane and the node's history.",
+        "acceptanceCriteria": [
+          "Each guard hit of a run (deny or warn, including every hit in warn mode) is recorded as a new ledger event with the run, rule, target, decision and reason.",
+          "Ledgers written before this change still verify and replay to the same working state.",
+          "The ledger pane shows each guard event with its run, rule, target and decision.",
+          "A node's history lists its guard events, and the diagnoser's prompt for that node includes them."
+        ]
+      },
+      "category": "cross-cutting",
+      "budget": 350
+    },
+    {
+      "id": "GH-168-replan-keeps-order",
+      "repository": "https://github.com/Grepen74/agent-harness-os.git",
+      "commit": "7506563d248f3ce7ede8ed0ee9cbeea8ba72fa61",
+      "ticket": {
+        "title": "Replan keeps the approved breakdown order",
+        "description": "A breakdown can add an integration-test child that proves the parent's combined behaviour. When a replan is applied, keep the parent's children in the approved breakdown order.",
+        "acceptanceCriteria": [
+          "After a replan's breakdown is applied, the parent's children in the working state follow the approved breakdown order, both the children kept from before and the new ones.",
+          "When a replan replaces an ordinary sibling and keeps the integration child, the integration child is still the parent's last child.",
+          "When a replan switches a child between ordinary and integration, the earlier child is not kept. Its ticket is closed as superseded, and the new child starts without the earlier child's tests or approvals.",
+          "A ledger recorded before this change replays with each parent's children in the order they were created."
+        ]
+      },
+      "category": "harness-core",
+      "budget": 250
+    },
+    {
+      "id": "GH-191-overlap-holds-same-branch",
+      "repository": "https://github.com/Grepen74/agent-harness-os.git",
+      "commit": "717d74e8bf827af1c9e1992bdec91d3a210f6ddc",
+      "ticket": {
+        "title": "Hold overlapping leaves only when they land on the same branch",
+        "description": "With overlap avoidance on, a ready leaf is held while its paths overlap a node that is building, being checked, in review or landing, anywhere in the tree (`holdsOverlapPaths` in `Reconciler+OverlappingWork.swift`), even when that node belongs to a different requirement.\n\nIn the real-repo mode each requirement has its own branch (`agentos/GH-…`), and a leaf's working copy starts from its requirement's branch. Within one requirement the hold is useful: the held leaf starts from a tip that already has the other leaf's change, and their landings don't conflict. Across requirements it isn't: the blocker lands on its own requirement branch, which doesn't advance the waiting leaf's base. The other requirement's change only reaches it through main and requirement catch-up, whether or not the leaf waited. So cross-requirement holds don't reliably avoid integration conflicts; they mostly delay work.\n\nExample: GH-185 (Single-owner leaves) was held with \"Waiting for GH-174 to land: both change …/WorkingState.swift\", although GH-174 lands on `agentos/GH-94` and GH-185 on its own requirement branch.\n\nWorkspaces that land everything on one shared branch (e.g. ones that don't prepare requirement branches, as some simulated workspaces do) keep today's behaviour: there, every landing advances every leaf's base. Core already knows a node's requirement root (`state.lineage(of:).last`); whether the workspace uses per-requirement branches must be something the reconciler can see, not guessed from whether a branch-created event exists yet.\n\nAs a person running the harness, I want overlap holds only where waiting changes what the leaf builds on, so that work on unrelated requirements isn't delayed for nothing.",
+        "acceptanceCriteria": [
+          "When the workspace uses per-requirement branches, a ready leaf is only held for an eligible overlapping node with the same requirement root (the topmost node of its lineage, which may be the leaf itself); overlap matching (paths and the touch-set fallback), which nodes count as blockers, the hold comment and the ledger events are unchanged within that scope",
+          "When the workspace lands everything on one shared branch, overlap holds work across requirement roots exactly as today",
+          "In per-requirement mode, an otherwise eligible ready leaf whose only overlaps are with nodes of other requirement roots gets no overlapHoldStarted and no hold comment; with an agent slot free and the other node kept in progress, its run starts without waiting for that node to finish. Other scheduling, capacity and dependency rules are unchanged",
+          "The blocker is the first eligible overlapping node in creation order after the requirement-root filter: an earlier node of another requirement doesn't hide a later eligible one of the same requirement, and the comment names the node chosen",
+          "On the next round after this change, a cross-requirement hold replayed from an older ledger ends with its original blocker, paths and components recorded in overlapHoldEnded; if an eligible same-requirement blocker remains, a new hold for it is recorded and the leaf stays held, otherwise it is scheduled under the normal rules. Older ledgers still verify and replay; no event case or payload changes",
+          "`docs/real-repo-mode.md`'s overlap-avoidance section says holds apply only between a ready leaf and blocking nodes of the same requirement when requirements have their own branches, that a shared landing branch keeps holding across requirements, and that conflicts between requirements are handled when they catch up with main"
+        ]
+      },
+      "category": "harness-core",
+      "budget": 300
+    },
+    {
+      "id": "GH-185-single-owner-scripted",
+      "repository": "https://github.com/Grepen74/agent-harness-os.git",
+      "commit": "70e7421111670edc5330271cd01d8ce58c788950",
+      "ticket": {
+        "title": "Build a leaf with one owner run under single-owner (scripted owner in the simulator)",
+        "description": "Single-owner leaves: one agent writes a leaf's acceptance tests and code, and fresh-context reviews check them. Build a leaf with one owner run when the effective pipeline is single-owner, and give the simulator's scripted team a scripted owner.",
+        "acceptanceCriteria": [
+          "`AgentRole` has an `owner` case shown as 'owner', and ledgers written before this change verify their hash chain and replay to the same working state",
+          "When the effective pipeline is `single-owner`, a leaf starts no agent run until its build gate is open (harness:build or harness:go); it then starts one owner run (the ledger records runStarted with role `owner`), and no run with role `testAuthor` or `implementer` is ever started for that leaf",
+          "The owner run writes the leaf's acceptance tests in the leaf's own test folder (other work's tests change only when listed as updated tests, never protected paths) and the implementation on the same branch; the tests then go through the compile preflight and the acceptance-test review, and when that review passes the ledger records testsFixed",
+          "After testsFixed, the change goes through the own-suite check and the change review, then enters the landing queue, lands, and the leaf becomes proven",
+          "Every acceptance-test review and change review request for the leaf contains only the ticket, its criteria, answers, the tests, the diff and check results, and never the owner run's log file or any text from the owner's report",
+          "The simulator's scripted team has a scripted owner: a simulated ticket with harness:go under `single-owner` becomes proven with owner runs and no test-author or implementer run, while the same ticket under `relay` starts a test-author run, then an implementer run, and no owner run"
+        ]
+      },
+      "category": "harness-core",
+      "budget": 1000
+    }
+  ]
+}
