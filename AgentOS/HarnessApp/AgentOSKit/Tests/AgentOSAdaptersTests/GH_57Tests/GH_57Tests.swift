@@ -8,7 +8,7 @@ import Testing
 @Suite struct GH_57Tests {
     @Test
     func referenceCoversEverySupportedPathIncludingChecksModelsProjectsAndReview() throws {
-        let rows = try reference()
+        let rows = try reference().filter { $0.path != "$schema" }
         let expected = try supportedPaths()
         #expect(Set(rows.map(\.path)) == expected,
                 "Document containers and nested fields, including all five review fields; do not invent keys.")
@@ -16,7 +16,7 @@ import Testing
         let topLevelKeys = Set(rows.map {
             String($0.path.split(separator: ".")[0]).replacingOccurrences(of: "[]", with: "")
         })
-        #expect(topLevelKeys == RepoConfig.knownKeys)
+        #expect(topLevelKeys == RepoConfig.knownKeys.subtracting(["$schema"]))
         for role in AgentModels.roles {
             #expect(expected.contains("agents.models.\(role.rawValue)"))
         }
@@ -187,9 +187,10 @@ import Testing
         var examplePaths: Set<String> = []
         var hasMultipleSignals = false
         for example in examples {
-            let paths = Self.paths(in: example)
+            let settings = example.filter { $0.key != "$schema" }
+            let paths = Self.paths(in: settings)
             examplePaths.formUnion(paths)
-            #expect(Set(example.keys).isSubset(of: RepoConfig.knownKeys))
+            #expect(Set(settings.keys).isSubset(of: RepoConfig.knownKeys))
             #expect(paths.isSubset(of: supported),
                     "Fragments need full paths and must not invent keys; supported review fields are valid.")
             let merged = Self.merge(example, into: base)
@@ -204,7 +205,7 @@ import Testing
                 })
             }
             let encoded = try object(parsed.config.json)
-            #expect(Self.paths(in: encoded).isSuperset(of: Self.paths(in: example, ignoringNulls: true)),
+            #expect(Self.paths(in: encoded).isSuperset(of: Self.paths(in: settings, ignoringNulls: true)),
                     "Parsing a copyable fragment must not silently discard nested fields.")
             Self.expectPreservedSiblings(base: base, fragment: example, merged: encoded)
         }
