@@ -635,7 +635,10 @@ public struct CopilotTestAuthor: TestAuthor {
             an `XCTestCase` subclass named \(suite) if the test target uses XCTest).
             """
         let writeScope = feature ? featureWriteScope(for: task)
-            : "Your tests and their helpers go under \(task.testFolder)/ only."
+            : "Your tests and their helpers go under \(task.testFolder)/ only. The one exception is a shared " +
+                "test helper or fake that a criterion or your tests need elsewhere in " +
+                "\(task.updatableTestAreas.joined(separator: ", ")). Add it there and list it in updatedTests: " +
+                "the implementer may not write test files."
         let helperNaming = feature ? "" : """
             Name any other file you add there after the suite (e.g. \(suite)Support.swift): \
             files in one test target need unique names, even in different folders.

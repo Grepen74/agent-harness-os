@@ -160,6 +160,23 @@ struct BrokenTestRoutingTests {
         #expect(answers.contains { $0.questions.first?.hasPrefix("May the implementer change") == true
             && $0.answer == "Yes, change it there." })
     }
+
+    /// GH-227: a person allowed the implementer to add a shared test fake three times, but the guard still
+    /// locked the test area, so it asked again each time. Such a file is the test author's to write.
+    @Test func aRequestToChangeOnlyTestAreaFilesGoesToTheTestAuthorNotAPerson() async throws {
+        let fake = "Tests/Shared/FakeRuntime.swift"
+        let fixture = try await Fixture(
+            updatable: ["Tests/"],
+            implementerReports: [AgentReport(scopeRequest: ScopeRequest(paths: ["./" + fake], reason: "The tests use it."))])
+        await fixture.rounds(3)
+
+        let node = try #require(await fixture.node())
+        #expect(node.flags[.needsInput] == nil)
+        #expect(node.openQuestions.isEmpty)
+        #expect(await fixture.testAuthor.runs == 2)
+        let feedback = try #require(await fixture.testAuthor.feedback.last ?? nil)
+        #expect(feedback.contains(fake) && feedback.contains("updatedTests") && feedback.contains("The tests use it."))
+    }
 }
 
 private extension BrokenTestRoutingTests {
