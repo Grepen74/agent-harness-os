@@ -1,6 +1,19 @@
 import Foundation
 
 extension Reconciler {
+    /// Permission cannot let the implementer write in the test area, so send test-only requests back to the test author.
+    func testAuthorsScopeRequest(_ request: ScopeRequest) -> BrokenTestReport? {
+        let paths = request.paths.map { path in
+            var path = path
+            while path.hasPrefix("./") { path.removeFirst(2) }
+            return path
+        }
+        guard let first = paths.first, paths.allSatisfy(workspace.isInUpdatableTestArea) else { return nil }
+        return BrokenTestReport(testName: first, reason: "The tests need \(paths.joined(separator: ", ")), in the "
+            + "test area where only the test author may write. Add or fix it with the tests and list it in "
+            + "updatedTests. \(request.reason)")
+    }
+
     /// Whether the node waits because a test of other work conflicts with it: the latest "Needs input" came with
     /// a broken-test report (same run, nothing started in between) routed as another test's conflict.
     /// The routing outcome is used because a test outside the test area may not look like another suite by name.
