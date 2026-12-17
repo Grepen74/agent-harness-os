@@ -1,7 +1,0 @@
-{
-  "snapshotPaths": [".agentos-ui-evidence/process-before.png", ".agentos-ui-evidence/process-after.png"],
-  "windowsOpened": true,
-  "windowsClosed": true,
-  "beforeScreenshot": ".agentos-ui-evidence/process-before.png",
-  "afterScreenshot": ".agentos-ui-evidence/process-after.png"
-}
