@@ -100,6 +100,14 @@ public final class RepositorySession: Sendable {
         }
     }
 
+    /// Builds agents for the effective runtime. Readiness reports refused repo values before a session starts.
+    public static func agentTeam(executable: String, policy: EffectivePolicy) -> AgentTeam? {
+        switch policy.agentRuntime {
+        case "copilot": copilotTeam(executable: executable, policy: policy)
+        default: nil
+        }
+    }
+
     /// Copilot CLI agents restricted by the effective policy: denied tools, protected paths, a model per role.
     public static func copilotTeam(executable: String, policy: EffectivePolicy) -> AgentTeam {
         var team = AgentTeam.copilot(
