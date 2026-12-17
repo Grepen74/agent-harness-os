@@ -356,9 +356,7 @@ struct GH_85Tests {
         var executable: URL { directory.appending(path: "copilot") }
 
         init(script: String) throws {
-            var root = URL(filePath: #filePath)
-            for _ in 0..<7 { root.deleteLastPathComponent() }
-            directory = root.appending(path: ".agentos/scratch/run-6eb182/GH-85-\(UUID().uuidString)")
+            directory = FileManager.default.temporaryDirectory.appending(path: "GH-85-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let program = """
                 #!/bin/sh
