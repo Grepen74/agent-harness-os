@@ -6,10 +6,10 @@ extension Reconciler {
         try? artifacts.liveFile(named: AgentLog.fileName(node: node.id, run: run))
     }
 
-    /// Agents may only change their own worktree and branch. Anything else in your repo (fetched or new refs,
-    /// stashes, config, hooks) means an agent got around its denied tools. With agents running side by side,
-    /// the change can't be pinned on one: every agent that ran at the same time is named, and each of them
-    /// notices the change itself too.
+    /// Agents may only change their own worktree and branch. Anything else in your repo (new or deleted branches,
+    /// tags, stashes, config, hooks; not remote-tracking refs, which any worktree's fetch or push moves) means an
+    /// agent got around its denied tools. With agents running side by side, the change can't be pinned on one:
+    /// every agent that ran at the same time is named, and each of them notices the change itself too.
     func watchingUserGitState<T>(_ node: NodeState, run: RunID, _ agent: () async throws -> T) async throws -> T {
         // The span covers both snapshots: whatever changed between them happened during it.
         clock += 1

@@ -13,9 +13,7 @@ extension GH_84Tests {
         let reconciler: Reconciler
 
         init(role: AgentRole, credits: [Double], fails: Bool) throws {
-            var repository = URL(fileURLWithPath: #filePath)
-            for _ in 0..<7 { repository.deleteLastPathComponent() }
-            root = repository.appending(path: ".agentos/scratch/run-7f2e99/GH-84-\(UUID())")
+            root = FileManager.default.temporaryDirectory.appending(path: "GH-84-\(UUID())")
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             self.role = role
             spec = GH_84Tests.spec("cost-node", kind: role == .decomposer ? .composite : .leaf)
