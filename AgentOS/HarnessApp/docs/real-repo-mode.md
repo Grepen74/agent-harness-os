@@ -581,6 +581,31 @@ warning for `{suiteRegex}` alone or `{suite}` without `--filter`. New SwiftPM co
 
 ### Repo config reference
 
+Add a top-level `"$schema"` to `.agentos/config.json` to use
+[`agentos-config.schema.json`](agentos-config.schema.json). Keep your existing settings; in this
+abbreviated example for this repository, the path is relative to the config file:
+
+```json
+{
+  "$schema": "../AgentOS/HarnessApp/docs/agentos-config.schema.json",
+  "test": { "command": "cd AgentOS/HarnessApp/AgentOSKit && swift test --build-system native" }
+}
+```
+
+In another repository, point to a local copy or a URL for the schema. VS Code uses it to complete
+keys and allowed values, show descriptions on hover, and flag invalid entries as you type. AgentOS
+ignores `"$schema"`; the readiness scan still checks repo-specific requirements and current harness
+settings that the schema cannot check.
+
+Before merging, run `agentos scan <repo> --config <file>` (for example, with the checkout's
+`.agentos/config.json` as `<file>`). This checks that file in place of the default branch's committed
+config. The `Checked against:` line names the settings used for policy findings: the app's saved
+Settings if readable, or built-in harness defaults otherwise. It writes nothing to the repo, ledger, or
+harness storage. The baseline is reported only as info (`Baseline not checked for a trial config`);
+use `agentos baseline <repo> --config <file>` to run the configured checks. The scan exits 1 if any
+finding is a blocker, or 0 otherwise, so it can be used in a pre-merge script. Without `--config`, the
+scan ignores uncommitted edits to the config.
+
 These are the supported `.agentos/config.json` paths, including container objects. Defaults below
 distinguish **built-in** defaults from the **current harness settings** in Settings: changing Settings
 changes the limits a repo may choose. Omitted agent models inherit per role; when no concrete model
@@ -589,6 +614,7 @@ is configured, Copilot CLI chooses its own default. Display titles are not confi
 
 | Config path | Accepted type / values | Omission default / required status | Harness restriction |
 |---|---|---|---|
+| `$schema` | String: JSON Schema path or URL for editor completion and validation | No schema association | Ignored by the harness |
 | `build` | Object containing optional prepare and build commands | No build steps | None beyond command safety below |
 | `build.prepare` | String: shell command to prepare or generate the project | No prepare command | Runs before build, test and checks; failure stops the check run. Tracked files that the prepare step or any check changes are put back afterwards, and the check log names them. Files changed before the checks started are left alone. Commit generated files as the generator writes them, so this stays rare |
 | `build.command` | String: shell command to build the repo | No separate build command | Runs after prepare, before test; failure stops the check run |
@@ -1434,7 +1460,7 @@ Each phase is usable on its own.
 1. **Package split and storage protocols.** File adapters; rename the folder. The simulator behaves exactly
    as before. *Done.*
 2. **Readiness scan and findings pane.** Read-only, so it's safe to run on any repo. Pilot: this repo. *Done:*
-   File → Open Repository…, `agentos scan`. Checking simulators and SDKs waits for the configured test
+   File → Open Repository…, `agentos scan [--config <file>]`. Checking simulators and SDKs waits for the configured test
    command (phase 3).
 3. **Repo config and policy layers.** Settings pane with sources; a check runner driven by the config;
    baseline check on `main`. *Done:* `.agentos/config.json`, Settings window (harness limits), policy pane

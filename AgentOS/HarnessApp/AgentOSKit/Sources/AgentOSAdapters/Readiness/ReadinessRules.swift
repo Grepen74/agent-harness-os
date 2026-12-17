@@ -50,7 +50,7 @@ public enum ReadinessRules {
             resolvedConfig?.pullRequests = false
         }
         let policy = EffectivePolicy.resolve(harness: harness, repo: resolvedConfig, defaultBranch: repo.branch)
-        let draft = config.config == nil ? RepoConfigDraft.make(repo, build) : nil
+        let draft = config.config == nil && repo.trialConfig == nil ? RepoConfigDraft.make(repo, build) : nil
         findings += build.findings
         findings += config.findings(repo, build, draft: draft)
         findings += policy.problems
@@ -159,6 +159,10 @@ public enum ReadinessRules {
             unsupported = repo.contents.keys.filter {
                 $0.hasPrefix(".agentos/config") && $0 != RepoConfig.path
             }.sorted()
+            if case .failure(let error)? = repo.trialConfig?.contents {
+                self.error = error.localizedDescription
+                return
+            }
             guard let text = repo.contents[RepoConfig.path] else { return }
             do {
                 (config, unknownKeys) = try RepoConfig.parse(text)
@@ -174,8 +178,13 @@ public enum ReadinessRules {
                         suggestion: "Move the settings to \(RepoConfig.path).")
             }
             if let error {
-                findings.append(Finding(check: "config", severity: .blocker, title: "\(RepoConfig.path) can't be read",
-                                        detail: "On \(repo.branch): \(error).", suggestion: "Fix the file and commit it."))
+                if let trial = repo.trialConfig {
+                    findings.append(Finding(check: "config", severity: .blocker, title: "Trial config can't be read: \(trial.file.path)",
+                                            detail: error, suggestion: "Fix the file or specify another file with --config."))
+                } else {
+                    findings.append(Finding(check: "config", severity: .blocker, title: "\(RepoConfig.path) can't be read",
+                                            detail: "On \(repo.branch): \(error).", suggestion: "Fix the file and commit it."))
+                }
                 return findings
             }
             if let config {
@@ -224,6 +233,10 @@ public enum ReadinessRules {
 
     /// Tests must pass on the default branch before any work starts, or no leaf could ever land (doc 08).
     static func baseline(_ repo: RepositorySnapshot, _ config: RepoConfig?, _ baseline: Baseline?) -> [Finding] {
+        if let trial = repo.trialConfig {
+            return [Finding(check: "baseline", severity: .info, title: "Baseline not checked for a trial config",
+                            suggestion: trial.baselineSuggestion)]
+        }
         guard config != nil else {
             return [Finding(check: "baseline", severity: .info, title: "Baseline not checked",
                             detail: "Tests must pass on \(repo.branch) before any work starts, or no leaf could ever land. "

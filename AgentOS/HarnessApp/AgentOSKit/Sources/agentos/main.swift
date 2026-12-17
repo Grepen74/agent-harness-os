@@ -12,7 +12,10 @@ let usage = """
            agentos tree [--dir <path>]
            agentos verify [--dir <path>]
            agentos guard --tool copilot --run <manifest>
-           agentos scan [<repo path>]      readiness scan of a real repo (read-only)
+           agentos scan [<repo path>] [--config <file>]
+                                           scan the default branch's config, or check a trial file (read-only)
+                                           trial scans name the settings used: saved app settings or built-in defaults
+                                           trial baseline finding is info only; exits 1 on a blocker, 0 otherwise
            agentos baseline [<repo path>] [--config <file>]
                                            run the repo's checks on its default branch, outside your checkout
            agentos work [<repo path>] [--ticket <title> [--description <text>] [--criterion <text>]... [--go]]
@@ -159,29 +162,13 @@ case "tree":
     print(await (try Simulation(directory: directory)).treeDescription())
 
 case "scan":
-    let path = arguments.dropFirst().first { !$0.hasPrefix("--") } ?? FileManager.default.currentDirectoryPath
-    let url = repoURL(path)
-    let scanner = ReadinessScanner()
-    let result: ScannedRepository
-    switch await scanner.locate(url) {
-    case .blocked(let blocked): result = blocked
-    case .repo(let location):
-        let ledger = try Ledger(store: RepositoryStorage.ledgerStore(for: location.identity))
-        result = await scanner.scan(location, baseline: await ledger.workingState().baseline)
+    let result = try await ScanCommand.run(
+        arguments: Array(arguments.dropFirst()), workingDirectory: .currentDirectory(), storageRoot: RepositoryStorage.root
+    ) {
+        UserDefaults.standard.persistentDomain(forName: "com.grepen74.AgentOSHarness")?["harnessSettings"] as? Data
     }
-    let icons: [Finding.Severity: String] = [.blocker: "⛔️", .warning: "⚠️ ", .info: "ℹ️ "]
-    say("Readiness scan of \(result.root?.path ?? path)")
-    for finding in result.scan.findings {
-        print("\(icons[finding.severity]!) \(finding.title)")
-        if !finding.detail.isEmpty { print("     \(finding.detail)") }
-        if let suggestion = finding.suggestion { print("     → \(suggestion)") }
-    }
-    if let draft = result.draft {
-        say("Draft \(RepoConfig.path) (check it, then commit it)")
-        print(draft)
-    }
-    print("\n\(result.scan.summary). \(result.scan.isReady ? "Ready for agents." : "Not ready: fix the blockers first.")")
-    exit(result.scan.isReady ? 0 : 1)
+    print(result.output, terminator: "")
+    exit(result.status)
 
 case "baseline":
     // The repo's committed config, or `--config <file>` to try one before committing it (not recorded then).
