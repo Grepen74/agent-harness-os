@@ -240,11 +240,27 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
 
     @discardableResult
     public func commitAll(in directory: URL, message: String, author: String) async throws -> String? {
+        // Never scratch: whatever a run or a test fixture leaves there isn't work, and is a protected path. Put back
+        // as the leaf started, so scratch files the agent committed itself go too, and the working copy stays clean
+        // for review. Unstaged after adding: an exclude pathspec makes `git add` fail where .gitignore lists .agentos/.
         try await git(["add", "-A"], in: directory)
+        try await git(["reset", "-q", try await scratchBase(in: directory), "--", ".agentos/scratch"], in: directory)
+        try await git(["clean", "-fdq", "--", ".agentos/scratch"], in: directory)
+        if try await !git(["ls-files", "--", ".agentos/scratch"], in: directory).isEmpty {
+            try await git(["checkout", "-q", "--", ".agentos/scratch"], in: directory)
+        }
         guard try await !git(["diff", "--cached", "--name-only"], in: directory).isEmpty else { return nil }
         try await git(["-c", "user.name=\(author)", "-c", "user.email=\(author)@agents.agentos.local",
                        "commit", "-q", "--no-verify", "-m", message], in: directory)
         return try await head(of: directory)
+    }
+
+    /// Where a leaf's branch left its landing branch, which the protected-path check compares against; HEAD for
+    /// a working copy that isn't a leaf's.
+    private func scratchBase(in directory: URL) async throws -> String {
+        guard let landing = try? landingBranch(for: directory.lastPathComponent) else { return "HEAD" }
+        let base = try await leafBase(in: directory, landingBranch: landing)
+        return try await git(["merge-base", base, "HEAD"], in: directory).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     public func discardChanges(keeping paths: [String], in directory: URL) async throws {
