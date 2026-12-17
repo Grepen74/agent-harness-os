@@ -426,6 +426,7 @@ import Testing
       "signals": {"disable": ["go"]},
       "limits": {"maxAttempts": 2, "maxReworks": 2, "maxAgentRuns": 8, "maxParallelAgents": 1, "landingBatchSize": 1, "avoidOverlappingWork": true},
       "agents": {
+        "runtime": "copilot",
         "deny": ["custom-tool"],
         "guard": "enforce",
         "models": {"decomposer": "model-a", "testAuthor": "model-b", "implementer": "model-c"},
