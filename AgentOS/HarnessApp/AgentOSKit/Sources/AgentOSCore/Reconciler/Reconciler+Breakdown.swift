@@ -97,9 +97,9 @@ extension Reconciler {
         let testUpdates = try await breakdownTestUpdates(children, of: node, approvedBy: approver, in: state)
         let description = Planner.describe(children, under: node.spec.title,
                                            testApprovalNotes: testUpdates.mapValues(\.description))
-        func estimate(at index: Int) -> EventKind {
+        func tierRecord(at index: Int, paths: [String]) -> EventKind {
             let signals = tierSignals.indices.contains(index) ? tierSignals[index] : .unknown
-            return .leafTierRecorded(tier: signals.tier, signals: signals, source: .estimate)
+            return policy.leafTierEvent(signals: signals, predictedPaths: paths)
         }
 
         // Leaf check (doc 02 §4): a "breakdown" into one piece is the node itself, so it becomes the leaf.
@@ -109,7 +109,8 @@ extension Reconciler {
             let paths = children.first?.predictedPaths ?? []
             let needs = Set(node.spec.dependsOn + (children.first?.dependsOn ?? [])).sorted()
             try await write(node.id, by: author, [
-                .becameLeaf(touches: touches, predictedPaths: paths.isEmpty ? nil : paths), estimate(at: 0)]
+                .becameLeaf(touches: touches, predictedPaths: paths.isEmpty ? nil : paths),
+                tierRecord(at: 0, paths: paths)]
                 + needs.map { .linkAdded(TypedLink(from: node.id, type: .dependsOn, to: $0)) })
             if let approver, let updates = children.first.flatMap({ testUpdates[$0.id] }), !updates.files.isEmpty {
                 try await write(node.id, by: approver, [.testUpdatesApproved(files: updates.files)])
@@ -145,7 +146,8 @@ extension Reconciler {
                 spec.id = "wn-\(key)"
             }
             let links = spec.dependsOn.map { TypedLink(from: spec.id, type: .dependsOn, to: $0) }
-            try await write(spec.id, by: author, [.nodeCreated(spec: spec, ticket: key), estimate(at: index)]
+            try await write(spec.id, by: author, [
+                .nodeCreated(spec: spec, ticket: key), tierRecord(at: index, paths: spec.predictedPaths)]
                 + links.map { .linkAdded($0) })
             orderedChildren.append(spec.id)
             if let approver, let updates, !updates.files.isEmpty {

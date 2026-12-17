@@ -161,10 +161,20 @@ The decomposer estimates three signals for every leaf, including a ticket that n
 
 The harness checks the predicted paths against the leaf's touch set and uses the higher of its
 files-touched result and the decomposer's estimate. A missing or unrecognized signal counts as high,
-as does a missing path prediction. The highest of the three signals is the leaf's tier.
+as does a missing path prediction. The highest of the three signals is the estimated tier.
+
+Set minimum tiers for repository-relative paths in `.agentos/config.json`, for example
+`"tiers": {"floors": {"Sources/AgentOSCore/**": "high", "Sources/UI/*.swift": "medium"}}`.
+`*` does not cross directories; a `**` path segment matches zero or more directories or path
+components. A leaf takes the highest floor matching any of its predicted paths, but a floor never
+lowers its estimate. Built-in floors set a minimum of `medium` for paths matching the effective
+protected paths (including any added by the repo) or `.agentos/**`. The Policy pane lists valid
+configured floors with source `repo` and shows a blocker for each unknown tier name; that floor is
+ignored without dropping the other entries.
 
 On breakdown, the ledger records `leafTierRecorded` for each new leaf, including when the original
-ticket becomes a leaf. The event stores the tier, all three signals, and the source (`estimate`).
+ticket becomes a leaf. The event stores the final tier, the unchanged estimated signals, and the
+source (`floor` if the tier was raised, otherwise `estimate`).
 The Ledger pane explains the estimate, and replay restores it without assigning tiers to old leaves.
 This estimate does not change the build pipeline or approvals.
 
@@ -651,6 +661,8 @@ is configured, Copilot CLI chooses its own default. Display titles are not confi
 | `agents.guard` | String: `off`, `warn`, or `enforce` | Inherit harness setting; built-in `enforce` | The same or a stricter mode (`off` < `warn` < `enforce`) applies with source `repo` in the Policy pane. A looser or unknown value is a `config.policy` blocker; the harness value still applies |
 | `agents.context` | Array of repository-relative tracked file paths or globs; only tracked matches are read | `["README.md", "AGENTS.md"]` | None beyond tracked-file selection; explicit list replaces default context, and an empty list selects none |
 | `protectedPaths` | Array of strings: additional protected file paths, folder prefixes or globs | No additions to harness protected paths | Additive union; cannot remove harness protection or approved leaf-test protection |
+| `tiers` | Object configuring leaf tier floors | Built-in floors only | Add path-specific minimum tiers |
+| `tiers.floors` | Object mapping repository-relative path globs to `low`, `medium`, or `high` | `medium` for effective protected paths and `.agentos/**` | May raise, never lower, the estimated tier; unknown tier names are blockers and those entries are ignored |
 | `tracker` | Object selecting the tracker and optional GitHub project | Local tracker | Supported tracker types only; GitHub requires usable `gh` authentication |
 | `tracker.type` | String: `local` or `github-issues` | Required when `tracker` is present; absent tracker uses `local` | Unknown types block starting |
 | `tracker.repo` | String: GitHub repository in `owner/name` form | Infer from the repo's `origin` remote for GitHub Issues | GitHub Issues needs a resolvable repository; not used by the local tracker |

@@ -55,7 +55,7 @@ public struct LeafTierSignals: Codable, Sendable, Hashable {
 }
 
 public enum LeafTierSource: String, Codable, Sendable {
-    case estimate
+    case estimate, floor
 }
 
 public struct LeafTierRecord: Sendable {

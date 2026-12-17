@@ -31,6 +31,11 @@ public struct PolicyPane: View {
                     }
                 }
                 if let policy = model.policy {
+                    if !policy.tierFloorProblems.isEmpty {
+                        Section("Tier floor blockers") {
+                            ForEach(policy.tierFloorProblems) { FindingRow(finding: $0) }
+                        }
+                    }
                     PolicySettingsView(policy: policy)
                 }
                 if let config = model.config {
