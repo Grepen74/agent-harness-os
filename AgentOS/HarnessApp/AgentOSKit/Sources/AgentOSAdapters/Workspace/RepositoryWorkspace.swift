@@ -692,19 +692,23 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
     /// agents work moves, so only creating or deleting one counts); and the content of the shared git config, hooks
     /// and `info/` files (except `info/refs`), which affect every checkout of the repo.
     /// Not counted: the harness's own branches and its refs outside `refs/heads` (`refs/agentos/…`, e.g. kept paths
-    /// held while another leaf's worktree is set up again), and remote-tracking refs (`refs/remotes/…`). Those mirror
+    /// held while another leaf's worktree is set up again), origin's tracking refs for them wherever its fetch refspec
+    /// puts them (publishing a requirement pushes its branch), and remote-tracking refs (`refs/remotes/…`). Those mirror
     /// a remote and move only on a fetch or push, which any worktree of the repo (yours, another session's, or the
     /// harness publishing or fetching `main`) may run while agents work. Agents may not fetch or push, and a change to
     /// a remote's settings still shows in the config.
     public func userGitState() async throws -> [String] {
         var state: [String] = []
+        let originFetch = ((try? await git(["config", "--get-all", "remote.origin.fetch"], in: root)) ?? "")
+            .split(whereSeparator: \.isNewline).map(String.init)
         let refs = try await git(["for-each-ref", "--format=%(objectname) %(refname) %(symref)"], in: root)
         for line in refs.split(separator: "\n") {
             let parts = line.split(separator: " ", maxSplits: 2)
             guard parts.count >= 2 else { continue }
             let ref = String(parts[1])
             if ref.hasPrefix("refs/heads/agentos/") || ref.hasPrefix(Self.harnessRefPrefix)
-                || ref.hasPrefix(Self.copilotCheckpointRefPrefix) || ref.hasPrefix("refs/remotes/") { continue }
+                || ref.hasPrefix(Self.copilotCheckpointRefPrefix) || ref.hasPrefix("refs/remotes/")
+                || Self.tracksHarnessBranch(ref, refspecs: originFetch) { continue }
             if ref.hasPrefix("refs/heads/") {
                 state.append("branch \(ref)")
             } else {
@@ -737,6 +741,24 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
             }
         }
         return state
+    }
+
+    /// Whether a fetch refspec (`+refs/heads/*:refs/remotes/origin/*`) maps an `agentos/` branch to `ref`.
+    static func tracksHarnessBranch(_ ref: String, refspecs: [String]) -> Bool {
+        refspecs.contains { refspec in
+            guard !refspec.hasPrefix("^") else { return false }
+            let parts = refspec.drop { $0 == "+" }.split(separator: ":", omittingEmptySubsequences: false)
+            guard parts.count == 2 else { return false }
+            let (source, destination) = (parts[0], parts[1])
+            let sourceParts = source.split(separator: "*", omittingEmptySubsequences: false)
+            let destinationParts = destination.split(separator: "*", omittingEmptySubsequences: false)
+            guard sourceParts.count == destinationParts.count, sourceParts.count <= 2 else { return false }
+            if sourceParts.count == 1 { return destination == ref && source.hasPrefix("refs/heads/agentos/") }
+            let (prefix, suffix) = (destinationParts[0], destinationParts[1])
+            guard ref.count >= prefix.count + suffix.count, ref.hasPrefix(prefix), ref.hasSuffix(suffix) else { return false }
+            let branch = sourceParts[0] + ref.dropFirst(prefix.count).dropLast(suffix.count) + sourceParts[1]
+            return branch.hasPrefix("refs/heads/agentos/")
+        }
     }
 
     // MARK: Helpers

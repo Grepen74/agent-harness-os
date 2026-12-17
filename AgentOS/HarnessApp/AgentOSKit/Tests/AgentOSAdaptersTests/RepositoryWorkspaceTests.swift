@@ -494,20 +494,46 @@ struct RepositoryWorkspaceTests {
               ["update-ref", "refs/remotes/origin/main", "HEAD"],
               ["update-ref", "refs/remotes/origin/someone-elses-pr", "HEAD"],
               ["update-ref", "refs/remotes/team/agentos/main", "HEAD"],
-              ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"],
+              ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/other"],
           ])
     func remoteTrackingRefsAreNotYourGitState(command: [String]) async throws {
         let repo = try await makeRepo()
         try await git(["config", "remote.origin.url", repo.path], in: repo)
         try await git(["config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"], in: repo)
+        let fetched = try await git(["-c", "user.name=T", "-c", "user.email=t@example.com",
+                                     "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "fetched"], in: repo)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        for ref in ["origin/main", "origin/other", "team/agentos/main"] {
+            try await git(["update-ref", "refs/remotes/\(ref)", fetched], in: repo)
+        }
+        try await git(["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], in: repo)
+        let before = try await git(["for-each-ref", "--format=%(objectname) %(refname) %(symref)"], in: repo)
         let session = try await session(repo, team: team(runsGit: command))
         let key = await ticket(session)
 
         await session.runUntilFinished()
 
+        #expect(try await git(["for-each-ref", "--format=%(objectname) %(refname) %(symref)"], in: repo) != before,
+                "the agent's git command moved a remote-tracking ref")
         let node = try #require(await session.ledger.workingState().node(forTicket: key))
         #expect(node.flags[.escalated] == nil, "\(node.flags)")
         #expect(node.phase == .proven)
+    }
+
+    @Test("Publishing moves origin's tracking ref for an agentos/ branch even where its fetch refspec puts it outside refs/remotes/; its tracking refs for your branches there still count",
+          arguments: [("refs/tracking/origin/agentos/GH-7", false), ("refs/tracking/origin/main", true)])
+    func originsTrackingRefsForAgentOSBranchesAreTheHarnesss(moved ref: String, escalates: Bool) async throws {
+        let repo = try await makeRepo()
+        try await git(["config", "remote.origin.url", repo.path], in: repo)
+        try await git(["config", "remote.origin.fetch", "+refs/heads/*:refs/tracking/origin/*"], in: repo)
+        let session = try await session(repo, team: team(runsGit: ["update-ref", ref, "HEAD"]))
+        let key = await ticket(session)
+
+        await session.runUntilFinished()
+
+        let node = try #require(await session.ledger.workingState().node(forTicket: key))
+        #expect((node.flags[.escalated]?.contains("changed your repo outside agentos/: \(ref)") == true) == escalates,
+                "\(node.flags)")
     }
 
     /// Counts implementers at work. Each one waits until as many are at work as the harness may run at once (or

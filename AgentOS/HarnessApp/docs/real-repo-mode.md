@@ -1225,7 +1225,8 @@ config-driven checks, the local tracker (project key `WORK`) and the repo's ledg
   (`refs/remotes/…`) don't count: they mirror a remote and move only when a fetch or push runs, which any worktree
   of the repo may do while agents work (your own pushes, another session's, or the harness publishing a requirement
   or fetching the default branch). Agents may not fetch or push, and a change to a remote's settings still shows
-  in the config. Nor do the GitHub Copilot app's checkpoint refs
+  in the config. Origin's tracking refs for `agentos/` branches don't count either, even where its fetch refspec puts
+  them outside `refs/remotes/`. Nor do the GitHub Copilot app's checkpoint refs
   (`refs/copilot/checkpoints/`): the app saves one after each turn of a session working in any worktree of the repo,
   and they move no branch, tag, config or hook; other refs under `refs/copilot/` still count. Any change escalates the leaf instead of retrying it, naming what
   changed. The check cannot identify which process made a change; when harness agents overlap, it names the other
@@ -1233,7 +1234,8 @@ config-driven checks, the local tracker (project key `WORK`) and the repo's ledg
   To avoid interrupting work, people running separate interactive Copilot sessions in this clone or one of its
   linked worktrees should pause the harness and wait until **Running now** is empty before creating, renaming or
   deleting non-`agentos/` branches, changing tags or stashes, or editing shared Git config, hooks or `info/` files.
-  Fetching and pushing are fine. This is a precaution for external interactive sessions, not a restriction on
+  Pushing, and fetching that updates only remote-tracking refs, are fine; a fetch that brings in new tags changes
+  your tags, so use `git fetch --no-tags` meanwhile. This is a precaution for external interactive sessions, not a restriction on
   harness agents: they continue working on their assigned worktrees and branches, and the harness manages its own
   `agentos/` refs.
 - **Parallel work.** Up to *max parallel agents* nodes take their step at the same time (breakdown,
