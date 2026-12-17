@@ -45,7 +45,7 @@ public final class RepositorySession: Sendable {
             remoteGit: { [workspace] arguments in
                 try await authentication.run(arguments) { try await workspace.git($0, in: workspace.root, environment: $1) }
             }) : nil
-        let copilot = (team.decomposer as? CopilotDecomposer)?.cli
+        let copilot = ((team.decomposer as? RuntimeDecomposer)?.runtime as? CopilotRuntime)?.cli
         let runtimeVersion = copilot.map { CopilotRuntimeVersion.read(executable: $0.executable, in: location.root) }
         reconciler = Reconciler(
             ledger: ledger, tracker: self.tracker.adapter, external: NoExternalSystem(), workspace: workspace,
@@ -119,7 +119,7 @@ public final class RepositorySession: Sendable {
                 executable: executable, model: selection.model, fallbackModels: policy.policy.review.reviewerFallbacks,
                 timeout: timeout("reviewer"), deniedTools: policy.deniedTools + ["write", "git"],
                 protectedPaths: policy.protectedPaths)
-            team.reviewer = CopilotReviewer(cli: cli)
+            team.reviewer = RuntimeReviewer(cli: cli)
             reviewerCLI = cli
         }
         // Read-only: no file writes and no shell at all, so it can read the worktree it diagnoses but not change
@@ -127,7 +127,7 @@ public final class RepositorySession: Sendable {
         let diagnoser = CopilotCLI(
             executable: executable, timeout: timeout("diagnoser"), deniedTools: policy.deniedTools + ["write", "shell"],
             protectedPaths: policy.protectedPaths)
-        team.diagnoser = CopilotDiagnoser(cli: diagnoser)
+        team.diagnoser = RuntimeDiagnoser(cli: diagnoser)
         let agents = team.runSettings
         team.runSettings = { role in
             switch role {

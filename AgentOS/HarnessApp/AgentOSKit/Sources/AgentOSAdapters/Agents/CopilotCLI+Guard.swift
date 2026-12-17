@@ -5,12 +5,13 @@ struct CopilotGuardContext {
     let role: AgentRole
     let task: AgentTask?
     let scope: AgentWriteScope?
-    var id: RunID? { task?.run }
+    let id: RunID?
 
-    init(role: AgentRole, task: AgentTask? = nil, scope: AgentWriteScope? = nil) {
+    init(role: AgentRole, task: AgentTask? = nil, scope: AgentWriteScope? = nil, runID: RunID? = nil) {
         self.role = role
         self.task = task
         self.scope = scope
+        self.id = runID ?? task?.run
     }
 }
 
@@ -32,14 +33,8 @@ extension CopilotCLI {
             AgentLog.append(message, to: log)
             throw WorkspaceProblem(message)
         }
-        let task = context.task
-        let scope = context.scope ?? AgentWriteScope(
-            directory: directory, predictedPaths: task.map { task in
-                task.spec.predictedPaths.isEmpty ? task.spec.touches : task.spec.predictedPaths
-            } ?? [], testArea: task?.testArea ?? "", testFolder: task?.testFolder ?? "",
-            recordedTestFiles: task?.recordedTestFiles ?? [], testsLocked: task?.testsLocked ?? false,
-            extraReadableDirectories: extraDirectories, protectedPaths: protectedPaths,
-            updatableTestAreas: task?.updatableTestAreas)
+        let scope = context.scope ?? AgentWriteScope(directory: directory, task: context.task,
+            extraReadableDirectories: extraDirectories, protectedPaths: protectedPaths)
         return try CopilotHookAdapter().configure(configuration, id: runID, role: context.role, scope: scope, log: log)
     }
 
@@ -74,21 +69,16 @@ private final class CopilotGuardBundleMarker: NSObject {}
 
 extension AgentTeam {
     func withCopilotGuard(_ configuration: CopilotGuardConfiguration) -> Self {
-        func configured(_ cli: CopilotCLI) -> CopilotCLI {
-            var cli = cli
-            if cli.agentGuard == nil { cli.agentGuard = configuration }
-            return cli
-        }
-        let decomposer = (decomposer as? CopilotDecomposer).map { CopilotDecomposer(cli: configured($0.cli)) }
-        let testAuthor = (testAuthor as? CopilotTestAuthor).map { CopilotTestAuthor(cli: configured($0.cli)) }
-        let implementer = (implementer as? CopilotImplementer).map { CopilotImplementer(cli: configured($0.cli)) }
+        let decomposer = (decomposer as? RuntimeDecomposer)?.withCopilotGuard(configuration)
+        let testAuthor = (testAuthor as? RuntimeTestAuthor)?.withCopilotGuard(configuration)
+        let implementer = (implementer as? RuntimeImplementer)?.withCopilotGuard(configuration)
         var result = Self(name: name, decomposer: decomposer ?? self.decomposer,
                           testAuthor: testAuthor ?? self.testAuthor, implementer: implementer ?? self.implementer)
-        result.owner = (owner as? CopilotOwner).map { CopilotOwner(cli: configured($0.cli)) } ?? owner
-        result.diagnoser = (diagnoser as? CopilotDiagnoser).map { CopilotDiagnoser(cli: configured($0.cli)) } ?? diagnoser
-        result.reviewer = (reviewer as? CopilotReviewer).map { CopilotReviewer(cli: configured($0.cli)) } ?? reviewer
-        result.singleOwnerReviewer = (singleOwnerReviewer as? CopilotReviewer)
-            .map { CopilotReviewer(cli: configured($0.cli)) } ?? singleOwnerReviewer
+        result.owner = (owner as? RuntimeOwner)?.withCopilotGuard(configuration) ?? owner
+        result.diagnoser = (diagnoser as? RuntimeDiagnoser)?.withCopilotGuard(configuration) ?? diagnoser
+        result.reviewer = (reviewer as? RuntimeReviewer)?.withCopilotGuard(configuration) ?? reviewer
+        result.singleOwnerReviewer = (singleOwnerReviewer as? RuntimeReviewer)?.withCopilotGuard(configuration)
+            ?? singleOwnerReviewer
         result.runSettings = runSettings
         return result
     }

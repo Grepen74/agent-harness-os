@@ -1,7 +1,7 @@
 import Foundation
 
 public protocol AgentRuntime: Sendable {
-    func run(_ request: AgentRuntimeRequest) async -> AgentRuntimeResult
+    func run(_ request: AgentRuntimeRequest) async throws -> AgentRuntimeResult
 }
 
 public struct AgentRuntimeGuardRules: Sendable {
@@ -28,13 +28,17 @@ public struct AgentRuntimeRequest: Sendable {
     public let protectedPaths: [String]
     public let guardRules: AgentRuntimeGuardRules
     public let timeout: Duration
-    public let log: URL
+    public let log: URL?
     public let silent: Bool
+    public let runID: RunID?
+    public let agentContext: AgentContext
+    public let includeComments: Bool
 
     public init(prompt: String, workingDirectory: URL, extraReadableDirectories: [URL], model: String?,
                 fallbackModels: [String?], effort: ReasoningEffort?, fallbackEfforts: [ReasoningEffort?],
                 deniedTools: [String], protectedPaths: [String], guardRules: AgentRuntimeGuardRules,
-                timeout: Duration, log: URL, silent: Bool) {
+                timeout: Duration, log: URL?, silent: Bool,
+                runID: RunID? = nil, agentContext: AgentContext = AgentContext(), includeComments: Bool = true) {
         self.prompt = prompt
         self.workingDirectory = workingDirectory
         self.extraReadableDirectories = extraReadableDirectories
@@ -48,11 +52,14 @@ public struct AgentRuntimeRequest: Sendable {
         self.timeout = timeout
         self.log = log
         self.silent = silent
+        self.runID = runID
+        self.agentContext = agentContext
+        self.includeComments = includeComments
     }
 }
 
 public enum AgentRuntimeOutcome: Equatable, Sendable {
-    case finished, failed, timedOut
+    case finished, failed(String), timedOut(String)
 }
 
 public struct AgentRuntimeResult: Sendable {
@@ -64,9 +71,12 @@ public struct AgentRuntimeResult: Sendable {
     public let effort: ReasoningEffort?
     public let runtimeName: String
     public let runtimeVersion: String
+    public let settings: AgentRunSettings?
+    public let unavailableModels: [String]
 
     public init(outcome: AgentRuntimeOutcome, output: String, usage: RunUsage?, model: String?,
-                effort: ReasoningEffort?, runtimeName: String, runtimeVersion: String) {
+                effort: ReasoningEffort?, runtimeName: String, runtimeVersion: String,
+                settings: AgentRunSettings? = nil, unavailableModels: [String] = []) {
         self.outcome = outcome
         self.output = output
         self.usage = usage
@@ -74,5 +84,9 @@ public struct AgentRuntimeResult: Sendable {
         self.effort = effort
         self.runtimeName = runtimeName
         self.runtimeVersion = runtimeVersion
+        self.settings = settings ?? ((model != nil || effort != nil)
+            ? AgentRunSettings(model: model ?? "default", effort: effort?.rawValue ?? "default") : nil)
+        self.unavailableModels = unavailableModels
     }
+
 }
