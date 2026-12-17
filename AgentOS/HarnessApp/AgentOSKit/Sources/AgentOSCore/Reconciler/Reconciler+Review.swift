@@ -70,9 +70,11 @@ extension Reconciler {
         let reviewRun = Self.newRunID()
         try await write(node.id, by: .reconciler,
                         agentConfiguration(reviewRun, role: .reviewer, settings: team.runSettings?(.reviewer)))
-        var result = try await recordingGuardHits(node.id, run: run) {
+        let recordedReview = try await recordingGuardHits(node.id, run: run) {
             try await watchingUserGitState(node, run: run) { try await reviewer.review(request) }
-        }.result.get()
+        }
+        try await recordAgentUsage(recordedReview.recording.usage, node: node.id, run: run)
+        var result = try recordedReview.result.get()
         try Task.checkCancellation()
         let after = try await workspace.reviewContext(in: directory, against: context.baseBranch)
         guard after.commit == context.commit, after.fullDiff == context.fullDiff,
@@ -102,9 +104,11 @@ extension Reconciler {
                     }
                 }
                 if !missing.isEmpty {
+                    let settings = result.settings
                     result = ReviewResult(passed: false, findings: result.findings + missing, testFindings: result.testFindings,
                                           followUps: result.followUps, model: result.model,
                                           unavailableModels: result.unavailableModels)
+                    result.settings = settings
                 }
             }
         }

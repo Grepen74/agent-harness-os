@@ -197,8 +197,10 @@ with your `gh` login (Settings → *GitHub account* picks another). Add `"projec
 and a Projects board's Status field follows the work too. Each leaf is built by
 Copilot CLI in its own git worktree outside the repo; its acceptance tests go in the config's `leafTests`
 folder. Proven work lands on `agentos/<ticket key>`; review, merge and push it yourself. **Settings** picks the
-models offered to agents and a default per role; a repo may choose among them in `agents.models`. From the
-terminal: `swift run agentos work <path> --ticket "<title>" --criterion "<criterion>" --go`.
+models offered to agents and a default per role; a repo may choose among them in `agents.models`.
+`agents.runtime` defaults to `copilot`, the only supported value. Other values block readiness and are
+shown as refused in **Policy**. From the terminal:
+`swift run agentos work <path> --ticket "<title>" --criterion "<criterion>" --go`.
 
 Copilot runs use a per-run tool guard by default. It blocks forbidden edits and destructive commands
 before they run and records denials and warnings in the live run log. After the run, each hit also

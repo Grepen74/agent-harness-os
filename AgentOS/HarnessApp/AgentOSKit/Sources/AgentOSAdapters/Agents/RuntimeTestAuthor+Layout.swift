@@ -1,6 +1,6 @@
 import AgentOSCore
 
-extension CopilotTestAuthor {
+extension RuntimeTestAuthor {
     static func featurePlacement(for task: AgentTask) -> String {
         """
         Write acceptance tests for the work item below as new files in a feature folder under \(task.testArea). \

@@ -41,7 +41,7 @@ let package = Package(
                 exclude: ["generate.sh"]),
         // Helpers every test target may use, e.g. reading what a view shows. Inside the test area, so tickets can't
         // change it.
-        .target(name: "AgentOSTestSupport", path: "Tests/AgentOSAdaptersTests/Shared"),
+        .target(name: "AgentOSTestSupport", dependencies: ["AgentOSCore"], path: "Tests/AgentOSAdaptersTests/Shared"),
         .testTarget(name: "AgentOSCoreTests", dependencies: ["AgentOSCore"]),
         .testTarget(
             name: "AgentOSAdaptersLegacyTests",
