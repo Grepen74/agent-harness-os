@@ -130,6 +130,21 @@ and policy: no restart needed, and agents continue with the new config after the
 `main`. It writes into your checkout only when you ask it to, never commits, and agents never edit the files
 that steer the harness (the config, AGENTS.md, CONTRIBUTING, CODEOWNERS): otherwise they could raise their own limits.
 
+For editor help, add a top-level `"$schema"` pointing to
+[`agentos-config.schema.json`](docs/agentos-config.schema.json). For example, an abbreviated config
+for this repository looks like:
+
+```json
+{
+  "$schema": "../AgentOS/HarnessApp/docs/agentos-config.schema.json",
+  "test": { "command": "cd AgentOS/HarnessApp/AgentOSKit && swift test --build-system native" }
+}
+```
+
+From another repository, use the path to a local copy or a URL for the schema. VS Code uses it to
+suggest keys and allowed values and flag invalid entries as you type. AgentOS ignores this key; see
+the [repo config reference](docs/real-repo-mode.md#repo-config-reference) for harness-specific rules.
+
 **Leaf acceptance-test layout** in the Policy pane shows the effective `leafTests.layout` and its source.
 In `.agentos/config.json`, `"ticket"` and `"feature"` are accepted; omission uses the harness default
 `"ticket"`, while either explicit value is repo-sourced. Any other value produces a readiness blocker

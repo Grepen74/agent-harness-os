@@ -1,0 +1,338 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AgentOS repository config",
+  "description": "Settings for .agentos/config.json. Limits, offered models and other choices may be restricted further by the current harness settings.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["test"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "JSON Schema path or URL for editor completion and validation; ignored by the harness."
+    },
+    "build": {
+      "type": ["object", "null"],
+      "description": "Object containing optional prepare and build commands.",
+      "additionalProperties": false,
+      "properties": {
+        "prepare": {
+          "type": ["string", "null"],
+          "description": "Shell command to prepare or generate the project."
+        },
+        "command": {
+          "type": ["string", "null"],
+          "description": "Shell command to build the repo."
+        }
+      }
+    },
+    "test": {
+      "type": "object",
+      "description": "Object containing the test command and optional suite selector.",
+      "additionalProperties": false,
+      "required": ["command"],
+      "properties": {
+        "command": {
+          "type": "string",
+          "description": "Shell command to run the full test suite."
+        },
+        "only": {
+          "type": ["string", "null"],
+          "description": "Suffix appended to the test command; {suite} is the bare leaf suite name, {suiteRegex} is its escaped, anchored regex as a single-quoted shell argument."
+        }
+      }
+    },
+    "checks": {
+      "type": ["array", "null"],
+      "description": "Array of check objects, each with a name and command.",
+      "items": {
+        "type": "object",
+        "description": "An additional required check run after the tests.",
+        "additionalProperties": false,
+        "required": ["name", "command"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Human-readable check name."
+          },
+          "command": {
+            "type": "string",
+            "description": "Shell command for the check."
+          }
+        }
+      }
+    },
+    "leafTests": {
+      "type": ["object", "null"],
+      "description": "Object naming the existing acceptance-test target and folder. Required for agents, but not for baseline alone.",
+      "additionalProperties": false,
+      "required": ["target", "folder"],
+      "properties": {
+        "target": {
+          "type": "string",
+          "description": "Existing acceptance-test target name."
+        },
+        "folder": {
+          "type": "string",
+          "description": "Repository-relative path to the acceptance-test area."
+        },
+        "layout": {
+          "type": ["string", "null"],
+          "description": "Acceptance-test layout: ticket or feature. The harness default is ticket.",
+          "enum": ["ticket", "feature", null]
+        },
+        "updatable": {
+          "type": ["array", "null"],
+          "description": "Array of repository-relative folders holding other existing tests (say, other test targets).",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "components": {
+      "type": ["array", "null"],
+      "description": "Array of strings naming source components or repository paths for touch sets.",
+      "items": { "type": "string" }
+    },
+    "landing": {
+      "type": ["object", "null"],
+      "description": "Retired landing configuration object. Remove this obsolete object.",
+      "deprecated": true,
+      "additionalProperties": false,
+      "required": ["branch"],
+      "properties": {
+        "branch": {
+          "type": "string",
+          "description": "Branch name; ignored, with no effect.",
+          "deprecated": true
+        }
+      }
+    },
+    "pullRequests": {
+      "type": ["boolean", "null"],
+      "description": "Allow pushing and opening pull requests. A repo may switch it off, not on."
+    },
+    "signals": {
+      "type": ["object", "null"],
+      "description": "Object containing disabled signal tokens.",
+      "additionalProperties": false,
+      "required": ["disable"],
+      "properties": {
+        "disable": {
+          "type": "array",
+          "description": "Array of signal-token strings, such as go or harness:go; multiple tokens allowed.",
+          "items": {
+            "type": "string",
+            "pattern": "^(harness:)?(preview|breakdown|build|go|retry|retest|replan|update-test)$"
+          }
+        }
+      }
+    },
+    "limits": {
+      "type": ["object", "null"],
+      "description": "Object containing optional integer limits and overlap protection. Repo limits may only tighten the harness settings.",
+      "additionalProperties": false,
+      "properties": {
+        "maxAttempts": {
+          "type": ["integer", "null"],
+          "description": "Maximum attempts per leaf.",
+          "minimum": 1
+        },
+        "maxReworks": {
+          "type": ["integer", "null"],
+          "description": "Maximum reworks per leaf.",
+          "minimum": 1
+        },
+        "maxAgentRuns": {
+          "type": ["integer", "null"],
+          "description": "Test-author and implementer runs per ticket since a person last acted on it.",
+          "minimum": 1
+        },
+        "maxParallelAgents": {
+          "type": ["integer", "null"],
+          "description": "Maximum concurrent harness-started agents.",
+          "minimum": 1
+        },
+        "landingBatchSize": {
+          "type": ["integer", "null"],
+          "description": "Maximum nodes checked together in a landing batch.",
+          "minimum": 1
+        },
+        "avoidOverlappingWork": {
+          "type": ["boolean", "null"],
+          "description": "Avoid building overlapping work at the same time."
+        }
+      }
+    },
+    "agents": {
+      "type": ["object", "null"],
+      "description": "Object containing agent policy and context options.",
+      "additionalProperties": false,
+      "properties": {
+        "deny": {
+          "type": ["array", "null"],
+          "description": "Array of strings naming additional denied tools or commands.",
+          "items": { "type": "string" }
+        },
+        "models": {
+          "type": ["object", "null"],
+          "description": "Object with optional role-specific model identifiers. Only the role's configured model and offered alternatives are eligible.",
+          "additionalProperties": false,
+          "properties": {
+            "decomposer": {
+              "type": ["string", "null"],
+              "description": "Exact model identifier for the breakdown role."
+            },
+            "testAuthor": {
+              "type": ["string", "null"],
+              "description": "Exact model identifier for the acceptance-test role."
+            },
+            "implementer": {
+              "type": ["string", "null"],
+              "description": "Exact model identifier for the implementation role."
+            }
+          }
+        },
+        "efforts": {
+          "type": ["object", "null"],
+          "description": "Object with optional role-specific (decomposer, testAuthor, implementer) reasoning efforts: none, minimal, low, medium, high, xhigh or max.",
+          "additionalProperties": false,
+          "properties": {
+            "decomposer": {
+              "$ref": "#/$defs/reasoningEffort",
+              "description": "Reasoning effort for the breakdown role."
+            },
+            "testAuthor": {
+              "$ref": "#/$defs/reasoningEffort",
+              "description": "Reasoning effort for the acceptance-test role."
+            },
+            "implementer": {
+              "$ref": "#/$defs/reasoningEffort",
+              "description": "Reasoning effort for the implementation role."
+            }
+          }
+        },
+        "timeouts": {
+          "type": ["object", "null"],
+          "description": "Object from agent role (decomposer, testAuthor, implementer, reviewer, diagnoser) to seconds. The harness's longest timeout can be lower than the schema maximum of 14400 seconds; its built-in setting is 3600 seconds.",
+          "propertyNames": {
+            "enum": ["decomposer", "testAuthor", "implementer", "reviewer", "diagnoser"]
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "description": "Timeout in seconds for the named agent role.",
+            "minimum": 60,
+            "maximum": 14400
+          }
+        },
+        "guesswork": {
+          "type": ["string", "null"],
+          "description": "How much agents may guess: ask, assume-and-report, or autonomous.",
+          "enum": ["ask", "assume-and-report", "autonomous", null]
+        },
+        "pipeline": {
+          "type": ["string", "null"],
+          "description": "Relay or single-owner. A repo can require relay but cannot enable single-owner on its own.",
+          "enum": ["relay", "single-owner", null]
+        },
+        "guard": {
+          "type": ["string", "null"],
+          "description": "Agent guard mode: off, warn, or enforce. Choose the same or a stricter mode.",
+          "enum": ["off", "warn", "enforce", null]
+        },
+        "context": {
+          "type": ["array", "null"],
+          "description": "Array of repository-relative tracked file paths or globs; only tracked matches are read.",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "protectedPaths": {
+      "type": ["array", "null"],
+      "description": "Additional protected file paths, folder prefixes or globs.",
+      "items": { "type": "string" }
+    },
+    "tracker": {
+      "type": ["object", "null"],
+      "description": "Object selecting the tracker and optional GitHub project.",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "Tracker type: local or github-issues.",
+          "enum": ["local", "github-issues"]
+        },
+        "repo": {
+          "type": ["string", "null"],
+          "description": "GitHub repository in owner/name form.",
+          "pattern": "^[^/\\s]+/[^/\\s]+$"
+        },
+        "project": {
+          "type": ["object", "null"],
+          "description": "Object naming a GitHub Projects board and status mapping.",
+          "additionalProperties": false,
+          "required": ["owner", "number"],
+          "properties": {
+            "owner": {
+              "type": "string",
+              "description": "User or organization owner of the board."
+            },
+            "number": {
+              "type": "integer",
+              "description": "GitHub project number.",
+              "minimum": 1
+            },
+            "statusField": {
+              "type": ["string", "null"],
+              "description": "Name of the board's single-select status field."
+            },
+            "statusMap": {
+              "type": ["object", "null"],
+              "description": "Map from harness status strings to board option-name strings; an empty string skips updates for that status and leaves the board unchanged.",
+              "additionalProperties": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "review": {
+      "type": ["object", "null"],
+      "description": "Object containing review level, area rules, instructions, round limit and model.",
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "type": ["string", "null"],
+          "description": "Review level: none, agent, or agent+human. Choose the same or a stricter level than the harness.",
+          "anyOf": [{ "$ref": "#/$defs/reviewLevel" }, { "type": "null" }]
+        },
+        "areas": {
+          "type": ["object", "null"],
+          "description": "Map from area names, path prefixes or globs to review-level strings: none, agent, agent+human.",
+          "additionalProperties": { "$ref": "#/$defs/reviewLevel" }
+        },
+        "instructions": {
+          "type": ["string", "null"],
+          "description": "Repository-relative path to a review instructions file."
+        },
+        "maxRounds": {
+          "type": ["integer", "null"],
+          "description": "Reviews with findings allowed at each review stage before escalation.",
+          "minimum": 1
+        },
+        "model": {
+          "type": ["string", "null"],
+          "description": "Exact reviewer model identifier."
+        }
+      }
+    }
+  },
+  "$defs": {
+    "reasoningEffort": {
+      "type": ["string", "null"],
+      "enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max", null]
+    },
+    "reviewLevel": {
+      "type": "string",
+      "enum": ["none", "agent", "agent+human"]
+    }
+  }
+}

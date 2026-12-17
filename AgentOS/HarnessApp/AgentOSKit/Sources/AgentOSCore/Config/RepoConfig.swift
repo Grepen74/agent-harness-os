@@ -198,8 +198,8 @@ public struct RepoConfig: Codable, Sendable, Equatable {
     public var pullRequests: Bool?
 
     public static let path = ".agentos/config.json"
-    public static let knownKeys: Set<String> = ["build", "test", "checks", "leafTests", "components", "landing", "signals",
-                                                "limits", "agents", "protectedPaths", "tracker", "review", "pullRequests"]
+    public static let knownKeys: Set<String> = ["$schema", "build", "test", "checks", "leafTests", "components", "landing",
+                                                "signals", "limits", "agents", "protectedPaths", "tracker", "review", "pullRequests"]
 
     /// Every command line the config runs, in order.
     public var commands: [String] {

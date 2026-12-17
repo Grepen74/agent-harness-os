@@ -581,6 +581,22 @@ warning for `{suiteRegex}` alone or `{suite}` without `--filter`. New SwiftPM co
 
 ### Repo config reference
 
+Add a top-level `"$schema"` to `.agentos/config.json` to use
+[`agentos-config.schema.json`](agentos-config.schema.json). Keep your existing settings; in this
+abbreviated example for this repository, the path is relative to the config file:
+
+```json
+{
+  "$schema": "../AgentOS/HarnessApp/docs/agentos-config.schema.json",
+  "test": { "command": "cd AgentOS/HarnessApp/AgentOSKit && swift test --build-system native" }
+}
+```
+
+In another repository, point to a local copy or a URL for the schema. VS Code uses it to complete
+keys and allowed values, show descriptions on hover, and flag invalid entries as you type. AgentOS
+ignores `"$schema"`; the readiness scan still checks repo-specific requirements and current harness
+settings that the schema cannot check.
+
 These are the supported `.agentos/config.json` paths, including container objects. Defaults below
 distinguish **built-in** defaults from the **current harness settings** in Settings: changing Settings
 changes the limits a repo may choose. Omitted agent models inherit per role; when no concrete model
@@ -589,6 +605,7 @@ is configured, Copilot CLI chooses its own default. Display titles are not confi
 
 | Config path | Accepted type / values | Omission default / required status | Harness restriction |
 |---|---|---|---|
+| `$schema` | String: JSON Schema path or URL for editor completion and validation | No schema association | Ignored by the harness |
 | `build` | Object containing optional prepare and build commands | No build steps | None beyond command safety below |
 | `build.prepare` | String: shell command to prepare or generate the project | No prepare command | Runs before build, test and checks; failure stops the check run. Tracked files that the prepare step or any check changes are put back afterwards, and the check log names them. Files changed before the checks started are left alone. Commit generated files as the generator writes them, so this stays rare |
 | `build.command` | String: shell command to build the repo | No separate build command | Runs after prepare, before test; failure stops the check run |
