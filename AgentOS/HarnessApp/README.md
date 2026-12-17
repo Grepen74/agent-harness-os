@@ -114,8 +114,10 @@ and lists its findings: blockers must be fixed before agents may work there, war
 - To open a repo straight from Xcode, add `-openRepository <path>` to the scheme's launch arguments.
 - The same scan runs in the terminal: `cd AgentOSKit && swift run agentos scan <path>`.
 
-Before merging a config change, run `swift run agentos scan <repo path> --config <file>` from
-`AgentOSKit`. This checks the file instead of the committed config without recording anything.
+Before merging a config change, run `agentos scan <repo> --config <file>` in a CI job or pre-merge
+script (use `swift run agentos scan <repo> --config <file>` from `AgentOSKit` if needed). This checks
+the file instead of the committed config without recording anything. The output names the settings
+used: the app's saved settings when readable, or built-in harness defaults otherwise.
 The baseline finding is info only (`Baseline not checked for a trial config`); run
 `agentos baseline <repo path> --config <file>` separately to try the configured checks.
 The scan exits 1 if any finding is a blocker, or 0 otherwise.

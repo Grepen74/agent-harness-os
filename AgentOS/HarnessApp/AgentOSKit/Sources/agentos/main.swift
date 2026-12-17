@@ -14,6 +14,7 @@ let usage = """
            agentos guard --tool copilot --run <manifest>
            agentos scan [<repo path>] [--config <file>]
                                            scan the default branch's config, or check a trial file (read-only)
+                                           trial scans name the settings used: saved app settings or built-in defaults
                                            trial baseline finding is info only; exits 1 on a blocker, 0 otherwise
            agentos baseline [<repo path>] [--config <file>]
                                            run the repo's checks on its default branch, outside your checkout

@@ -599,11 +599,12 @@ settings that the schema cannot check.
 
 Before merging, run `agentos scan <repo> --config <file>` (for example, with the checkout's
 `.agentos/config.json` as `<file>`). This checks that file in place of the default branch's committed
-config, using the app's saved Settings for policy findings if readable, or built-in defaults
-otherwise. It writes nothing to the repo, ledger, or harness storage. The baseline is reported only
-as info (`Baseline not checked for a trial config`); use `agentos baseline <repo> --config <file>` to run
-the configured checks. The scan exits 1 if any finding is a blocker, or 0 otherwise, so it can be used
-in a pre-merge script. Without `--config`, the scan ignores uncommitted edits to the config.
+config. The `Checked against:` line names the settings used for policy findings: the app's saved
+Settings if readable, or built-in harness defaults otherwise. It writes nothing to the repo, ledger, or
+harness storage. The baseline is reported only as info (`Baseline not checked for a trial config`);
+use `agentos baseline <repo> --config <file>` to run the configured checks. The scan exits 1 if any
+finding is a blocker, or 0 otherwise, so it can be used in a pre-merge script. Without `--config`, the
+scan ignores uncommitted edits to the config.
 
 These are the supported `.agentos/config.json` paths, including container objects. Defaults below
 distinguish **built-in** defaults from the **current harness settings** in Settings: changing Settings
