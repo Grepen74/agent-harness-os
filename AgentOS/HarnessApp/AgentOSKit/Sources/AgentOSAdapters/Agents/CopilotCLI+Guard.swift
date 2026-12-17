@@ -4,18 +4,20 @@ import Foundation
 struct CopilotGuardContext {
     let role: AgentRole
     let task: AgentTask?
+    let scope: AgentWriteScope?
     var id: RunID? { task?.run }
 
-    init(role: AgentRole, task: AgentTask? = nil) {
+    init(role: AgentRole, task: AgentTask? = nil, scope: AgentWriteScope? = nil) {
         self.role = role
         self.task = task
+        self.scope = scope
     }
 }
 
 extension CopilotCLI {
-    var guardUnavailable: String? {
+    func guardUnavailable(version: String?) -> String? {
         guard agentGuard?.mode != .off, agentGuard != nil || preToolUseLaunchArguments != nil,
-              let version = AgentRunRecording.current?.runtimeVersion,
+              let version,
               CopilotRuntimeVersion.lacksPreToolUse(version) else { return nil }
         return "Agent guard is off: Copilot CLI \(version) doesn't support the harness's preToolUse hooks. "
             + "Update Copilot CLI to enable the guard."
@@ -31,7 +33,7 @@ extension CopilotCLI {
             throw WorkspaceProblem(message)
         }
         let task = context.task
-        let scope = AgentWriteScope(
+        let scope = context.scope ?? AgentWriteScope(
             directory: directory, predictedPaths: task.map { task in
                 task.spec.predictedPaths.isEmpty ? task.spec.touches : task.spec.predictedPaths
             } ?? [], testArea: task?.testArea ?? "", testFolder: task?.testFolder ?? "",

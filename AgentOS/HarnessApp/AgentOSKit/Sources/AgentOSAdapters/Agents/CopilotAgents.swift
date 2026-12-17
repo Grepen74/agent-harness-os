@@ -137,7 +137,14 @@ public struct CopilotCLI: Sendable {
     func runFallingBack(_ prompt: String, in directory: URL, log: URL? = nil, silent: Bool = true,
                         agentContext: AgentContext = AgentContext(), includeComments: Bool = true,
                         guardContext: CopilotGuardContext = .init(role: .implementer)) async throws -> Run {
-        let deadline = ContinuousClock.now + timeout
+        var execution = CopilotExecution(deadline: ContinuousClock.now + timeout, now: { .now })
+        return try await runFallingBack(prompt, in: directory, log: log, silent: silent, agentContext: agentContext,
+                                        includeComments: includeComments, guardContext: guardContext, execution: &execution)
+    }
+
+    func runFallingBack(_ prompt: String, in directory: URL, log: URL?, silent: Bool,
+                        agentContext: AgentContext = AgentContext(), includeComments: Bool = true,
+                        guardContext: CopilotGuardContext, execution: inout CopilotExecution) async throws -> Run {
         let runID = guardContext.id ?? AgentRunRecording.current?.runID ?? UUID().uuidString
         var candidates: [String?] = []
         for candidate in [model] + fallbackModels where !candidates.contains(candidate) { candidates.append(candidate) }
@@ -156,9 +163,9 @@ public struct CopilotCLI: Sendable {
                 }
                 do {
                     let output = try await attempt.runOnce(prompt, in: directory, log: log, silent: silent, note: note,
-                                                           deadline: deadline, agentContext: agentContext,
+                                                           agentContext: agentContext,
                                                            includeComments: includeComments, guardContext: guardContext,
-                                                           runID: runID)
+                                                           runID: runID, execution: &execution)
                     return Run(output: output, model: candidate, unavailableModels: unavailable, settings: settings)
                 } catch let failure as UnsupportedEffort where attempt.effort != nil {
                     note += "Reasoning effort \"\(failure.effort)\" isn't supported by this model; running with the "
@@ -182,15 +189,12 @@ public struct CopilotCLI: Sendable {
     private struct UnsupportedEffort: Error { let effort: String }
 
     private func runOnce(_ prompt: String, in directory: URL, log: URL?, silent: Bool, note: String,
-                         deadline: ContinuousClock.Instant, agentContext: AgentContext,
-                         includeComments: Bool, guardContext: CopilotGuardContext, runID: RunID) async throws -> String {
-        let limit = ContinuousClock.now.duration(to: deadline)
-        guard limit > .zero else {
-            throw AgentFailure("copilot timed out after \(timeout) (falling back took it all)", outOfTime: true)
-        }
+                         agentContext: AgentContext, includeComments: Bool, guardContext: CopilotGuardContext,
+                         runID: RunID, execution: inout CopilotExecution) async throws -> String {
+        _ = try timeRemaining(execution)
         let count = includeComments ? agentContext.ticketComments.count + (agentContext.parent?.comments.count ?? 0) : 0
         let settings = runSettings()
-        let guardUnavailable = self.guardUnavailable
+        let guardUnavailable = guardUnavailable(version: execution.runtimeVersion ?? AgentRunRecording.current?.runtimeVersion)
         if let guardUnavailable { AgentRunRecording.current?.record(activity: guardUnavailable) }
         let guardNotice = guardUnavailable.map { "\($0)\n" } ?? ""
         let inventory = """
@@ -207,12 +211,13 @@ public struct CopilotCLI: Sendable {
         let log = guarded?.run.liveLog ?? log
         let logStart = log.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int } ?? 0
         let arguments = arguments(prompt: prompt, in: directory, silent: silent) + (customArguments ?? guarded?.arguments ?? [])
-        let hookEnvironment = guarded == nil ? [:] : environment.filter { $0.key == "COPILOT_HOME" }
+        let hookEnvironment = execution.environment ?? (guarded == nil ? [:] : environment.filter { $0.key == "COPILOT_HOME" })
+        let limit = try timeRemaining(execution)
         let result: ProcessRunner.Result
         do {
             result = try await ProcessRunner.run(executable, arguments, in: directory,
                                                  timeout: limit, log: log, timeZone: .current, environment: hookEnvironment,
-                                                 logPreamble: inventory, appendToLog: guarded != nil,
+                                                 logPreamble: inventory, appendToLog: guarded != nil || execution.runtimeVersion != nil,
                                                  stallWatch: silent ? nil : ProcessRunner.StallWatch(
                                                     marker: Self.serverErrorMarker, limit: serverErrorStallLimit))
         } catch {
@@ -220,10 +225,15 @@ public struct CopilotCLI: Sendable {
             catch { AgentLog.append("Could not read agent guard hits: \(error)", to: log) }
             throw error
         }
-        try recordGuardHits(guarded)
+        execution.model = model
+        execution.effort = effort
+        execution.output = result.output
+        execution.timedOut = result.timedOut
         if let credits = Self.aiCredits(in: result.output) {
+            execution.credits = (execution.credits ?? 0) + credits
             AgentRunRecording.current?.record(usage: RunUsage(costs: [.aiCredits: credits]))
         }
+        try recordGuardHits(guarded)
         if let log, let data = try? Data(contentsOf: log), data.count > logStart,
            let summary = Self.unattendedDenialSummary(String(decoding: data.dropFirst(logStart), as: UTF8.self)) {
             AgentLog.append(summary, to: log, producedAt: Date(), timeZone: .current)
@@ -234,16 +244,24 @@ public struct CopilotCLI: Sendable {
                 throw WorkspaceProblem("copilot stopped responding after a server error (no output for "
                     + (minutes == 0 ? "under a minute" : minutes == 1 ? "1 minute" : "\(minutes) minutes") + (quiet < serverErrorStallLimit ? " when its time ran out)" : ")"))
             }
+            if result.timedOut {
+                throw AgentFailure("copilot timed out after \(timeout): \(result.output.suffix(300))", outOfTime: true)
+            }
             if let unavailable = Self.unavailableModel(in: result.output, attempted: model) {
                 throw UnavailableModel(model: unavailable)
             }
             if let effort = Self.unsupportedEffort(in: result.output) { throw UnsupportedEffort(effort: effort) }
-            if result.crashSignal == SIGKILL && result.output.hasSuffix("Timed out after \(limit)\n") {
-                throw AgentFailure("copilot timed out after \(timeout): \(result.output.suffix(300))", outOfTime: true)
-            }
             throw AgentFailure("copilot exited with \(result.status): \(result.output.suffix(300))")
         }
         return result.output
+    }
+
+    private func timeRemaining(_ execution: CopilotExecution) throws -> Duration {
+        let limit = execution.now().duration(to: execution.deadline)
+        guard limit > .zero else {
+            throw AgentFailure("copilot timed out after \(timeout) (falling back took it all)", outOfTime: true)
+        }
+        return limit
     }
 
     /// Agents run unattended, so the CLI denies anything that would need a person's approval and the agent tries
