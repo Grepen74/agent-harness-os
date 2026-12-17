@@ -1235,22 +1235,25 @@ config-driven checks, the local tracker (project key `WORK`) and the repo's ledg
   that report usage. Nested reviewer attempts count toward the enclosing run's credits, but their fallback
   settings stay in the review result. Without reported usage (for example after a crash or timeout), credits
   remain unknown, not zero or an estimate from tokens.
-- <a name="your-git-state"></a>**Your git state** is fingerprinted before and compared after each test-author and implementer run: refs
-  outside `agentos/` (tags, remote-tracking refs, the stash; for local branches only whether they exist,
-  since you may commit while agents work), and the shared git config, hooks and `info/` files (not `info/refs`, which git's own housekeeping —
-  `gc --auto` after a commit — rewrites). Origin's tracking refs for `agentos/` branches (wherever its fetch refspec
-  puts them) don't count either: the harness's own push moves them when it publishes a requirement while agents
-  work; nor does `origin/<default branch>` moving to a commit the harness's own fetch brought in. Worktrees share all of these with your repo. Nor do the GitHub Copilot app's checkpoint refs
+- <a name="your-git-state"></a>**Your git state** is fingerprinted before and compared after each test-author and implementer run: local refs
+  outside `agentos/` (tags, the stash; for local branches only whether they exist, since you may commit while
+  agents work), and the shared git config, hooks and `info/` files (not `info/refs`, which git's own housekeeping —
+  `gc --auto` after a commit — rewrites). Worktrees share all of these with your repo. Remote-tracking refs
+  (`refs/remotes/…`) don't count: they mirror a remote and move only when a fetch or push runs, which any worktree
+  of the repo may do while agents work (your own pushes, another session's, or the harness publishing a requirement
+  or fetching the default branch). Agents may not fetch or push, and a change to a remote's settings still shows
+  in the config. Origin's tracking refs for `agentos/` branches don't count either, even where its fetch refspec puts
+  them outside `refs/remotes/`. Nor do the GitHub Copilot app's checkpoint refs
   (`refs/copilot/checkpoints/`): the app saves one after each turn of a session working in any worktree of the repo,
   and they move no branch, tag, config or hook; other refs under `refs/copilot/` still count. Any change escalates the leaf instead of retrying it, naming what
-  changed. A fetch or push from another linked worktree can also move a shared ref. The check cannot identify
-  which process made a change; when harness agents overlap, it names the other runs that were active, but that
-  does not mean they caused it. If you recognize the change, let that Git work finish, then add `harness:retry`.
-  To avoid interrupting work, people running separate interactive Copilot sessions should use a separate clone.
-  If they share this clone or one of its linked worktrees, pause the harness and wait until **Running now** is empty before creating,
-  renaming or deleting non-`agentos/` branches, changing tags or stashes, fetching, or editing shared Git config,
-  hooks or `info/` files. This is a precaution for external interactive sessions, not a restriction on harness
-  agents: they continue working on their assigned worktrees and branches, and the harness manages its own
+  changed. The check cannot identify which process made a change; when harness agents overlap, it names the other
+  runs that were active, but that does not mean they caused it. If you recognize the change, add `harness:retry`.
+  To avoid interrupting work, people running separate interactive Copilot sessions in this clone or one of its
+  linked worktrees should pause the harness and wait until **Running now** is empty before creating, renaming or
+  deleting non-`agentos/` branches, changing tags or stashes, or editing shared Git config, hooks or `info/` files.
+  Pushing, and fetching that updates only remote-tracking refs, are fine; a fetch that brings in new tags changes
+  your tags, so use `git fetch --no-tags` meanwhile. This is a precaution for external interactive sessions, not a restriction on
+  harness agents: they continue working on their assigned worktrees and branches, and the harness manages its own
   `agentos/` refs.
 - **Parallel work.** Up to *max parallel agents* nodes take their step at the same time (breakdown,
   tests, build, pre-check), each in its own worktree. A round starts steps and returns without waiting
