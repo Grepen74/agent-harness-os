@@ -1,0 +1,33 @@
+#!/bin/sh
+dir="$(dirname "$0")"
+model=default
+effort=default
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --model) model="$2"; shift ;;
+    --reasoning-effort) effort="$2"; shift ;;
+  esac
+  shift
+done
+printf '%s/%s\n' "$model" "$effort" >> "$dir/attempts.log"
+case "$model/$effort" in
+  worker-gone/*)
+    echo 'AI Credits 0.25 (12s)'
+    echo 'Execution failed: Model "worker-gone" is not available.'
+    exit 1 ;;
+  worker/*)
+    echo 'worker finished'
+    echo 'AI Credits 0.75 (12s)' ;;
+  reviewer-gone/*)
+    echo 'AI Credits 0.125 (12s)'
+    echo 'Execution failed: Model "reviewer-gone" is not available.'
+    exit 1 ;;
+  reviewer/high)
+    echo 'AI Credits 0.375 (12s)'
+    echo "Execution failed: Reasoning effort 'high' is not supported for model 'reviewer'."
+    exit 1 ;;
+  reviewer/default)
+    echo '{"passed":true,"findings":[]}'
+    echo 'AI Credits 0.5 (12s)' ;;
+  *) exit 2 ;;
+esac

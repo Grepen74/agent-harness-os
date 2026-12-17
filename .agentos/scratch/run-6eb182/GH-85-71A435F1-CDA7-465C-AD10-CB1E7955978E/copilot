@@ -1,0 +1,22 @@
+#!/bin/sh
+dir="$(dirname "$0")"
+model=default
+effort=default
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --model) model="$2"; shift ;;
+    --reasoning-effort) effort="$2"; shift ;;
+  esac
+  shift
+done
+printf '%s/%s\n' "$model" "$effort" >> "$dir/attempts.log"
+case "$model/$effort" in
+  gone/*)
+    echo 'Execution failed: Model "gone" is not available.'
+    exit 1 ;;
+  working/high)
+    echo "Execution failed: Reasoning effort 'high' is not supported for model 'working'."
+    exit 1 ;;
+esac
+echo 'fixture response'
+echo 'AI Credits 0.5 (12s)' >&2
