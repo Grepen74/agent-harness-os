@@ -4,6 +4,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
     case commentIgnored
     case ticketDescriptionObserved
     case nodeCreated, linkAdded, becameLeaf, replanned, breakdownRevised, childOrderRecorded
+    case previewTierSignalsRecorded, leafTierRecorded
     case gateOpened, phaseChanged, flagSet, flagCleared, attemptsReset
     case overlapHoldStarted, overlapHoldEnded
     case testsRecorded, testsFixed, testUpdatesApproved, otherTestsUpdated, reviewRecorded, humanReviewRequested, humanReviewApproved
@@ -39,6 +40,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
         case .commentIgnored: self = .commentIgnored
         case .ticketDescriptionObserved: self = .ticketDescriptionObserved
         case .previewRecorded: self = .previewRecorded
+        case .previewTierSignalsRecorded: self = .previewTierSignalsRecorded
         case .previewStarted: self = .previewStarted
         case .previewFinished: self = .previewFinished
         case .breakdownChecked: self = .breakdownChecked
@@ -46,6 +48,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
         case .nodeCreated: self = .nodeCreated
         case .linkAdded: self = .linkAdded
         case .becameLeaf: self = .becameLeaf
+        case .leafTierRecorded: self = .leafTierRecorded
         case .replanned: self = .replanned
         case .breakdownRevised: self = .breakdownRevised
         case .childOrderRecorded: self = .childOrderRecorded

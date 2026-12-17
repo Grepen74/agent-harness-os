@@ -87,9 +87,13 @@ extension Reconciler {
             } else {
                 await postProceedingOnSuggestions(breakdown.report.questions, on: ticket.key, forPreview: true)
                 let children = Planner.childSpecs(parent: spec, proposals: breakdown.children)
+                let tierSignals = Planner.leafTierSignals(
+                    for: children, from: breakdown.children, existingComponents: workspace.existingComponents())
                 let number = (await ledger.workingState().previews[ticket.key]?.number ?? 0) + 1
                 try await write(nil, by: .reconciler, [
-                    .previewRecorded(ticket: ticket.key, number: number, specHash: spec.specHash, proposal: children)])
+                    .previewRecorded(ticket: ticket.key, number: number, specHash: spec.specHash, proposal: children)]
+                    + (tierSignals.isEmpty ? [] : [
+                        .previewTierSignalsRecorded(ticket: ticket.key, number: number, signals: tierSignals)]))
                 // Accepting the preview accepts its assumptions too: they aren't asked about again. The suggested
                 // answers it went with are listed above, not again here.
                 await tracker.comment(on: ticket.key, """

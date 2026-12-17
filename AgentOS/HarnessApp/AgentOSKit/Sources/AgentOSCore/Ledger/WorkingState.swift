@@ -20,6 +20,7 @@ public struct Preview: Sendable, Hashable {
     public let number: Int
     public let specHash: String
     public let proposal: [NodeSpec]
+    var tierSignals: [LeafTierSignals] = []
     public var breakdownWarnings: [BreakdownFinding] = []
     /// When it was recorded: answers given later weren't used by it.
     public var recordedAt: Date?
@@ -92,6 +93,7 @@ public struct NodeState: Sendable, Identifiable {
     public var links: [TypedLink] = []
     public var children: [NodeID] = []
     public var recordedTests: AcceptanceTestRecord?
+    public fileprivate(set) var leafTier: LeafTierRecord?
     fileprivate var chosenLeafTestLayout: LeafTestLayout?
     fileprivate var hasStartedTestAuthor = false
     /// Older nodes without a layout event keep the historical ticket layout.
@@ -388,6 +390,8 @@ public struct WorkingState: Sendable {
             previews[ticket] = Preview(number: number, specHash: specHash, proposal: proposal,
                                       breakdownWarnings: pendingBreakdownWarnings.removeValue(forKey: ticket) ?? [],
                                       recordedAt: event.at)
+        case .previewTierSignalsRecorded(let ticket, let number, let signals):
+            if previews[ticket]?.number == number { previews[ticket]?.tierSignals = signals }
         case .previewStarted(let ticket, let node, let run):
             runningPreviews[ticket] = RunningPreview(ticket: ticket, node: node, run: run, since: event.at)
         case .previewFinished(let ticket, let run, _):
@@ -446,6 +450,8 @@ public struct WorkingState: Sendable {
             node.spec.kind = .leaf
             node.spec.touches = touches
             node.spec.predictedPaths = predictedPaths ?? []
+        case .leafTierRecorded(let tier, let signals, let source):
+            node.leafTier = LeafTierRecord(tier: tier, signals: signals, source: source)
         case .gateOpened(let gate): node.gates.insert(gate)
         case .phaseChanged(let phase):
             node.phase = phase

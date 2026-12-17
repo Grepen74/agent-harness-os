@@ -149,6 +149,25 @@ reports `alreadySatisfied`: the tests' commit is still verified and landed befor
 The parent becomes Proven only after every child, including the integration child, is Proven.
 There is no extra parent-level test stage.
 
+### Leaf risk estimates
+
+The decomposer estimates three signals for every leaf, including a ticket that needs no split:
+
+| Signal | Low | Medium | High |
+|---|---|---|---|
+| Files touched | One file | 2–5 files, a directory prefix, or a glob within one component | More than five paths or paths spanning components |
+| New dependency, contract, or public API | None | Any change is at least medium | High-risk change |
+| Design ambiguity | None | One real choice | Open questions |
+
+The harness checks the predicted paths against the leaf's touch set and uses the higher of its
+files-touched result and the decomposer's estimate. A missing or unrecognized signal counts as high,
+as does a missing path prediction. The highest of the three signals is the leaf's tier.
+
+On breakdown, the ledger records `leafTierRecorded` for each new leaf, including when the original
+ticket becomes a leaf. The event stores the tier, all three signals, and the source (`estimate`).
+The Ledger pane explains the estimate, and replay restores it without assigning tiers to old leaves.
+This estimate does not change the build pipeline or approvals.
+
 ## Policy: two layers, shown with their source
 
 Following doc 04 §8, the app's own **harness settings** (the Settings window) set the outer limits, and the

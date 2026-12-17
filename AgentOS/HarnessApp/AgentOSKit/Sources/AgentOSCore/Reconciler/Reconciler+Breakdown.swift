@@ -44,6 +44,7 @@ extension Reconciler {
 
     func breakDown(_ node: NodeState, in state: WorkingState) async throws -> String {
         let proposed: [NodeSpec]
+        let tierSignals: [LeafTierSignals]
         let author: Participant
         var assumptions: [String] = []
         // The suggested answers it went with are in their own comment, so they aren't listed again here.
@@ -55,6 +56,7 @@ extension Reconciler {
                 child.parent = node.id
                 return child
             }
+            tierSignals = preview.tierSignals
             author = .reconciler
         } else {
             let run = Self.newRunID()
@@ -82,6 +84,8 @@ extension Reconciler {
             }
             try await recordSuggestions(breakdown.report.questions, on: node, role: .decomposer, by: author)
             proposed = Planner.childSpecs(parent: node.spec, proposals: breakdown.children)
+            tierSignals = Planner.leafTierSignals(
+                for: proposed, from: breakdown.children, existingComponents: workspace.existingComponents())
             assumptions = policy.assumptions(in: breakdown.report)
             shownAssumptions = policy.ownAssumptions(in: breakdown.report)
             try await write(node.id, by: author, [.runFinished(run: run, outcome: "proposed \(proposed.count) children")]
@@ -93,6 +97,10 @@ extension Reconciler {
         let testUpdates = try await breakdownTestUpdates(children, of: node, approvedBy: approver, in: state)
         let description = Planner.describe(children, under: node.spec.title,
                                            testApprovalNotes: testUpdates.mapValues(\.description))
+        func estimate(at index: Int) -> EventKind {
+            let signals = tierSignals.indices.contains(index) ? tierSignals[index] : .unknown
+            return .leafTierRecorded(tier: signals.tier, signals: signals, source: .estimate)
+        }
 
         // Leaf check (doc 02 §4): a "breakdown" into one piece is the node itself, so it becomes the leaf.
         // Production: the decomposer runs the full leaf check before proposing children at all.
@@ -100,7 +108,8 @@ extension Reconciler {
             let touches = children.first?.touches ?? [ComponentName.from(node.spec.title, maxWords: 3)]
             let paths = children.first?.predictedPaths ?? []
             let needs = Set(node.spec.dependsOn + (children.first?.dependsOn ?? [])).sorted()
-            try await write(node.id, by: author, [.becameLeaf(touches: touches, predictedPaths: paths.isEmpty ? nil : paths)]
+            try await write(node.id, by: author, [
+                .becameLeaf(touches: touches, predictedPaths: paths.isEmpty ? nil : paths), estimate(at: 0)]
                 + needs.map { .linkAdded(TypedLink(from: node.id, type: .dependsOn, to: $0)) })
             if let approver, let updates = children.first.flatMap({ testUpdates[$0.id] }), !updates.files.isEmpty {
                 try await write(node.id, by: approver, [.testUpdatesApproved(files: updates.files)])
@@ -114,7 +123,8 @@ extension Reconciler {
         }
 
         var orderedChildren: [NodeID] = []
-        for var spec in children {
+        for (index, child) in children.enumerated() {
+            var spec = child
             let updates = testUpdates[spec.id]
             // Revision matches existing children independently of their ticket-derived IDs.
             if await ledger.workingState().nodes[spec.id] != nil {
@@ -135,7 +145,8 @@ extension Reconciler {
                 spec.id = "wn-\(key)"
             }
             let links = spec.dependsOn.map { TypedLink(from: spec.id, type: .dependsOn, to: $0) }
-            try await write(spec.id, by: author, [.nodeCreated(spec: spec, ticket: key)] + links.map { .linkAdded($0) })
+            try await write(spec.id, by: author, [.nodeCreated(spec: spec, ticket: key), estimate(at: index)]
+                + links.map { .linkAdded($0) })
             orderedChildren.append(spec.id)
             if let approver, let updates, !updates.files.isEmpty {
                 try await write(spec.id, by: approver, [.testUpdatesApproved(files: updates.files)])
