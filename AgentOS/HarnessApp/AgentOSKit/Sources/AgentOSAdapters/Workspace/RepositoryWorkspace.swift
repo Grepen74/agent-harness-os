@@ -241,7 +241,9 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
     @discardableResult
     public func commitAll(in directory: URL, message: String, author: String) async throws -> String? {
         // Never scratch: whatever a run or a test fixture leaves there isn't work, and is a protected path.
-        try await git(["add", "-A", "--", ".", ":(top,exclude,literal).agentos/scratch"], in: directory)
+        // Unstaged afterwards: an exclude pathspec makes `git add` fail where .gitignore lists .agentos/.
+        try await git(["add", "-A"], in: directory)
+        try await git(["reset", "-q", "--", ".agentos/scratch"], in: directory)
         guard try await !git(["diff", "--cached", "--name-only"], in: directory).isEmpty else { return nil }
         try await git(["-c", "user.name=\(author)", "-c", "user.email=\(author)@agents.agentos.local",
                        "commit", "-q", "--no-verify", "-m", message], in: directory)
