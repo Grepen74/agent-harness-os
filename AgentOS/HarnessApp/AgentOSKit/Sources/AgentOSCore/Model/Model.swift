@@ -195,6 +195,9 @@ public enum HarnessCommand: String, Codable, Sendable, CaseIterable {
     /// `replan` re-reads an adopted ticket and starts its breakdown over, as long as nothing below it is built yet.
     case preview, breakdown, build, go, retry, retest, replan
     case updateTest = "update-test"
+    case tierLow = "tier-low"
+    case tierMedium = "tier-medium"
+    case tierHigh = "tier-high"
 
     public var label: String { "harness:\(rawValue)" }
 }

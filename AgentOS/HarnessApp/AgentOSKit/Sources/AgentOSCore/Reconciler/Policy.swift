@@ -53,8 +53,15 @@ public struct Policy: Sendable, Equatable {
     /// Files no leaf may change, e.g. the agents' own instructions (doc 04 §8). Like .gitignore: a pattern
     /// without "/" matches a file name in any folder, a trailing "/" means a folder, `*` is a wildcard.
     public var protectedPaths: [String]
+    var tierFloors: [String: LeafTier] = [:]
     public var guesswork: Guesswork
     public var pipeline = AgentPipeline.relay
+    var tierPipelines: [LeafTier: LeafPipeline]?
+
+    public func pipeline(for tier: LeafTier?) -> LeafPipeline {
+        guard let tier, let tierPipelines else { return pipeline }
+        return pipeline == .relay ? .relay : tierPipelines[tier, default: .relay]
+    }
     public internal(set) var agentGuard = AgentGuardMode.enforce
 
     public init(maxAttempts: Int = 3, maxReworks: Int = 3, maxAgentRuns: Int = 12, maxParallelAgents: Int = 1,

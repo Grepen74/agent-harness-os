@@ -1,21 +1,21 @@
 import Foundation
 
 extension Reconciler {
-    var leafReviewer: (any Reviewer)? {
-        team.reviewer ?? (policy.pipeline == .singleOwner ? team.singleOwnerReviewer : nil)
+    func leafReviewer(for node: NodeState) -> (any Reviewer)? {
+        team.reviewer ?? (pipeline(for: node) == .singleOwner ? team.singleOwnerReviewer : nil)
     }
 
-    var reviewsLeafChanges: Bool {
-        policy.pipeline == .singleOwner || (leafReviewer != nil && policy.review.requiresReview)
+    func reviewsLeafChanges(_ node: NodeState) -> Bool {
+        pipeline(for: node) == .singleOwner || (team.reviewer != nil && policy.review.requiresReview)
     }
 
-    func reviewsLeafChange(at level: ReviewLevel) -> Bool {
-        policy.pipeline == .singleOwner || level != .none
+    func reviewsLeafChange(_ node: NodeState, at level: ReviewLevel) -> Bool {
+        pipeline(for: node) == .singleOwner || level != .none
     }
 
     func review(_ node: NodeState, stage: ReviewStage, context: ReviewContext,
                 in directory: URL, run: RunID, checkResults: [CheckResult] = []) async throws -> ReviewResult {
-        guard let reviewer = leafReviewer else { throw AgentFailure("No reviewer is assigned.") }
+        guard let reviewer = leafReviewer(for: node) else { throw AgentFailure("No reviewer is assigned.") }
         let testFolder = workspace.testFolder(for: node.spec)
         let folder = testFolder + "/"
         let ownFiles = try node.recordedTests?.files ?? committedTestFiles(in: directory, folder: testFolder)
@@ -37,7 +37,7 @@ extension Reconciler {
             }
             instructions = try String(contentsOf: directory.appending(path: path), encoding: .utf8)
         }
-        let singleOwner = policy.pipeline == .singleOwner
+        let singleOwner = pipeline(for: node) == .singleOwner
         let earlier = singleOwner ? [] : await failedReviews(of: node.id, stage: stage).map(\.result.allFindings)
         let reports = stage == .acceptanceTests && !singleOwner
             ? await brokenTestsSinceTestsStarted(node.id) : []
@@ -63,13 +63,13 @@ extension Reconciler {
             stage: stage, spec: node.spec, acceptanceTests: tests, context: reviewContext,
             instructions: instructions, directory: directory, earlierFindings: earlier, testFolder: folder,
             log: try? artifacts.liveFile(named: "\(node.id)-\(run)-\(stage.rawValue)-review.log"),
-            brokenTestReports: reports, clarifications: await reviewClarifications(for: node.id),
+            brokenTestReports: reports, clarifications: await reviewClarifications(for: node, singleOwner: singleOwner),
             approvedTestUpdates: node.approvedTestUpdates, testFiles: node.recordedTests?.files,
             checkResults: results)
         // Record the reviewer without starting a second workflow claim on the same node.
         let reviewRun = Self.newRunID()
         try await write(node.id, by: .reconciler,
-                        agentConfiguration(reviewRun, role: .reviewer, settings: team.runSettings?(.reviewer)))
+                        agentConfiguration(reviewRun, role: .reviewer, settings: team.runSettings?(.reviewer), node: node))
         var result = try await recordingGuardHits(node.id, run: run) {
             try await watchingUserGitState(node, run: run) { try await reviewer.review(request) }
         }.result.get()
@@ -122,11 +122,11 @@ extension Reconciler {
         return result
     }
 
-    private func reviewClarifications(for id: NodeID) async -> [Clarification] {
-        let clarifications = await ledger.workingState().clarifications(for: id)
-        guard policy.pipeline == .singleOwner, !clarifications.isEmpty else { return clarifications }
+    private func reviewClarifications(for node: NodeState, singleOwner: Bool) async -> [Clarification] {
+        let clarifications = await ledger.workingState().clarifications(for: node.id)
+        guard singleOwner, !clarifications.isEmpty else { return clarifications }
         // Clarifications pair human answers with the original questions, which may quote the owner's report.
-        let ownerQuestions = Set(await ledger.records(for: id).flatMap { record -> [String] in
+        let ownerQuestions = Set(await ledger.records(for: node.id).flatMap { record -> [String] in
             switch record.event.kind {
             case .questionsRaised(.owner, let questions), .suggestionsReported(.owner, let questions):
                 return questions.map(\.question)
@@ -157,7 +157,7 @@ extension Reconciler {
             && failures.count < Self.convergingRoundLimit(policy.review.maxRounds)
         // Problems in the tests go back to the test author even in the last round: the implementer can't fix them,
         // and a person would only send them there too. The ticket's run budget bounds the rounds.
-        let singleOwner = policy.pipeline == .singleOwner
+        let singleOwner = pipeline(for: node) == .singleOwner
         let testProblems = stage == .change && !(result.testFindings ?? []).isEmpty
         let escalated = failures.count >= policy.review.maxRounds && !converging && (singleOwner || !testProblems)
         // The implementer may not change the ticket's acceptance tests: problems in them go to the test author.
