@@ -1,7 +1,15 @@
 import Foundation
 
 public protocol AgentRuntime: Sendable {
+    var name: String { get }
+    /// The installed version to record for the session, or nil if it cannot be determined.
+    func version(in directory: URL) -> String?
     func run(_ request: AgentRuntimeRequest) async throws -> AgentRuntimeResult
+}
+
+public extension AgentRuntime {
+    var name: String { "unknown" }
+    func version(in directory: URL) -> String? { nil }
 }
 
 public struct AgentRuntimeGuardRules: Sendable {
@@ -33,6 +41,15 @@ public struct AgentRuntimeRequest: Sendable {
     public let runID: RunID?
     public let agentContext: AgentContext
     public let includeComments: Bool
+
+    public init(prompt: String, directory: URL) {
+        self.init(prompt: prompt, workingDirectory: directory, extraReadableDirectories: [], model: nil,
+                  fallbackModels: [], effort: nil, fallbackEfforts: [], deniedTools: [], protectedPaths: [],
+                  guardRules: AgentRuntimeGuardRules(mode: .off, role: .implementer,
+                      scope: AgentWriteScope(directory: directory, predictedPaths: [], testArea: "", testFolder: "",
+                                             recordedTestFiles: [], testsLocked: false)),
+                  timeout: .seconds(1200), log: nil, silent: false)
+    }
 
     public init(prompt: String, workingDirectory: URL, extraReadableDirectories: [URL], model: String?,
                 fallbackModels: [String?], effort: ReasoningEffort?, fallbackEfforts: [ReasoningEffort?],
@@ -73,6 +90,11 @@ public struct AgentRuntimeResult: Sendable {
     public let runtimeVersion: String
     public let settings: AgentRunSettings?
     public let unavailableModels: [String]
+
+    public init(output: String) {
+        self.init(outcome: .finished, output: output, usage: nil, model: nil, effort: nil,
+                  runtimeName: "unknown", runtimeVersion: "unknown")
+    }
 
     public init(outcome: AgentRuntimeOutcome, output: String, usage: RunUsage?, model: String?,
                 effort: ReasoningEffort?, runtimeName: String, runtimeVersion: String,

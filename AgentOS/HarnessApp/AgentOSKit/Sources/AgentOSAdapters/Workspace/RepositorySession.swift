@@ -45,8 +45,8 @@ public final class RepositorySession: Sendable {
             remoteGit: { [workspace] arguments in
                 try await authentication.run(arguments) { try await workspace.git($0, in: workspace.root, environment: $1) }
             }) : nil
-        let copilot = ((team.decomposer as? RuntimeDecomposer)?.runtime as? CopilotRuntime)?.cli
-        let runtimeVersion = copilot.map { CopilotRuntimeVersion.read(executable: $0.executable, in: location.root) }
+        let runtime = team.runtime
+        let runtimeVersion = runtime?.version(in: location.root)
         reconciler = Reconciler(
             ledger: ledger, tracker: self.tracker.adapter, external: NoExternalSystem(), workspace: workspace,
             artifacts: FileArtifactStore(directory: workspace.artifactsDirectory),
@@ -54,7 +54,7 @@ public final class RepositorySession: Sendable {
             team: team, policy: policy.policy, requirementBranches: workspace,
             acceptanceTestPreflight: SwiftAcceptanceTestPreflight(), publisher: publication, pullRequests: publication,
             harnessBuild: benchmark?.harnessBuild ?? harnessBuild,
-            agentRuntimeName: copilot == nil ? "unknown" : "copilot",
+            agentRuntimeName: runtime?.name,
             agentRuntimeVersion: runtimeVersion,
             effectivePolicyJSON: try RepositoryRunPolicy(policy: policy, config: config).json(),
             benchmarkPerson: benchmark?.startedBy, budget: benchmark?.budget)

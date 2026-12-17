@@ -79,6 +79,7 @@ extension AgentTeam {
         result.reviewer = (reviewer as? RuntimeReviewer)?.withCopilotGuard(configuration) ?? reviewer
         result.singleOwnerReviewer = (singleOwnerReviewer as? RuntimeReviewer)?.withCopilotGuard(configuration)
             ?? singleOwnerReviewer
+        result.runtime = runtime
         result.runSettings = runSettings
         return result
     }

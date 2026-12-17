@@ -29,14 +29,13 @@ enum CopilotRuntimeVersion {
     }
 
     /// Session construction is synchronous; keep the bounded process work off its calling executor.
-    static func read(executable: String, in directory: URL) -> String {
-        let version = Mutex("unknown")
+    static func read(executable: String, in directory: URL, environment: [String: String] = [:]) -> String? {
+        let version = Mutex<String?>(nil)
         let finished = DispatchSemaphore(value: 0)
         Task.detached {
             defer { finished.signal() }
-            if let detected = await detect(executable: executable, in: directory) {
-                version.withLock { $0 = detected }
-            }
+            let detected = await detect(executable: executable, in: directory, environment: environment)
+            version.withLock { $0 = detected }
         }
         finished.wait()
         return version.withLock { $0 }

@@ -2,6 +2,7 @@ import AgentOSCore
 import Foundation
 
 public struct CopilotRuntime: AgentRuntime {
+    public var name: String { "copilot" }
     let cli: CopilotCLI
     private let launchEnvironment: [String: String]?
     private let now: @Sendable () -> ContinuousClock.Instant
@@ -21,6 +22,10 @@ public struct CopilotRuntime: AgentRuntime {
         self.cli = cli
         self.launchEnvironment = nil
         self.now = { .now }
+    }
+
+    public func version(in directory: URL) -> String? {
+        CopilotRuntimeVersion.read(executable: cli.executable, in: directory, environment: launchEnvironment ?? [:])
     }
 
     public func run(_ request: AgentRuntimeRequest) async throws -> AgentRuntimeResult {
@@ -76,7 +81,7 @@ public struct CopilotRuntime: AgentRuntime {
         }
         return AgentRuntimeResult(outcome: outcome, output: execution.output, usage: execution.usage,
                                   model: execution.model, effort: execution.effort,
-                                  runtimeName: "copilot", runtimeVersion: version, settings: execution.settings,
+                                  runtimeName: name, runtimeVersion: version, settings: execution.settings,
                                   unavailableModels: unavailableModels)
     }
 }

@@ -79,9 +79,11 @@ extension AgentTeam {
         }
         let roles = Dictionary(uniqueKeysWithValues: AgentModels.roles.map { ($0, forRole($0)) })
         let implementer = forRole(.implementer)
+        let decomposer = RuntimeDecomposer(cli: forRole(.decomposer))
         var team = AgentTeam(
-            name: "Copilot CLI", decomposer: RuntimeDecomposer(cli: forRole(.decomposer)),
+            name: "Copilot CLI", decomposer: decomposer,
             testAuthor: RuntimeTestAuthor(cli: forRole(.testAuthor)), implementer: RuntimeImplementer(cli: implementer))
+        team.runtime = decomposer.runtime
         if pipeline == .singleOwner { team.owner = RuntimeOwner(cli: implementer) }
         team.runSettings = { role in
             (role == .owner && pipeline == .singleOwner ? implementer : roles[role])?.runSettings()

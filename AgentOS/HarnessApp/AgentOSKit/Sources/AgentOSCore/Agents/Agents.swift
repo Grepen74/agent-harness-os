@@ -429,6 +429,8 @@ public struct AgentTeam: Sendable {
     public var singleOwnerReviewer: (any Reviewer)?
     /// Explains escalations; without one they wait for a person unexplained.
     public var diagnoser: (any Diagnoser)?
+    /// The runtime used by the team's runtime-backed roles, if any.
+    public var runtime: (any AgentRuntime)?
     /// The model and reasoning effort a role's next run uses, recorded with its claim (nil: not known).
     public var runSettings: (@Sendable (AgentRole) -> AgentRunSettings?)?
 
