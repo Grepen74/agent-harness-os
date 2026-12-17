@@ -1,4 +1,4 @@
-public enum LeafTier: String, Codable, Sendable, Comparable {
+public enum LeafTier: String, Codable, Sendable, Comparable, CaseIterable {
     case low, medium, high
 
     public static func < (lhs: Self, rhs: Self) -> Bool {

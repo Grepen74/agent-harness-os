@@ -38,7 +38,7 @@ extension Reconciler {
     }
 
     private func isAwaitingBuild(_ node: NodeState) -> Bool {
-        node.spec.kind == .leaf && (node.phase == .ready || (node.phase == .specified && policy.pipeline == .singleOwner))
+        node.spec.kind == .leaf && (node.phase == .ready || (node.phase == .specified && pipeline(for: node) == .singleOwner))
     }
 
     /// Compare-and-swap keeps concurrent rounds from reporting the same transition twice.

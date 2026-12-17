@@ -32,7 +32,8 @@ extension Reconciler {
         let run = Self.newRunID()
         let author = Participant.agent(run: run, role: .implementer)
         // Record the claim and intent first; only then start the agent.
-        try await write(node.id, by: .reconciler, agentRunStarted(run, .implementer) + [.phaseChanged(to: .building)],
+        try await write(node.id, by: .reconciler,
+                        agentRunStarted(run, .implementer, node: node) + [.phaseChanged(to: .building)],
                         expecting: node.version)
         let directory = workspace.worktree(for: node.id)
         // What the run started from, so a run that runs out of time can tell whether it got any further.

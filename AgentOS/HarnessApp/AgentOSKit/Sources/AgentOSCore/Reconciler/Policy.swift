@@ -56,6 +56,12 @@ public struct Policy: Sendable, Equatable {
     var tierFloors: [String: LeafTier] = [:]
     public var guesswork: Guesswork
     public var pipeline = AgentPipeline.relay
+    var tierPipelines: [LeafTier: LeafPipeline]?
+
+    public func pipeline(for tier: LeafTier?) -> LeafPipeline {
+        guard let tier, let tierPipelines else { return pipeline }
+        return pipeline == .relay ? .relay : tierPipelines[tier, default: .relay]
+    }
     public internal(set) var agentGuard = AgentGuardMode.enforce
 
     public init(maxAttempts: Int = 3, maxReworks: Int = 3, maxAgentRuns: Int = 12, maxParallelAgents: Int = 1,

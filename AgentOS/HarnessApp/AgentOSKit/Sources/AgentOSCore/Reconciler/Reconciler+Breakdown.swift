@@ -61,7 +61,7 @@ extension Reconciler {
         } else {
             let run = Self.newRunID()
             author = .agent(run: run, role: .decomposer)
-            try await write(node.id, by: .reconciler, agentRunStarted(run, .decomposer), expecting: node.version)
+            try await write(node.id, by: .reconciler, agentRunStarted(run, .decomposer, node: node), expecting: node.version)
             let breakdown: Breakdown
             do {
                 breakdown = try await recordingFallback(node.id, run: run) {

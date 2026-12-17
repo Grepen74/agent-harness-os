@@ -214,8 +214,10 @@ Disabling a signal the harness doesn't know is a warning.
 Each agent run records its configuration in the ledger alongside its start: the harness build, the
 effective policy affecting agent work (without tokens, account names or other secrets), role, model,
 reasoning effort, agent runtime name and version, and the effective pipeline variant (`relay` or
-`single-owner`, `relay` by default). A SHA-256 fingerprint of these parts, encoded as canonical JSON with
-sorted keys, identifies matching configurations.
+`single-owner`, `relay` by default). Runs on a leaf, including its reviews and checks, record that
+leaf's pipeline and its recorded tier. If the leaf has no tier, the tier key is omitted and the same
+configuration parts produce the same fingerprint as before. A SHA-256 fingerprint of these parts,
+encoded as canonical JSON with sorted keys, identifies matching configurations.
 
 The app and `agentos` builds stamp the harness's source commit and mark it **modified** if that working copy has
 uncommitted changes, including untracked files. This is the harness build, not the repository the agent
@@ -661,8 +663,9 @@ is configured, Copilot CLI chooses its own default. Display titles are not confi
 | `agents.guard` | String: `off`, `warn`, or `enforce` | Inherit harness setting; built-in `enforce` | The same or a stricter mode (`off` < `warn` < `enforce`) applies with source `repo` in the Policy pane. A looser or unknown value is a `config.policy` blocker; the harness value still applies |
 | `agents.context` | Array of repository-relative tracked file paths or globs; only tracked matches are read | `["README.md", "AGENTS.md"]` | None beyond tracked-file selection; explicit list replaces default context, and an empty list selects none |
 | `protectedPaths` | Array of strings: additional protected file paths, folder prefixes or globs | No additions to harness protected paths | Additive union; cannot remove harness protection or approved leaf-test protection |
-| `tiers` | Object configuring leaf tier floors | Built-in floors only | Add path-specific minimum tiers |
+| `tiers` | Object configuring leaf tier floors and pipelines | Built-in floors and the effective `agents.pipeline` | Add path-specific minimum tiers or choose a pipeline by tier |
 | `tiers.floors` | Object mapping repository-relative path globs to `low`, `medium`, or `high` | `medium` for effective protected paths and `.agentos/**` | May raise, never lower, the estimated tier; unknown tier names are blockers and those entries are ignored |
+| `tiers.pipeline` | Object mapping `low`, `medium`, or `high` to `relay` or `single-owner` | With a `tiers.pipeline` mapping, omitted entries use `relay`; without that mapping, leaves still use `agents.pipeline` | Harness Settings must allow `single-owner`, and repo-wide `agents.pipeline: "relay"` requires relay for every tier |
 | `tracker` | Object selecting the tracker and optional GitHub project | Local tracker | Supported tracker types only; GitHub requires usable `gh` authentication |
 | `tracker.type` | String: `local` or `github-issues` | Required when `tracker` is present; absent tracker uses `local` | Unknown types block starting |
 | `tracker.repo` | String: GitHub repository in `owner/name` form | Infer from the repo's `origin` remote for GitHub Issues | GitHub Issues needs a resolvable repository; not used by the local tracker |
@@ -770,8 +773,16 @@ The strictest level among the overall policy and every declared or actually chan
 A lower repo level, including an area below the overall level, is a start blocker. The effective
 Review level and Reviewer rows each retain their own harness/repo source.
 
-**Single-owner leaves.** Relay is the default. When the harness allows `single-owner` and the repo
-doesn't select `relay`, one owner writes the leaf's acceptance tests and implementation together after
+**Choosing a pipeline by tier.** For example, `"tiers": {"pipeline": {"low": "single-owner"}}`
+selects single-owner for low-tier leaves and relay for medium- and high-tier leaves. Leaves with no
+recorded tier always use the effective `agents.pipeline`. Without a `tiers.pipeline` mapping, all
+leaves use that setting, even when `tiers.floors` is set. Harness Settings are the outer limit: a
+tier that requests single-owner when the harness requires relay, or requests an unknown pipeline,
+produces a blocker and falls back to relay. Repo-wide `"agents": {"pipeline": "relay"}` also forces
+relay for every tier. The Policy pane shows each tier's effective pipeline, its source, and any fallback.
+
+**Single-owner leaves.** When a leaf's effective pipeline is `single-owner`, one owner writes
+the leaf's acceptance tests and implementation together after
 a person opens the build gate. There is no separate test-author or implementer run. The acceptance
 tests go through compile preflight and independent acceptance-test review. When that review passes,
 the harness locks the tests (`testsFixed`), runs the leaf's own suite, and sends the change to

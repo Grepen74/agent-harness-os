@@ -300,6 +300,8 @@ public struct EffectivePolicy: Sendable, Equatable {
         }
         result.settings.append(EffectiveSetting(name: "Pipeline", value: result.policy.pipeline.rawValue,
                                                 source: pipelineSource, note: pipelineNote))
+        result.resolveTierPipelines(repo?.tiers?.pipeline,
+                                    harness: harness.pipeline, globalSource: pipelineSource)
 
         // Signals: the repo may only switch off what the harness offers.
         var signals = harness.offeredSignals

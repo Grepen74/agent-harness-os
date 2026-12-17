@@ -28,7 +28,7 @@ extension Reconciler {
         guard let diagnoser = team.diagnoser, let escalation = node.flags[.escalated] else { return nil }
         let run = Self.newRunID()
         let author = Participant.agent(run: run, role: .diagnoser)
-        try await write(node.id, by: .reconciler, agentRunStarted(run, .diagnoser), expecting: node.version)
+        try await write(node.id, by: .reconciler, agentRunStarted(run, .diagnoser, node: node), expecting: node.version)
         let records = await ledger.records(for: node.id)
         let recent = records.suffix(Self.diagnosisHistoryLimit)
         let earlierGuardHits = records[..<recent.startIndex].filter {

@@ -43,7 +43,7 @@ extension Reconciler {
                                         failureClassification: output.passed ? nil : .ownMistake)
         let verifier = Participant.agent(run: run, role: .verifier)
         var kinds: [EventKind] = [.evidenceRecorded(evidence)]
-        if output.passed, policy.pipeline == .singleOwner {
+        if output.passed, pipeline(for: node) == .singleOwner {
             let context = try await workspace.reviewContext(in: directory, against: requirementBranch(for: node.id))
             try await write(node.id, by: verifier, kinds)
             kinds = []

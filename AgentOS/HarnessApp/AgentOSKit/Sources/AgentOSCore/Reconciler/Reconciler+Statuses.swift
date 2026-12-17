@@ -47,9 +47,16 @@ extension Reconciler {
                continuingRun: Bool = false) async throws {
         try Task.checkCancellation()
         let at = now()
-        let checkConfiguration = try kinds.flatMap { kind -> [EventKind] in
-            guard benchmarkPerson != nil, case .runStarted(let run, .verifier) = kind else { return [] }
-            return try agentConfiguration(run, role: .verifier, settings: nil)
+        var checkConfiguration: [EventKind] = []
+        if let verifier = kinds.compactMap({ kind -> RunID? in
+            if case .runStarted(let run, .verifier) = kind { return run }
+            return nil
+        }).first {
+            let state = await ledger.workingState()
+            let current = node.flatMap { state.nodes[$0] }
+            if current?.spec.kind == .leaf || benchmarkPerson != nil {
+                checkConfiguration = try agentConfiguration(verifier, role: .verifier, settings: nil, node: current)
+            }
         }
         let events = (kinds + checkConfiguration).map { LedgerEvent(node: node, by: who, kind: $0, at: at) }
         let expecting = node.flatMap { id in version.map { [id: $0] } } ?? [:]

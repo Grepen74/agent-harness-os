@@ -200,6 +200,13 @@ public struct WorkingState: Sendable {
     /// Previews running now, by ticket.
     public private(set) var runningPreviews: [String: RunningPreview] = [:]
     public private(set) var runConfigurations: [RunID: RecordedRunConfiguration] = [:]
+    private var nodeRunConfigurations: [NodeID: [RunID: RecordedRunConfiguration]] = [:]
+
+    /// A landing batch shares a verifier run ID, but each leaf has its own configuration.
+    public func runConfiguration(for run: RunID, on node: NodeID) -> RecordedRunConfiguration? {
+        nodeRunConfigurations[node]?[run]
+    }
+
     public private(set) var benchmarkSession: BenchmarkSessionContext?
     public private(set) var benchmarkApprovals: [BenchmarkApproval] = []
     public private(set) var ticketDescriptions: [String: TicketDescription] = [:]
@@ -381,7 +388,9 @@ public struct WorkingState: Sendable {
 
         switch event.kind {
         case .runConfigurationRecorded(let run, let fingerprint, let parts):
-            runConfigurations[run] = RecordedRunConfiguration(fingerprint: fingerprint, parts: parts)
+            let configuration = RecordedRunConfiguration(fingerprint: fingerprint, parts: parts)
+            runConfigurations[run] = configuration
+            if let node = event.node { nodeRunConfigurations[node, default: [:]][run] = configuration }
         case .breakdownChecked(let ticket, let check):
             pendingBreakdownWarnings[ticket] = check.findings
         case .ticketDescriptionObserved(let ticket, let description):

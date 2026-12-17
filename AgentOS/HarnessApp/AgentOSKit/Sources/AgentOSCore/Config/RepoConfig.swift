@@ -186,8 +186,12 @@ public struct RepoConfig: Codable, Sendable, Equatable {
     public struct Tiers: Codable, Sendable, Equatable {
         /// Repository-relative path globs and their minimum leaf tier.
         public var floors: [String: String]?
+        public var pipeline: [String: String]?
 
-        public init(floors: [String: String]? = nil) { self.floors = floors }
+        public init(floors: [String: String]? = nil, pipeline: [String: String]? = nil) {
+            self.floors = floors
+            self.pipeline = pipeline
+        }
     }
 
     public var build: Build?

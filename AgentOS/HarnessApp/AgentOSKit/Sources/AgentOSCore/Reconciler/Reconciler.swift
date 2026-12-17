@@ -40,6 +40,7 @@ public actor Reconciler {
     var isObservingPullRequests = false
     var isVerifyingRequirements = false
     let acceptanceTestPreflight: any AcceptanceTestPreflight
+    let ownerAcceptanceTestPreflight: any AcceptanceTestPreflight
     public nonisolated let policy: Policy
     let harnessBuild: HarnessBuild
     let agentRuntimeName: String
@@ -90,6 +91,7 @@ public actor Reconciler {
                 policy: Policy? = nil,
                 requirementBranches: (any RequirementBranchRepository)? = nil,
                 acceptanceTestPreflight: any AcceptanceTestPreflight = SkippedAcceptanceTestPreflight(),
+                ownerAcceptanceTestPreflight: (any AcceptanceTestPreflight)? = nil,
                 beforeStep: (@Sendable (NodeID) async -> Void)? = nil,
                 now: @escaping @Sendable () -> Date = { Date() },
                 publisher: (any RequirementPublisher)? = nil,
@@ -121,6 +123,7 @@ public actor Reconciler {
             ServiceRequirementPublisher(ledger: ledger, tracker: tracker, service: $0)
         }
         self.acceptanceTestPreflight = acceptanceTestPreflight
+        self.ownerAcceptanceTestPreflight = ownerAcceptanceTestPreflight ?? acceptanceTestPreflight
         self.team = team
         // An explicitly supplied service opts in unless the caller supplies a policy.
         self.policy = policy ?? Policy(pullRequests: pullRequests != nil)
@@ -461,9 +464,15 @@ public actor Reconciler {
         return result
     }
 
+    func pipeline(for node: NodeState?) -> LeafPipeline {
+        // A benchmark deliberately selects a single pipeline variant for the whole session.
+        let tier = benchmarkPerson == nil && node?.spec.kind == .leaf ? node?.leafTier?.tier : nil
+        return policy.pipeline(for: tier)
+    }
+
     func canAdvance(_ node: NodeState, in state: WorkingState) -> Bool {
         guard !requirementIsHeld(node, in: state) else { return false }
-        if node.spec.kind == .leaf, policy.pipeline == .singleOwner, !state.hasGate(.build, at: node.id) {
+        if node.spec.kind == .leaf, pipeline(for: node) == .singleOwner, !state.hasGate(.build, at: node.id) {
             return false
         }
         if wantsDiagnosis(node) { return true }
@@ -479,7 +488,7 @@ public actor Reconciler {
             let children = node.children.compactMap { state.nodes[$0] }
             return !children.isEmpty && children.allSatisfy { $0.phase == .proven }
         case (.leaf, .specified):
-            if policy.pipeline == .singleOwner {
+            if pipeline(for: node) == .singleOwner {
                 return canBuildLeaf(node, in: state)
             }
             return !state.isWaitingForIntegrationSiblings(node) &&
@@ -509,7 +518,7 @@ public actor Reconciler {
         case (.composite, .split): return true
         case (.leaf, .ready): return !unresolvedDependencies(of: node, in: state).isEmpty
         // A single-owner leaf builds straight from `specified`, so it is blocked there without a run.
-        case (.leaf, .specified) where policy.pipeline == .singleOwner:
+        case (.leaf, .specified) where pipeline(for: node) == .singleOwner:
             return !unresolvedDependencies(of: node, in: state).isEmpty
         default: return false
         }
@@ -530,7 +539,7 @@ public actor Reconciler {
             await tracker.comment(on: node.ticket, costComment(for: node, in: state))
             return "\(node.displayName) proven (all children proven)"
 
-        case (.leaf, .specified) where policy.pipeline == .relay:
+        case (.leaf, .specified) where pipeline(for: node) == .relay:
             if let stopped = try await stopForRunBudget(node) { return stopped }
             return try await authorTests(node)
 
@@ -544,7 +553,7 @@ public actor Reconciler {
                 return "\(node.displayName) blocked"
             }
             if let stopped = try await stopForRunBudget(node) { return stopped }
-            if policy.pipeline == .singleOwner { return try await buildAsOwner(node) }
+            if pipeline(for: node) == .singleOwner { return try await buildAsOwner(node) }
             return try await build(node)
 
         case (.leaf, .checking):

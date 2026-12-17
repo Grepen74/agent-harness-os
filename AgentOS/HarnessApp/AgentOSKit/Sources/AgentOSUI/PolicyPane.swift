@@ -36,6 +36,11 @@ public struct PolicyPane: View {
                             ForEach(policy.tierFloorProblems) { FindingRow(finding: $0) }
                         }
                     }
+                    if !policy.tierPipelineProblems.isEmpty {
+                        Section("Tier pipeline blockers") {
+                            ForEach(policy.tierPipelineProblems) { FindingRow(finding: $0) }
+                        }
+                    }
                     PolicySettingsView(policy: policy)
                 }
                 if let config = model.config {
