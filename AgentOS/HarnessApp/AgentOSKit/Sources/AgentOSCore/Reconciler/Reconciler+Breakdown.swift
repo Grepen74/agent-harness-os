@@ -112,6 +112,7 @@ extension Reconciler {
                 .becameLeaf(touches: touches, predictedPaths: paths.isEmpty ? nil : paths),
                 tierRecord(at: 0, paths: paths)]
                 + needs.map { .linkAdded(TypedLink(from: node.id, type: .dependsOn, to: $0)) })
+            await postLeafTier(for: node.id)
             if let approver, let updates = children.first.flatMap({ testUpdates[$0.id] }), !updates.files.isEmpty {
                 try await write(node.id, by: approver, [.testUpdatesApproved(files: updates.files)])
             }
@@ -149,6 +150,7 @@ extension Reconciler {
             try await write(spec.id, by: author, [
                 .nodeCreated(spec: spec, ticket: key), tierRecord(at: index, paths: spec.predictedPaths)]
                 + links.map { .linkAdded($0) })
+            await postLeafTier(for: spec.id)
             orderedChildren.append(spec.id)
             if let approver, let updates, !updates.files.isEmpty {
                 try await write(spec.id, by: approver, [.testUpdatesApproved(files: updates.files)])

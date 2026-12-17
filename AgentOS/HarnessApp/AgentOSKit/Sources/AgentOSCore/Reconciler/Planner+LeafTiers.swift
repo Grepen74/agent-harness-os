@@ -12,9 +12,7 @@ extension Planner {
                 spec.predictedPaths, originalPaths: proposal.predictedPaths ?? [],
                 touches: spec.integration ? touchSets.flatMap { $0 } : touches,
                 existingComponents: existingComponents)
-            return LeafTierSignals(
-                filesTouched: max(estimate.filesTouched, fileTier),
-                newContract: estimate.newContract, designAmbiguity: estimate.designAmbiguity)
+            return estimate.raisingFileTier(to: fileTier)
         }
     }
 

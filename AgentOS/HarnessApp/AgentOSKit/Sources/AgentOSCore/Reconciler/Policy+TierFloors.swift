@@ -2,18 +2,25 @@ import Foundation
 
 extension Policy {
     func leafTierEvent(signals: LeafTierSignals, predictedPaths: [String]) -> EventKind {
-        let estimate = signals.tier
-        var tier = estimate
-        if tier < .medium, !protectedPathViolations(predictedPaths).isEmpty
-            || predictedPaths.contains(where: { Self.matchesFloorGlob(".agentos/**", path: $0) }) {
-            tier = .medium
+        if let floor = raisingFloor(above: signals.tier, predictedPaths: predictedPaths) {
+            return .leafTierRecorded(tier: floor.tier, signals: signals, source: .floor)
         }
-        for (glob, minimum) in tierFloors where minimum > tier {
+        return .leafTierRecorded(tier: signals.tier, signals: signals, source: .estimate)
+    }
+
+    func raisingFloor(above estimate: LeafTier, predictedPaths: [String]) -> (tier: LeafTier, reason: String)? {
+        let protected = protectedPathViolations(predictedPaths)
+        let builtIn = (protected + predictedPaths.filter { Self.matchesFloorGlob(".agentos/**", path: $0) }).min()
+        var floor: (tier: LeafTier, reason: String)?
+        if estimate < .medium, let builtIn {
+            floor = (.medium, "built-in floor for `\(builtIn)`")
+        }
+        for (glob, minimum) in tierFloors.sorted(by: { $0.key < $1.key }) where minimum > (floor?.tier ?? estimate) {
             if predictedPaths.contains(where: { Self.matchesFloorGlob(glob, path: $0) }) {
-                tier = minimum
+                floor = (minimum, "repo floor `\(glob)`")
             }
         }
-        return .leafTierRecorded(tier: tier, signals: signals, source: tier > estimate ? .floor : .estimate)
+        return floor
     }
 
     /// Match repository-relative paths: only a whole `**` component spans directories.

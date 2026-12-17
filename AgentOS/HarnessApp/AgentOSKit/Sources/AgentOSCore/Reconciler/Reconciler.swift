@@ -465,9 +465,12 @@ public actor Reconciler {
     }
 
     func pipeline(for node: NodeState?) -> LeafPipeline {
+        pipeline(forTier: node?.spec.kind == .leaf ? node?.effectiveLeafTier : nil)
+    }
+
+    func pipeline(forTier tier: LeafTier?) -> LeafPipeline {
         // A benchmark deliberately selects a single pipeline variant for the whole session.
-        let tier = benchmarkPerson == nil && node?.spec.kind == .leaf ? node?.leafTier?.tier : nil
-        return policy.pipeline(for: tier)
+        policy.pipeline(for: benchmarkPerson == nil ? tier : nil)
     }
 
     func canAdvance(_ node: NodeState, in state: WorkingState) -> Bool {

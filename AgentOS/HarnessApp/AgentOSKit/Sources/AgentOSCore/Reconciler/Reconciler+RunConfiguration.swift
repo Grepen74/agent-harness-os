@@ -3,7 +3,7 @@ import Foundation
 extension Reconciler {
     func agentConfiguration(_ run: RunID, role: AgentRole, settings: AgentRunSettings?,
                             node: NodeState? = nil) throws -> [EventKind] {
-        let tier = node?.spec.kind == .leaf ? node?.leafTier?.tier : nil
+        let tier = node?.spec.kind == .leaf ? node?.effectiveLeafTier : nil
         let policyJSON: String
         if let supplied = effectivePolicyJSON {
             let object = try JSONSerialization.jsonObject(with: Data(supplied.utf8))

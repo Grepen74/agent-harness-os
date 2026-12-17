@@ -35,6 +35,9 @@ extension Reconciler {
                 try await write(node?.id, by: signal.setBy, [
                     .signalAccepted(ticket: signal.ticket, command: signal.command, reply: reply)])
                 await tracker.consume(signal, reply: "✅ \(signal.command.label): \(reply)")
+                if signal.command == .retest, let node, node.leafTier?.tier != node.effectiveLeafTier {
+                    await postLeafTier(for: node.id)
+                }
                 report.actions.append("\(signal.ticket): \(signal.command.label) accepted")
                 if waitingForPreviews, signal.command == .preview, let preview = previewRuns[signal.ticket] {
                     await preview.task.value
@@ -273,6 +276,13 @@ extension Reconciler {
         case .retest:
             return try await retest(node, ticket: ticket, by: person)
 
+        case .tierLow:
+            return try await setLeafTier(.low, on: node, by: author)
+        case .tierMedium:
+            return try await setLeafTier(.medium, on: node, by: author)
+        case .tierHigh:
+            return try await setLeafTier(.high, on: node, by: author)
+
         case .updateTest:
             return try await approveConflictingTest(node, ticket: ticket, by: person, in: state)
 
@@ -340,7 +350,8 @@ extension Reconciler {
         if node.flags[.escalated] != nil { kinds.append(.flagCleared(.escalated)) }
         kinds.append(.phaseChanged(to: .specified))
         try await write(node.id, by: .human(person), kinds)
-        return "current working copy and tests discarded; the test author will rewrite them from the latest landing branch"
+        let writer = pipeline(forTier: node.leafTier?.tier) == .singleOwner ? "owner" : "test author"
+        return "current working copy and tests discarded; the \(writer) will rewrite them from the latest landing branch"
     }
 
     private static func answerEvents(on ticket: Ticket, for node: NodeState?, by author: Participant) throws -> [EventKind] {

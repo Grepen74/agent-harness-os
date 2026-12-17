@@ -176,7 +176,17 @@ On breakdown, the ledger records `leafTierRecorded` for each new leaf, including
 ticket becomes a leaf. The event stores the final tier, the unchanged estimated signals, and the
 source (`floor` if the tier was raised, otherwise `estimate`).
 The Ledger pane explains the estimate, and replay restores it without assigning tiers to old leaves.
-This estimate does not change the build pipeline or approvals.
+Each new leaf ticket also gets a tier comment, for example
+“🎚 Tier: low (1 file, no new contract, no open questions) → single-owner”.
+It shows the estimate's signals, any floor that raised the tier, and the pipeline in effect.
+
+Add `harness:tier-low`, `harness:tier-medium`, or `harness:tier-high` to a leaf ticket to override its
+tier. The harness consumes the label and posts an updated comment identifying the person override
+and the pipeline in effect. Before the first test-author or owner run, the selected tier takes
+effect immediately, even if it is below a floor. After that run starts, the new tier is recorded
+but does not take effect until the next accepted `harness:retest`; `harness:retry` does not apply it.
+Tier labels do not open build gates or approve reviews. Disable any of these labels with
+`signals.disable` in `.agentos/config.json` to have the harness reject it like any other disabled signal.
 
 ## Policy: two layers, shown with their source
 

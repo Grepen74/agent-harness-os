@@ -94,6 +94,9 @@ public struct NodeState: Sendable, Identifiable {
     public var children: [NodeID] = []
     public var recordedTests: AcceptanceTestRecord?
     public fileprivate(set) var leafTier: LeafTierRecord?
+    // The latest requested tier can differ from the one driving the work until a retest is accepted.
+    fileprivate(set) var effectiveLeafTier: LeafTier?
+    fileprivate var hasStartedLeafWriter = false
     fileprivate var chosenLeafTestLayout: LeafTestLayout?
     fileprivate var hasStartedTestAuthor = false
     /// Older nodes without a layout event keep the historical ticket layout.
@@ -461,6 +464,7 @@ public struct WorkingState: Sendable {
             node.spec.predictedPaths = predictedPaths ?? []
         case .leafTierRecorded(let tier, let signals, let source):
             node.leafTier = LeafTierRecord(tier: tier, signals: signals, source: source)
+            if source != .person || !node.hasStartedLeafWriter { node.effectiveLeafTier = tier }
         case .gateOpened(let gate): node.gates.insert(gate)
         case .phaseChanged(let phase):
             node.phase = phase
@@ -612,6 +616,7 @@ public struct WorkingState: Sendable {
                     && node.requirementVerificationStarted)
             if role != .verifier { node.startedAgentRuns.insert(run) }
             if role.countsTowardLeafRunBudget { node.agentRunsSinceHuman += 1 }
+            if role == .testAuthor || role == .owner { node.hasStartedLeafWriter = true }
             // The new run took the draft over: it keeps its own if it fails too.
             if role == .testAuthor {
                 node.testDraft = nil
@@ -676,6 +681,11 @@ public struct WorkingState: Sendable {
         case .signalAccepted(_, .retest, _):
             node.testDraft = nil
             node.recordedTests = nil
+            if node.leafTier?.source == .person, node.leafTier?.tier != node.effectiveLeafTier {
+                node.effectiveLeafTier = node.leafTier?.tier
+                // The new pipeline starts from scratch, not from tests locked by the old writer.
+                node.testsDigest = nil
+            }
         case .assumptionsReported(let role, let assumptions): node.assumptions[role] = assumptions.isEmpty ? nil : assumptions
         case .suggestionsReported(let role, let questions):
             node.suggestedAnswers[role] = questions.isEmpty ? nil : SuggestedAnswers(questions: questions, reportedAt: event.at)
