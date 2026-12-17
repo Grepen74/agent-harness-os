@@ -114,6 +114,12 @@ and lists its findings: blockers must be fixed before agents may work there, war
 - To open a repo straight from Xcode, add `-openRepository <path>` to the scheme's launch arguments.
 - The same scan runs in the terminal: `cd AgentOSKit && swift run agentos scan <path>`.
 
+Before merging a config change, run `swift run agentos scan <repo path> --config <file>` from
+`AgentOSKit`. This checks the file instead of the committed config without recording anything.
+The baseline finding is info only (`Baseline not checked for a trial config`); run
+`agentos baseline <repo path> --config <file>` separately to try the configured checks.
+The scan exits 1 if any finding is a blocker, or 0 otherwise.
+
 The **Policy** pane shows what applies to the repo: the harness's limits from **Settings** (⌘,), tightened
 by the repo's `.agentos/config.json`, each value with its source. The config says how to build and test.
 **Pipeline** defaults to `relay` in Settings, where you can select `single-owner` instead. If the repo

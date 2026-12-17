@@ -597,6 +597,14 @@ keys and allowed values, show descriptions on hover, and flag invalid entries as
 ignores `"$schema"`; the readiness scan still checks repo-specific requirements and current harness
 settings that the schema cannot check.
 
+Before merging, run `agentos scan <repo> --config <file>` (for example, with the checkout's
+`.agentos/config.json` as `<file>`). This checks that file in place of the default branch's committed
+config, using the app's saved Settings for policy findings if readable, or built-in defaults
+otherwise. It writes nothing to the repo, ledger, or harness storage. The baseline is reported only
+as info (`Baseline not checked for a trial config`); use `agentos baseline <repo> --config <file>` to run
+the configured checks. The scan exits 1 if any finding is a blocker, or 0 otherwise, so it can be used
+in a pre-merge script. Without `--config`, the scan ignores uncommitted edits to the config.
+
 These are the supported `.agentos/config.json` paths, including container objects. Defaults below
 distinguish **built-in** defaults from the **current harness settings** in Settings: changing Settings
 changes the limits a repo may choose. Omitted agent models inherit per role; when no concrete model
@@ -1451,7 +1459,7 @@ Each phase is usable on its own.
 1. **Package split and storage protocols.** File adapters; rename the folder. The simulator behaves exactly
    as before. *Done.*
 2. **Readiness scan and findings pane.** Read-only, so it's safe to run on any repo. Pilot: this repo. *Done:*
-   File → Open Repository…, `agentos scan`. Checking simulators and SDKs waits for the configured test
+   File → Open Repository…, `agentos scan [--config <file>]`. Checking simulators and SDKs waits for the configured test
    command (phase 3).
 3. **Repo config and policy layers.** Settings pane with sources; a check runner driven by the config;
    baseline check on `main`. *Done:* `.agentos/config.json`, Settings window (harness limits), policy pane

@@ -12,7 +12,9 @@ let usage = """
            agentos tree [--dir <path>]
            agentos verify [--dir <path>]
            agentos guard --tool copilot --run <manifest>
-           agentos scan [<repo path>]      readiness scan of a real repo (read-only)
+           agentos scan [<repo path>] [--config <file>]
+                                           scan the default branch's config, or check a trial file (read-only)
+                                           trial baseline finding is info only; exits 1 on a blocker, 0 otherwise
            agentos baseline [<repo path>] [--config <file>]
                                            run the repo's checks on its default branch, outside your checkout
            agentos work [<repo path>] [--ticket <title> [--description <text>] [--criterion <text>]... [--go]]
