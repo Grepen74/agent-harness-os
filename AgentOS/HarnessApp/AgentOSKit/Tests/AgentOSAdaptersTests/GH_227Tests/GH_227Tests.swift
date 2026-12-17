@@ -26,12 +26,12 @@ import Testing
         let fake = AgentOSTestSupport.FakeAgentRuntime(results: [
             AgentRuntimeResult(outcome: .finished, output: "Summary", usage: tokenUsage, model: "backup",
                                effort: .low, runtimeName: "alternate", runtimeVersion: "2.3.4"),
-            AgentRuntimeResult(outcome: .failed, output: "Review could not finish", usage: creditUsage, model: nil,
+            AgentRuntimeResult(outcome: .failed("Review could not finish"), output: "Review could not finish", usage: creditUsage, model: nil,
                                effort: nil, runtimeName: "fixture", runtimeVersion: "5.0.0"),
         ])
         let runtime: any AgentRuntime = fake
 
-        let summary = await runtime.run(first)
+        let summary = try await runtime.run(first)
         #expect(summary.outcome == .finished)
         #expect(summary.output == "Summary")
         #expect(summary.usage == tokenUsage)
@@ -39,8 +39,8 @@ import Testing
         #expect(summary.effort == .low)
         #expect(summary.runtimeName == "alternate")
         #expect(summary.runtimeVersion == "2.3.4")
-        let review = await runtime.run(second)
-        #expect(review.outcome == .failed)
+        let review = try await runtime.run(second)
+        #expect(review.outcome == .failed("Review could not finish"))
         #expect(review.output == "Review could not finish")
         #expect(review.usage == creditUsage)
         #expect(review.model == nil)
@@ -77,7 +77,7 @@ import Testing
         let request = files.request(prompt: "A prompt with 'quotes'\nand multiple lines",
                                     model: silent ? "chosen-model" : nil, effort: silent ? .high : nil, silent: silent)
 
-        let result = await runtime.run(request)
+        let result = try await runtime.run(request)
 
         try #require(result.outcome == .finished, "Copilot did not finish: \(result.output)")
         #expect(result.output.contains("final response from fake Copilot"))
@@ -126,7 +126,7 @@ import Testing
             """)
         defer { files.remove() }
 
-        let result = await (try files.runtime()).run(files.request(
+        let result = try await files.runtime().run(files.request(
             model: "gone", fallbackModels: ["also-gone", "available", "not-needed"], effort: .high, fallbackEfforts: []))
 
         try #require(result.outcome == .finished, "Copilot did not finish after fallback: \(result.output)")
@@ -159,9 +159,12 @@ import Testing
             FileManager.default.fileExists(atPath: marker) ? start + budget : start
         })
 
-        let result = await runtime.run(files.request(model: "gone", fallbackModels: ["available"], timeout: budget))
+        let result = try await runtime.run(files.request(model: "gone", fallbackModels: ["available"], timeout: budget))
 
-        try #require(result.outcome == .timedOut, "The original timeout was exhausted before fallback: \(result.output)")
+        guard case .timedOut = result.outcome else {
+            Issue.record("The original timeout was exhausted before fallback: \(result.output)")
+            return
+        }
         #expect(try files.attempts() == ["gone/default"])
     }
 
@@ -173,8 +176,11 @@ import Testing
             : "echo 'CLI refused to finish' >&2\nexit 7")
         defer { files.remove() }
         let runtime = try files.runtime()
-        let result = await runtime.run(files.request(timeout: timeout ? .seconds(2) : HangGuard.timeout))
-        #expect(result.outcome == (timeout ? .timedOut : .failed))
+        let result = try await runtime.run(files.request(timeout: timeout ? .seconds(2) : HangGuard.timeout))
+        switch (timeout, result.outcome) {
+        case (true, .timedOut), (false, .failed): break
+        default: Issue.record("Unexpected outcome: \(result.outcome)")
+        }
         #expect(result.usage == nil)
         if !timeout {
             #expect(try String(contentsOf: files.log, encoding: .utf8).contains("CLI refused to finish"))
@@ -196,7 +202,7 @@ import Testing
         let homeBefore = try files.contents(of: files.home)
         let worktreeBefore = try files.contents(of: files.worktree)
         let request = files.request(testsLocked: locked)
-        let (plugin, result) = try await files.observe { await runtime.run(request) } inspect: {
+        let (plugin, result) = try await files.observe { try await runtime.run(request) } inspect: {
             let hook = try files.hook()
             let reply = try await files.invoke(hook)
             #expect((reply.permissionDecision ?? "allow") == (locked ? "deny" : "allow"))
@@ -216,7 +222,7 @@ import Testing
         let files = try Fixture(versionScript: readableVersion ? "echo 'GitHub Copilot CLI 1.42.7'" : "exit 1")
         defer { files.remove() }
 
-        let result = await (try files.runtime()).run(files.request())
+        let result = try await files.runtime().run(files.request())
 
         #expect(result.outcome == .finished)
         #expect(result.runtimeName == "copilot")

@@ -12,7 +12,8 @@ public actor FakeAgentRuntime: AgentRuntime {
     public func run(_ request: AgentRuntimeRequest) async -> AgentRuntimeResult {
         requests.append(request)
         return results.popFirst() ?? AgentRuntimeResult(
-            outcome: .failed, output: "FakeAgentRuntime has no scripted result for request \(requests.count).",
+            outcome: .failed("No scripted result for request \(requests.count)."),
+            output: "FakeAgentRuntime has no scripted result for request \(requests.count).",
             usage: nil, model: nil, effort: nil, runtimeName: "fake", runtimeVersion: "unknown")
     }
 }
