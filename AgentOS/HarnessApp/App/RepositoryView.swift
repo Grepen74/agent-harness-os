@@ -19,7 +19,7 @@ struct RepositoryView: View {
         HSplitView {
             TrackerPane().frame(minWidth: 340, idealWidth: 400)
             WorkPane().frame(minWidth: 380, idealWidth: 460)
-            RepositoryInspectorPane(selection: $tab)
+            RepositoryInspectorPane(selection: $tab, terminal: model.terminal)
                 .frame(minWidth: 420, idealWidth: 520)
         }
         .environment(model.view)
@@ -36,7 +36,10 @@ struct RepositoryView: View {
             model.harness = new
             Task { await model.rescan() }
         }
-        .onDisappear { Task { await model.close() } }
+        .onDisappear {
+            model.terminal.close()
+            Task { await model.close() }
+        }
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
                 HStack(spacing: 0) {
