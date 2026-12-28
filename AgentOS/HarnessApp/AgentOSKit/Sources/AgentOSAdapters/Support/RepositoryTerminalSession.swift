@@ -25,9 +25,15 @@ public final class RepositoryTerminalSession: RepositoryTerminal {
         let process = try TerminalChild.launch(in: repository, environment: environment)
         child = process
         started = true
-        let source = DispatchSource.makeReadSource(fileDescriptor: process.master, queue: .main)
-        source.setEventHandler { [weak self] in
-            MainActor.assumeIsolated { self?.readOutput() }
+        let source = DispatchSource.makeReadSource(fileDescriptor: process.master, queue: .global(qos: .userInitiated))
+        source.setEventHandler { @Sendable [weak self, weak source] in
+            guard let source else { return }
+            // Keep only one main-actor read pending while the PTY remains readable.
+            source.suspend()
+            Task { @MainActor in
+                defer { source.resume() }
+                self?.readOutput()
+            }
         }
         reader = source
         source.resume()
