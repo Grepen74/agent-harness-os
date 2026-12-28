@@ -8,9 +8,11 @@ enum CopilotRuntimeVersion {
         return major < 1
     }
 
-    static func detect(executable: String, in directory: URL) async -> String? {
+    static func detect(executable: String, in directory: URL, environment: [String: String] = [:],
+                       timeout: Duration = .seconds(10)) async -> String? {
         do {
-            let result = try await ProcessRunner.run(executable, ["--version"], in: directory, timeout: .seconds(10))
+            let result = try await ProcessRunner.run(executable, ["--version"], in: directory,
+                                                     timeout: timeout, environment: environment)
             guard result.status == 0,
                   let range = result.output.range(
                     of: #"\b[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?\b"#,
@@ -27,14 +29,13 @@ enum CopilotRuntimeVersion {
     }
 
     /// Session construction is synchronous; keep the bounded process work off its calling executor.
-    static func read(executable: String, in directory: URL) -> String {
-        let version = Mutex("unknown")
+    static func read(executable: String, in directory: URL, environment: [String: String] = [:]) -> String? {
+        let version = Mutex<String?>(nil)
         let finished = DispatchSemaphore(value: 0)
         Task.detached {
             defer { finished.signal() }
-            if let detected = await detect(executable: executable, in: directory) {
-                version.withLock { $0 = detected }
-            }
+            let detected = await detect(executable: executable, in: directory, environment: environment)
+            version.withLock { $0 = detected }
         }
         finished.wait()
         return version.withLock { $0 }

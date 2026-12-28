@@ -99,7 +99,7 @@ public final class AgentRunRecording: @unchecked Sendable {
 
     public func record(guardHits: [AgentGuardHit]) { lock.withLock { hits.append(contentsOf: guardHits) } }
 
-    /// The settings the run fell back to; nil when it ran with the ones it started with.
+    /// Settings reported by the agent, including any fallback from the initial selection.
     public var fellBack: AgentRunSettings? { lock.withLock { settings } }
 
     public func record(fallback settings: AgentRunSettings) { lock.withLock { self.settings = settings } }
