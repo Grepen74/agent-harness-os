@@ -1,15 +1,27 @@
 import AgentOSCore
+import Darwin
 import Foundation
 
 /// Explains an escalation from the ticket's history and its agents' logs. Runs read-only (the session denies
 /// writes and the shell) and sees copies of only the logs it was given, not the folders they're in.
-public struct CopilotDiagnoser: Diagnoser {
-    public let cli: CopilotCLI
+public struct RuntimeDiagnoser: Diagnoser, RuntimeRole {
+    public let runtime: any AgentRuntime
+    let configuration: AgentRuntimeConfiguration
 
-    public init(cli: CopilotCLI) { self.cli = cli }
+    public init(runtime: any AgentRuntime, configuration: AgentRuntimeConfiguration) {
+        self.runtime = runtime
+        self.configuration = configuration
+    }
 
     public func diagnose(_ request: DiagnosisRequest) async throws -> Diagnosis {
-        let copies = FileManager.default.temporaryDirectory.appending(path: "agentos-diagnosis-\(UUID().uuidString)")
+        // Use the physical path that directory enumeration returns, even when the temp directory is under /var.
+        let temporaryDirectory = FileManager.default.temporaryDirectory
+        guard let path = realpath(temporaryDirectory.path, nil) else {
+            throw AgentFailure("Could not resolve the temporary directory for diagnosis logs (errno \(errno)).")
+        }
+        defer { free(path) }
+        let copies = URL(fileURLWithFileSystemRepresentation: path, isDirectory: true, relativeTo: nil)
+            .appending(path: "agentos-diagnosis-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: copies, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: copies) }
         var logs: [URL] = []
@@ -17,11 +29,9 @@ public struct CopilotDiagnoser: Diagnoser {
             let copy = copies.appending(path: "\(index + 1)-\(log.lastPathComponent)")
             if (try? FileManager.default.copyItem(at: log, to: copy)) != nil { logs.append(copy) }
         }
-        var cli = cli
-        cli.extraDirectories = logs.isEmpty ? [] : [copies]
         let prompt = Self.prompt(for: request, logs: logs)
-        let run = try await cli.runFallingBack(prompt, in: request.directory ?? copies, log: request.log,
-                                               guardContext: .init(role: .diagnoser))
+        let run = try await run(prompt, as: .diagnoser, in: request.directory ?? copies, log: request.log,
+                                readableDirectories: logs.isEmpty ? [] : [copies])
         return try Self.diagnosis(from: run.output)
     }
 

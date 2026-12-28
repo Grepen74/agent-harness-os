@@ -45,8 +45,8 @@ public final class RepositorySession: Sendable {
             remoteGit: { [workspace] arguments in
                 try await authentication.run(arguments) { try await workspace.git($0, in: workspace.root, environment: $1) }
             }) : nil
-        let copilot = (team.decomposer as? CopilotDecomposer)?.cli
-        let runtimeVersion = copilot.map { CopilotRuntimeVersion.read(executable: $0.executable, in: location.root) }
+        let runtime = team.runtime
+        let runtimeVersion = runtime?.version(in: location.root)
         reconciler = Reconciler(
             ledger: ledger, tracker: self.tracker.adapter, external: NoExternalSystem(), workspace: workspace,
             artifacts: FileArtifactStore(directory: workspace.artifactsDirectory),
@@ -54,7 +54,7 @@ public final class RepositorySession: Sendable {
             team: team, policy: policy.policy, requirementBranches: workspace,
             acceptanceTestPreflight: SwiftAcceptanceTestPreflight(), publisher: publication, pullRequests: publication,
             harnessBuild: benchmark?.harnessBuild ?? harnessBuild,
-            agentRuntimeName: copilot == nil ? "unknown" : "copilot",
+            agentRuntimeName: runtime?.name,
             agentRuntimeVersion: runtimeVersion,
             effectivePolicyJSON: try RepositoryRunPolicy(policy: policy, config: config).json(),
             benchmarkPerson: benchmark?.startedBy, budget: benchmark?.budget)
@@ -100,6 +100,14 @@ public final class RepositorySession: Sendable {
         }
     }
 
+    /// Builds agents for the effective runtime. Readiness reports refused repo values before a session starts.
+    public static func agentTeam(executable: String, policy: EffectivePolicy) -> AgentTeam? {
+        switch policy.agentRuntime {
+        case "copilot": copilotTeam(executable: executable, policy: policy)
+        default: nil
+        }
+    }
+
     /// Copilot CLI agents restricted by the effective policy: denied tools, protected paths, a model per role.
     public static func copilotTeam(executable: String, policy: EffectivePolicy) -> AgentTeam {
         var team = AgentTeam.copilot(
@@ -119,7 +127,7 @@ public final class RepositorySession: Sendable {
                 executable: executable, model: selection.model, fallbackModels: policy.policy.review.reviewerFallbacks,
                 timeout: timeout("reviewer"), deniedTools: policy.deniedTools + ["write", "git"],
                 protectedPaths: policy.protectedPaths)
-            team.reviewer = CopilotReviewer(cli: cli)
+            team.reviewer = RuntimeReviewer(cli: cli)
             reviewerCLI = cli
         }
         // Read-only: no file writes and no shell at all, so it can read the worktree it diagnoses but not change
@@ -127,7 +135,7 @@ public final class RepositorySession: Sendable {
         let diagnoser = CopilotCLI(
             executable: executable, timeout: timeout("diagnoser"), deniedTools: policy.deniedTools + ["write", "shell"],
             protectedPaths: policy.protectedPaths)
-        team.diagnoser = CopilotDiagnoser(cli: diagnoser)
+        team.diagnoser = RuntimeDiagnoser(cli: diagnoser)
         let agents = team.runSettings
         team.runSettings = { role in
             switch role {

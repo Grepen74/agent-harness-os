@@ -9,6 +9,7 @@ public enum ProcessRunner {
         public let output: String
         public let crashSignal: Int32?
         public let idleTimedOut: Bool
+        public let timedOut: Bool
         /// Ended by its `StallWatch`: how long it had been quiet since the marker line.
         public var stalledFor: Duration?
         public var stalled: Bool { stalledFor != nil }
@@ -124,6 +125,7 @@ public enum ProcessRunner {
         var descendants: [OwnedProcess] = []
         var status: Int32 = 0
         var idleTimedOut = false
+        var timedOut = false
         var stalledFor: Duration?
         var endedEarly = false
         while true {
@@ -135,9 +137,9 @@ public enum ProcessRunner {
             }
             if exitInfo.si_pid == pid { break }
             idleTimedOut = if let idleTimeout { await activity.idleTime >= idleTimeout } else { false }
-            let outOfTime = ContinuousClock.now - started >= timeout
-            if let stallWatch { stalledFor = await activity.stalled(limit: stallWatch.limit, outOfTime: outOfTime) }
-            if processError != nil || Task.isCancelled || outOfTime || idleTimedOut || stalledFor != nil {
+            timedOut = ContinuousClock.now - started >= timeout
+            if let stallWatch { stalledFor = await activity.stalled(limit: stallWatch.limit, outOfTime: timedOut) }
+            if processError != nil || Task.isCancelled || timedOut || idleTimedOut || stalledFor != nil {
                 endedEarly = true
                 break
             }
@@ -190,6 +192,7 @@ public enum ProcessRunner {
             output: output,
             crashSignal: endedEarly ? SIGKILL : (signal == 0 ? nil : signal),
             idleTimedOut: idleTimedOut,
+            timedOut: timedOut,
             stalledFor: stalledFor
         )
     }

@@ -96,6 +96,8 @@ public struct RepoConfig: Codable, Sendable, Equatable {
     }
 
     public struct Agents: Codable, Sendable, Equatable {
+        /// Runtime identifier requested by the repo; omission uses the harness default.
+        public var runtime: String?
         /// Tools denied on top of the harness's list.
         public var deny: [String]?
         /// Models per role, chosen among the ones the harness offers.
@@ -117,7 +119,8 @@ public struct RepoConfig: Codable, Sendable, Equatable {
 
         public init(deny: [String]? = nil, models: AgentModels? = nil, efforts: AgentRoleValues<String>? = nil,
                     guesswork: String? = nil, context: [String]? = nil, timeouts: [String: Int]? = nil,
-                    pipeline: String? = nil, guard guardMode: String? = nil) {
+                    pipeline: String? = nil, guard guardMode: String? = nil, runtime: String? = nil) {
+            self.runtime = runtime
             self.deny = deny
             self.models = models
             self.efforts = efforts

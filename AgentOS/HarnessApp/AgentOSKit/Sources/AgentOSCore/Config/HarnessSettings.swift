@@ -123,6 +123,8 @@ public struct EffectivePolicy: Sendable, Equatable {
     }
     public var deniedTools: [String]
     public var protectedPaths: [String]
+    /// The effective runtime, even when the repo's requested runtime was refused.
+    public let agentRuntime = "copilot"
     /// The model per agent role.
     public var agentModels = AgentModels()
     /// The reasoning effort per agent role.
@@ -148,6 +150,7 @@ public struct EffectivePolicy: Sendable, Equatable {
         result.overrideHarness = harness
         result.repoDisabledTokens = repo?.signals?.disable ?? []
         result.resolveLeafTestLayout(repo?.leafTests?.layout)
+        result.resolveAgentRuntime(repo?.agents?.runtime)
         result.resolveTierFloors(repo?.tiers?.floors ?? [:])
 
         func refuse(_ title: String, _ detail: String) {
