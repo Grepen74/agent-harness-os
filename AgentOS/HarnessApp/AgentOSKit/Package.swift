@@ -14,6 +14,9 @@ let package = Package(
     dependencies: [
         // Renders ticket text as GitHub-flavoured Markdown in the tracker.
         .package(url: "https://github.com/gonzalezreal/swift-markdown-ui", from: "2.4.1"),
+        // Emulates xterm in the repository Terminal tab, as copilot-sidekick does. 1.99.x is a 2.0 pre-release
+        // with breaking API changes, so stay below it.
+        .package(url: "https://github.com/migueldeicaza/SwiftTerm", "1.2.0"..<"1.99.0"),
     ],
     // Every target lists every module of this package it imports, even one it also gets through another dependency:
     // the incremental build only recompiles a target when a listed dependency changes, so a type's new layout would
@@ -28,7 +31,8 @@ let package = Package(
         .target(name: "AgentOSSimulation", dependencies: ["AgentOSCore", "AgentOSAdapters"]),
         // SwiftUI panes shared by every kind of window: tracker, work tree, ledger.
         // Help pages are Markdown files in Sources/AgentOSUI/Help, shown in the app's help window.
-        .target(name: "AgentOSUI", dependencies: ["AgentOSCore", .product(name: "MarkdownUI", package: "swift-markdown-ui")],
+        .target(name: "AgentOSUI", dependencies: ["AgentOSCore", .product(name: "MarkdownUI", package: "swift-markdown-ui"),
+                                                .product(name: "SwiftTerm", package: "SwiftTerm")],
                 resources: [.copy("Help")]),
         // Headless demo runner.
         .executableTarget(
@@ -81,6 +85,9 @@ let package = Package(
         ),
         .testTarget(name: "AgentOSSimulationTests",
                     dependencies: ["AgentOSCore", "AgentOSAdapters", "AgentOSSimulation", "AgentOSTestSupport"]),
-        .testTarget(name: "AgentOSUITests", dependencies: ["AgentOSCore", "AgentOSUI", "AgentOSTestSupport"]),
+        .testTarget(
+            name: "AgentOSUITests",
+            dependencies: ["AgentOSCore", "AgentOSUI", "AgentOSTestSupport", .product(name: "SwiftTerm", package: "SwiftTerm")]
+        ),
     ]
 )

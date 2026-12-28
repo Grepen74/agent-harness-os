@@ -19,6 +19,9 @@ public final class RepositoryTerminalSession: RepositoryTerminal, TerminalSessio
     @ObservationIgnored private var agentMonitorError: String?
     @ObservationIgnored private var cleanup: Task<Void, Never>?
     @ObservationIgnored private var transcript = TerminalTranscript()
+    @ObservationIgnored private var output: [UInt8] = []
+    @ObservationIgnored private var outputReceiver: (@MainActor ([UInt8]) -> Void)?
+    @ObservationIgnored private var windowSize = winsize(ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0)
     private var started = false
     private var closed = false
     public private(set) var displayedText = ""
@@ -41,15 +44,31 @@ public final class RepositoryTerminalSession: RepositoryTerminal, TerminalSessio
             guard started else { throw error }
             let message = "Could not restore the saved terminal agent: \(error.localizedDescription)"
             NSLog("%@", message)
-            transcript.append(Array("[\(message)]\n".utf8)[...])
-            displayedText = transcript.text
+            show(notice: message)
+        }
+    }
+
+    public func attachOutput(_ receive: @escaping @MainActor ([UInt8]) -> Void) {
+        outputReceiver = receive
+        if !output.isEmpty { receive(output) }
+    }
+
+    public func resize(columns: Int, rows: Int) {
+        guard columns > 0, rows > 0 else { return }
+        let size = winsize(ws_row: UInt16(clamping: rows), ws_col: UInt16(clamping: columns), ws_xpixel: 0, ws_ypixel: 0)
+        guard size.ws_row != windowSize.ws_row || size.ws_col != windowSize.ws_col else { return }
+        windowSize = size
+        guard let child else { return }
+        // The kernel sends SIGWINCH to the foreground job, so full-screen programs redraw at the new size.
+        if ioctl(child.master, TIOCSWINSZ, &windowSize) == -1 {
+            NSLog("Could not resize the repository terminal: %@", TerminalChild.lastError().localizedDescription)
         }
     }
 
     public func openShell(in directory: URL) throws {
         guard !closed else { throw POSIXError(.ENOTCONN) }
         guard !started else { return }
-        let process = try TerminalChild.launch(in: directory, environment: environment)
+        let process = try TerminalChild.launch(in: directory, environment: environment, size: windowSize)
         child = process
         started = true
         let source = DispatchSource.makeReadSource(fileDescriptor: process.master, queue: .global(qos: .userInitiated))
@@ -97,8 +116,12 @@ public final class RepositoryTerminalSession: RepositoryTerminal, TerminalSessio
     }
 
     public func send(_ text: String) throws {
+        try send(bytes: Array(text.utf8))
+    }
+
+    public func send(bytes input: [UInt8]) throws {
         guard let child else { throw POSIXError(.ENOTCONN) }
-        try Data(text.utf8).withUnsafeBytes { bytes in
+        try input.withUnsafeBytes { bytes in
             guard let base = bytes.baseAddress else { return }
             var offset = 0
             while offset < bytes.count {
@@ -119,8 +142,35 @@ public final class RepositoryTerminalSession: RepositoryTerminal, TerminalSessio
     }
 
     private var pasteHandler: TerminalPasteHandler {
-        TerminalPasteHandler(sending: send, repository: repository)
+        TerminalPasteHandler(sending: sendPasted, repository: repository)
     }
+
+    /// Marks pasted input when the running program asked for bracketed paste, so it isn't taken as typed keys.
+    private func sendPasted(_ text: String) throws {
+        guard transcript.bracketedPaste else { return try send(text) }
+        try send("\u{1B}[200~" + text.replacingOccurrences(of: "\u{1B}", with: "") + "\u{1B}[201~")
+    }
+
+    /// Shows a harness message in the terminal, on a line of its own.
+    private func show(notice: String) {
+        let bytes = Array("\r\n[\(notice)]\r\n".utf8)
+        transcript.append(bytes[...])
+        displayedText = transcript.text
+        record(bytes)
+    }
+
+    private func record(_ bytes: [UInt8]) {
+        output.append(contentsOf: bytes)
+        if output.count > Self.retainedOutput * 2 {
+            // Replay from a line start, so the emulator doesn't begin inside an escape sequence.
+            var start = output.count - Self.retainedOutput
+            if let newline = output[start...].firstIndex(of: 0x0A) { start = newline + 1 }
+            output.removeFirst(start)
+        }
+        outputReceiver?(bytes)
+    }
+
+    private static let retainedOutput = 1 << 20
 
     public func close() {
         closed = true
@@ -137,19 +187,21 @@ public final class RepositoryTerminalSession: RepositoryTerminal, TerminalSessio
         var buffer = [UInt8](repeating: 0, count: 16_384)
         let count = Darwin.read(child.master, &buffer, buffer.count)
         if count > 0 {
-            if transcript.append(buffer.prefix(count)) {
+            let exited = transcript.append(buffer.prefix(count))
+            displayedText = transcript.text
+            record(Array(buffer.prefix(count)))
+            if exited {
                 updateAgentLaunch { try agentMonitor.clearExitedAgent() }
                 let onExit = restoredAgentExit
                 restoredAgentExit = nil
                 onExit?()
             }
-            displayedText = transcript.text
         } else if count == 0 || errno == EIO {
-            displayedText += "\n[Shell exited.]"
+            show(notice: "Shell exited.")
             updateAgentLaunch { try agentMonitor.clearExitedAgent() }
             stopReading()
         } else if errno != EAGAIN && errno != EINTR {
-            displayedText += "\n[Could not read the shell: \(TerminalChild.lastError().localizedDescription)]"
+            show(notice: "Could not read the shell: \(TerminalChild.lastError().localizedDescription)")
             stopReading()
         }
     }
@@ -193,10 +245,18 @@ private struct TerminalChild: Sendable {
     let pid: pid_t
     let master: Int32
 
-    static func launch(in repository: URL, environment: [String: String]) throws -> Self {
+    static func launch(in repository: URL, environment: [String: String], size: winsize) throws -> Self {
         var environment = environment
         let shell = environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
-        environment["TERM"] = environment["TERM"] ?? "dumb"
+        // The Terminal tab emulates xterm, whatever terminal (if any) launched the app.
+        environment["TERM"] = "xterm-256color"
+        environment["COLORTERM"] = "truecolor"
+        environment["TERM_PROGRAM"] = nil
+        environment["TERM_PROGRAM_VERSION"] = nil
+        if environment["LANG"] == nil, environment["LC_ALL"] == nil, environment["LC_CTYPE"] == nil {
+            // Apps opened from Finder get no locale, which makes shells mangle non-ASCII text.
+            environment["LANG"] = "en_US.UTF-8"
+        }
         environment["PWD"] = repository.path
         let arguments = [shell, "-il"]
         let variables = environment.map { "\($0.key)=\($0.value)" }
@@ -216,7 +276,7 @@ private struct TerminalChild: Sendable {
             throw error
         }
         var master: Int32 = -1
-        var size = winsize(ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0)
+        var size = size
         let pid = repository.path.withCString { path in
             shell.withCString { executable in
                 argv.withUnsafeBufferPointer { args in

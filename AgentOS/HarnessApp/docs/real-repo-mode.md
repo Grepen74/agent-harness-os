@@ -37,6 +37,13 @@ The right inspector's **Terminal** tab opens your login shell (`$SHELL`, or `/bi
 repository folder. Switching inspector tabs keeps the shell and its output. Closing the repository
 window ends the shell and its child processes.
 
+It's a full xterm-compatible terminal (SwiftTerm, the same emulator as copilot-sidekick), so full-screen
+programs such as Copilot CLI, `vim` or `less` draw correctly. Programs see `TERM=xterm-256color` and the
+pane's size, which follows the pane as you resize it. Scrolling moves the scrollback; in a full-screen
+program it scrolls that program instead. ⌘V pastes text; a copied image is saved as a PNG file and its
+quoted path typed, and copied or dropped files type their quoted paths. Pastes are marked as pasted
+when the program asks for it, so a paste with line breaks isn't run line by line.
+
 After an app restart, the first time you open **Terminal** for a repository, the shell automatically
 resumes its saved coding agent, for example with `claude --continue` or `copilot --resume <id>`.
 With no saved launch, it just shows the shell prompt. Switching away and back does not run the

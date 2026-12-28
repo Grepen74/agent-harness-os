@@ -13,6 +13,8 @@ public struct RepositoryInspectorPane: View {
     private let terminal: (any RepositoryTerminal)?
     @State private var terminalStarted = false
     @State private var terminalFailure: String?
+    @State private var paneSize: CGSize?
+    @State private var pickerHeight: CGFloat?
 
     public init(selection: Binding<RepositoryInspectorTab>, terminal: (any RepositoryTerminal)? = nil) {
         _selection = selection
@@ -27,6 +29,10 @@ public struct RepositoryInspectorPane: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .padding(8)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                pickerHeight = $0
+                startTerminal(for: selection)
+            }
             switch selection {
             case .readiness: FindingsPane()
             case .policy: PolicyPane()
@@ -39,6 +45,10 @@ public struct RepositoryInspectorPane: View {
                     ContentUnavailableView("Terminal unavailable", systemImage: "terminal")
                 }
             }
+        }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: {
+            paneSize = $0
+            startTerminal(for: selection)
         }
         .onChange(of: selection, initial: true) { _, tab in
             startTerminal(for: tab)
@@ -56,6 +66,12 @@ public struct RepositoryInspectorPane: View {
             return
         }
         guard let terminal, !terminalStarted, terminalFailure == nil else { return }
+        // The shell opens at the size its pane will have; it starts once the inspector has been laid out.
+        guard let paneSize, let pickerHeight else { return }
+        let size = CGSize(width: paneSize.width - RepositoryTerminalPane.leadingInset,
+                          height: paneSize.height - pickerHeight)
+        guard size.width > 0, size.height > 0 else { return }
+        RepositoryTerminalView.prepare(terminal, for: size)
         do {
             try terminal.start()
             terminalStarted = true
