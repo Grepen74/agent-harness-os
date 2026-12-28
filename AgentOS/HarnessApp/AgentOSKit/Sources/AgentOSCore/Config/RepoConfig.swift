@@ -186,6 +186,17 @@ public struct RepoConfig: Codable, Sendable, Equatable {
         }
     }
 
+    public struct Tiers: Codable, Sendable, Equatable {
+        /// Repository-relative path globs and their minimum leaf tier.
+        public var floors: [String: String]?
+        public var pipeline: [String: String]?
+
+        public init(floors: [String: String]? = nil, pipeline: [String: String]? = nil) {
+            self.floors = floors
+            self.pipeline = pipeline
+        }
+    }
+
     public var build: Build?
     public var test: Test
     /// More required checks after the tests, e.g. lint.
@@ -199,10 +210,11 @@ public struct RepoConfig: Codable, Sendable, Equatable {
     public var protectedPaths: [String]?
     public var tracker: Tracker?
     public var pullRequests: Bool?
+    public var tiers: Tiers?
 
     public static let path = ".agentos/config.json"
     public static let knownKeys: Set<String> = ["build", "test", "checks", "leafTests", "components", "landing", "signals",
-                                                "limits", "agents", "protectedPaths", "tracker", "review", "pullRequests"]
+                                                "limits", "agents", "protectedPaths", "tracker", "review", "pullRequests", "tiers"]
 
     /// Every command line the config runs, in order.
     public var commands: [String] {
@@ -212,7 +224,7 @@ public struct RepoConfig: Codable, Sendable, Equatable {
     public init(build: Build? = nil, test: Test, checks: [NamedCheck]? = nil, leafTests: LeafTests? = nil,
                 components: [String]? = nil, landing: Landing? = nil, signals: Signals? = nil, limits: Limits? = nil,
                 agents: Agents? = nil, protectedPaths: [String]? = nil, tracker: Tracker? = nil, review: Review? = nil,
-                pullRequests: Bool? = nil) {
+                pullRequests: Bool? = nil, tiers: Tiers? = nil) {
         self.build = build
         self.test = test
         self.checks = checks
@@ -226,6 +238,7 @@ public struct RepoConfig: Codable, Sendable, Equatable {
         self.tracker = tracker
         self.review = review
         self.pullRequests = pullRequests
+        self.tiers = tiers
     }
 
     public struct ParseError: Error, CustomStringConvertible {

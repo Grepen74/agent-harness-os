@@ -42,7 +42,7 @@ public struct FindingsPane: View {
     }
 }
 
-private struct FindingRow: View {
+struct FindingRow: View {
     let finding: Finding
 
     var body: some View {
