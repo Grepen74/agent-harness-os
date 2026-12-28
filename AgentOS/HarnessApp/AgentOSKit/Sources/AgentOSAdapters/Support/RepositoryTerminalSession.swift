@@ -57,14 +57,18 @@ public final class RepositoryTerminalSession: RepositoryTerminal, TerminalSessio
             guard let source else { return }
             // Keep only one main-actor read pending while the PTY remains readable.
             source.suspend()
-            Task { @MainActor in
+            Task(priority: .userInitiated) { @MainActor in
                 defer { source.resume() }
                 self?.readOutput()
             }
         }
+        // Keep the descriptor valid until Dispatch has unregistered it.
+        source.setCancelHandler { @Sendable in Darwin.close(process.master) }
         reader = source
         source.resume()
         agentSampling = Task { [weak self] in
+            // Drain any startup output already waiting before relying on the read notification.
+            self?.readOutput()
             while !Task.isCancelled {
                 self?.observeAgentProcesses()
                 try? await Task.sleep(for: .milliseconds(150))
@@ -174,12 +178,12 @@ public final class RepositoryTerminalSession: RepositoryTerminal, TerminalSessio
         agentSampling?.cancel()
         agentSampling = nil
         agentMonitor.terminalWillClose()
-        reader?.cancel()
-        reader = nil
         if let child {
             cleanup = child.terminate()
             self.child = nil
         }
+        reader?.cancel()
+        reader = nil
     }
 
     isolated deinit { stopReading() }
@@ -241,6 +245,7 @@ private struct TerminalChild: Sendable {
         repeat { count = Darwin.read(readEnd, &failure, MemoryLayout<Int32>.size) } while count < 0 && errno == EINTR
         guard count == 0, fcntl(master, F_SETFD, FD_CLOEXEC) != -1, fcntl(master, F_SETFL, O_NONBLOCK) != -1 else {
             let error = count > 0 ? Self.error(failure) : lastError()
+            Darwin.close(master)
             _ = child.terminate()
             throw error
         }
@@ -259,7 +264,6 @@ private struct TerminalChild: Sendable {
                 }
             }
             kill(pid, SIGKILL)
-            Darwin.close(master)
             while waitpid(pid, nil, 0) == -1 && errno == EINTR {}
         }
     }

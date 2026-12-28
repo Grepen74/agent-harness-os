@@ -22,10 +22,9 @@ public final class TerminalRestoreController {
     public func setTerminalSelected(_ selected: Bool) throws {
         guard selected, !opened else { return }
         guard let terminal else { throw POSIXError(.ENOTCONN) }
-        let savedLaunch = Result { try launchStore.readRecord() }
         try terminal.openShell(in: repository)
         opened = true
-        guard let saved = try savedLaunch.get() else { return }
+        guard let saved = try launchStore.readRecord() else { return }
         try terminal.runAgent([saved.launch.executable] + saved.launch.arguments) { [launchStore] in
             do {
                 try launchStore.clear(id: saved.id)
