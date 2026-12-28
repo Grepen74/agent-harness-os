@@ -1,4 +1,5 @@
 import AgentOSCore
+import AppKit
 import Darwin
 import Foundation
 import Observation
@@ -51,6 +52,18 @@ public final class RepositoryTerminalSession: RepositoryTerminal {
                 else if errno != EINTR { throw TerminalChild.lastError() }
             }
         }
+    }
+
+    public func paste() throws {
+        try pasteHandler.paste(from: .general)
+    }
+
+    public func drop(fileURLs: [URL]) throws {
+        try pasteHandler.drop(fileURLs: fileURLs)
+    }
+
+    private var pasteHandler: TerminalPasteHandler {
+        TerminalPasteHandler(sending: send, repository: repository)
     }
 
     public func close() {

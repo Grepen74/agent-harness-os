@@ -9,13 +9,28 @@ struct RepositoryTerminalPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TerminalSurface(text: terminal.displayedText) { input in
-                do { try terminal.send(input); failure = nil }
-                catch { failure = "Could not send input: \(error.localizedDescription)" }
-            }
+            TerminalSurface(text: terminal.displayedText, send: { input in
+                perform("Could not send input") { try terminal.send(input) }
+            }, paste: {
+                perform("Could not paste into the terminal") { try terminal.paste() }
+            }, drop: { files in
+                perform("Could not insert dropped files") { try terminal.drop(fileURLs: files) }
+            })
             if let failure = startFailure ?? failure {
                 Text(failure).foregroundStyle(.secondary).padding(8)
             }
+        }
+    }
+
+    @discardableResult
+    private func perform(_ message: String, _ action: () throws -> Void) -> Bool {
+        do {
+            try action()
+            failure = nil
+            return true
+        } catch {
+            failure = "\(message): \(error.localizedDescription)"
+            return false
         }
     }
 }
@@ -23,6 +38,8 @@ struct RepositoryTerminalPane: View {
 private struct TerminalSurface: NSViewRepresentable {
     let text: String
     let send: (String) -> Void
+    let paste: () -> Void
+    let drop: ([URL]) -> Bool
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -36,6 +53,7 @@ private struct TerminalSurface: NSViewRepresentable {
         input.textContainerInset = NSSize(width: 8, height: 8)
         input.setAccessibilityIdentifier("repository-terminal-input")
         input.setAccessibilityLabel("Repository terminal")
+        input.registerForDraggedTypes([.fileURL])
         scroll.documentView = input
         return scroll
     }
@@ -43,6 +61,8 @@ private struct TerminalSurface: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let input = scroll.documentView as? InputView else { return }
         input.send = send
+        input.onPaste = paste
+        input.onDrop = drop
         if input.string != text {
             let followingOutput = scroll.documentVisibleRect.maxY >= input.bounds.maxY - 2
             input.string = text
@@ -52,6 +72,8 @@ private struct TerminalSurface: NSViewRepresentable {
 
     private final class InputView: NSTextView {
         var send: ((String) -> Void)?
+        var onPaste: (() -> Void)?
+        var onDrop: (([URL]) -> Bool)?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -60,7 +82,7 @@ private struct TerminalSurface: NSViewRepresentable {
 
         override func keyDown(with event: NSEvent) {
             if event.modifierFlags.contains(.command) {
-                super.keyDown(with: event)
+                if !performKeyEquivalent(with: event) { super.keyDown(with: event) }
                 return
             }
             let input: String? = switch event.keyCode {
@@ -77,6 +99,47 @@ private struct TerminalSurface: NSViewRepresentable {
             default: event.characters
             }
             if let input, !input.isEmpty { send?(input) }
+        }
+
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            let shortcutModifiers: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
+            if window?.firstResponder === self,
+               event.modifierFlags.intersection(shortcutModifiers) == .command,
+               event.charactersIgnoringModifiers?.lowercased() == "v" {
+                paste(nil)
+                return true
+            }
+            return super.performKeyEquivalent(with: event)
+        }
+
+        override func paste(_ sender: Any?) {
+            onPaste?()
+        }
+
+        override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+            if item.action == #selector(paste(_:)) { return onPaste != nil }
+            return super.validateUserInterfaceItem(item)
+        }
+
+        override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+            draggingUpdated(sender)
+        }
+
+        override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+            guard sender.draggingSourceOperationMask.contains(.copy),
+                  sender.draggingPasteboard.types?.contains(.fileURL) == true else { return [] }
+            return .copy
+        }
+
+        override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+            draggingUpdated(sender) == .copy
+        }
+
+        override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+            guard let files = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self],
+                    options: [.urlReadingFileURLsOnly: true]) as? [URL], !files.isEmpty else { return false }
+            window?.makeFirstResponder(self)
+            return onDrop?(files) == true
         }
     }
 }
