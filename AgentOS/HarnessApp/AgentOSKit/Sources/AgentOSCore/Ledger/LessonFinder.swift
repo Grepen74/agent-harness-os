@@ -110,6 +110,23 @@ public enum LessonFinder {
         }.sorted { $0.key < $1.key }
     }
 
+    /// Attaches the matching problem text, not other findings or questions from the same event.
+    public static func evidence(for groups: [LessonGroup], in records: [RecordedEvent]) -> [LessonGroupEvidence] {
+        let exampleIDs = Set(groups.flatMap { $0.examples.map(\.eventID) })
+        let examples = Dictionary(records.lazy.filter { exampleIDs.contains($0.event.id) }.map { ($0.event.id, $0) },
+                                  uniquingKeysWith: { first, _ in first })
+        return groups.map { group in
+            let evidence = group.examples.compactMap { example -> LessonGroupEvidence.Example? in
+                guard let record = examples[example.eventID],
+                      let problem = problems(in: record.event.kind).first(where: { $0.identity.key == group.key })
+                else { return nil }
+                return .init(ledgerPosition: record.position, text: problem.text)
+            }
+            return .init(key: group.key, kind: group.kind.rawValue, count: group.count,
+                         tickets: group.tickets, examples: evidence)
+        }
+    }
+
     private struct NodeRun: Hashable {
         let node: NodeID
         let run: RunID
