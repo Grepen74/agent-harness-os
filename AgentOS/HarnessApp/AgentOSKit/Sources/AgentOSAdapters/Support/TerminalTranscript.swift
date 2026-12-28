@@ -11,6 +11,8 @@ struct TerminalTranscript {
     private var line: [Unicode.Scalar] = []
     private var column = 0
     var expectedAgentExit: [UInt8]?
+    /// Whether the running program asked for pasted text to be marked (DEC private mode 2004).
+    private(set) var bracketedPaste = false
 
     var text: String { history + String(String.UnicodeScalarView(line)) }
 
@@ -99,6 +101,10 @@ struct TerminalTranscript {
         case "C": column = min(column + amount, 16_384)
         case "D": column = max(column - amount, 0)
         case "G": column = amount - 1
+        case "h", "l":
+            if parameters.hasPrefix("?"), parameters.dropFirst().split(separator: ";").contains("2004") {
+                bracketedPaste = command == "h"
+            }
         case "K":
             switch parameters {
             case "", "0":
