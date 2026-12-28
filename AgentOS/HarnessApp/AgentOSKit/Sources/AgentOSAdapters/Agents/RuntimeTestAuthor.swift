@@ -141,13 +141,13 @@ public struct RuntimeTestAuthor: TestAuthor, RuntimeRole {
             : "check that each failing test fails because the work item isn't built yet"
         // Set when earlier work came back: an implementer's broken-test report, compiler errors or a failed attempt.
         let feedback = task.previousFailure.map {
-            "\n\nEarlier work on this item ran into the problem below. If \(feature ? task.testArea : task.testFolder + "/") already holds your " +
+            let instructions = "\n\nEarlier work on this item ran into the problem below. If \(feature ? task.testArea : task.testFolder + "/") already holds your " +
             "earlier tests, they are the ones it is about: edit them there rather than starting over. If it lies " +
             "in the acceptance tests, fix it with the smallest change that does, and leave the rest of the tests " +
             "as they are: every line you rewrite risks a new mistake. A report may name several tests: fix each " +
             "one, and where the cause is shared (a fixture or helper that relies on behaviour this item changes), " +
             "check the other tests using it too. Run them again before finishing:\n\($0)"
-                + earlierBrokenTests(task.earlierBrokenTests)
+            return instructions + earlierBrokenTests(task.earlierBrokenTests)
                 + earlierRounds(task.earlierTestReviews)
         } ?? ""
         let draftFiles = task.unfinishedWork.prefix(40).joined(separator: ", ") + (task.unfinishedWork.count > 40 ? ", …" : "")

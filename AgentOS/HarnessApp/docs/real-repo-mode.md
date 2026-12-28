@@ -31,6 +31,18 @@ requests, and several repos forming one system are planned (phases 8, 9 and 10).
 6. Proven work lands on the local requirement branch **`agentos/<ticket key>`**, for example `agentos/GH-12`.
    You review, merge and push it yourself. Nothing is pushed automatically.
 
+## Terminal tab
+
+The right inspector's **Terminal** tab opens your login shell (`$SHELL`, or `/bin/zsh` if unset) in the
+repository folder. Switching inspector tabs keeps the shell and its output. Closing the repository
+window ends the shell and its child processes.
+
+After an app restart, the first time you open **Terminal** for a repository, the shell automatically
+resumes its saved coding agent, for example with `claude --continue` or `copilot --resume <id>`.
+With no saved launch, it just shows the shell prompt. Switching away and back does not run the
+command again. Quit the agent inside the terminal to clear the saved launch, so the next app
+restart opens a plain shell. Closing the window or the app does not clear it.
+
 ## Process inspector
 
 The repository window's **Process** tab sits beside Readiness, Policy and Ledger. It draws the
