@@ -101,6 +101,9 @@ public struct LedgerPane: View {
                                 Text(record.event.kind.summary)
                                     .font(.body)
                                     .fixedSize(horizontal: false, vertical: true)
+                            } else if case .leafTierRecorded = record.event.kind {
+                                Text(record.event.kind.summary)
+                                    .fixedSize(horizontal: false, vertical: true)
                             } else {
                                 Text(record.event.kind.summary)
                                     .lineLimit(2)

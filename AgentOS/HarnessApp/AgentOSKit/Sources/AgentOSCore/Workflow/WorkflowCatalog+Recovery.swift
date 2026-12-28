@@ -43,6 +43,12 @@ extension WorkflowCatalog {
                   when: [.signal(.replan), .fact(.isRoot), .fact(.noBuildingInSubtree),
                          .fact(.nodeIdle), .fact(.ticketReady)],
                   actor: .person, effects: [.clearGates, .resetAttempts]),
+            .init(from: .resumeWork, to: .resumeWork,
+                  reason: "A person sets the leaf's tier without changing its stage; after writing starts, the new tier waits for retest",
+                  guardCondition: .allOf([
+                    .predicate(.fact(.isLeaf)), .predicate(.fact(.notLanded)),
+                    .anyOf([HarnessCommand.tierLow, .tierMedium, .tierHigh].map { .predicate(.signal($0)) }),
+                  ]), actor: .person),
         ])
     }
 }

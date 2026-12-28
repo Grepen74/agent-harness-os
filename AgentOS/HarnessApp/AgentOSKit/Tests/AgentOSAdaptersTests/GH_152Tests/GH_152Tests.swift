@@ -65,7 +65,7 @@ import AgentOSTestSupport
     }
 
     @Test
-    func verifierRunsHaveNoConfigurationRecord() async throws {
+    func leafVerifierRunsHaveConfigurationRecords() async throws {
         let fixture = try Fixture(role: .verifier)
         defer { fixture.removeFiles() }
         try await fixture.seedAndRun()
@@ -77,7 +77,12 @@ import AgentOSTestSupport
         }
         try #require(!runs.isEmpty, "The fixture must actually run verification.")
         #expect(runs.allSatisfy { Self.hasFinished(records, run: $0) })
-        #expect(Self.configurations(in: records).isEmpty)
+        for run in runs {
+            let configuration = try Self.configuration(in: records, run: run)
+            #expect(configuration.parts.role == .verifier)
+            #expect(configuration.parts.pipelineVariant == "relay")
+            try Self.expectFingerprint(configuration)
+        }
         #expect(await fixture.agents.calls == 0)
     }
 

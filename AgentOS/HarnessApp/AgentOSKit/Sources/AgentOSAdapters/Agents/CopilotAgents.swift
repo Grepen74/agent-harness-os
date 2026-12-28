@@ -487,17 +487,27 @@ public struct CopilotDecomposer: Decomposer {
         \(existingComponents.isEmpty ? "(none known)" : existingComponents.joined(separator: ", ")). \
         \(request.codebase == nil ? "" : "Read the code where it helps you split the work or reuse what exists. ")\
         For each leaf, predict the repository-relative paths (files or directory prefixes) it expects to change \
-        in "predictedPaths". Do not use absolute paths or ".." path components. \
+        in "predictedPaths". End directory prefixes with "/". Do not use absolute paths or ".." path components. \
         Do not create or modify any files.
+
+        Estimate three independent risk signals for every child, including a single item:
+        - filesTouched: low for one file; medium for 2–5 files in one component; \
+        high for more than 5 files or several components. A directory prefix or glob within one component is medium.
+        - newContract: low for no new dependency, contract or public API; \
+        at least medium for any new dependency, contract or public API.
+        - designAmbiguity: low for no design ambiguity; medium for one real choice; high for open questions.
 
         Respond with ONLY a JSON object (no prose, no code fences):
         {"questions": [string or {"question": string, "suggestion": string}], "assumptions": [string], \
         "children": [{"title": string, "acceptanceCriteria": [string], \
-        "touches": [component names], "predictedPaths": [repository-relative files or directory prefixes], \
+        "touches": [component names or configured component paths], \
+        "predictedPaths": [repository-relative files or directory prefixes], \
         "affectedTests": [existing test names or repository-relative test files deliberately changed, else []], \
         "dependsOn": [keys from the external dependencies list that this leaf needs, else []], \
         "after": [numbers (1-based) of earlier children in this list that must land before this one is built, else []], \
-        "integration": boolean (true for an integration child, else false)}]}
+        "integration": boolean (true for an integration child, else false), \
+        "tierSignals": {"filesTouched": "low"|"medium"|"high", "newContract": "low"|"medium"|"high", \
+        "designAmbiguity": "low"|"medium"|"high"}}]}
         List children in the order they can land. Use "after" when a child can't be built or pass its tests \
         without an earlier child's work, e.g. because it uses an API, test setup or migration that child adds; \
         children without "after" are built at the same time.

@@ -121,7 +121,7 @@
           "description": "Array of signal-token strings, such as go or harness:go; multiple tokens allowed.",
           "items": {
             "type": "string",
-            "pattern": "^(harness:)?(preview|breakdown|build|go|retry|retest|replan|update-test)$"
+            "pattern": "^(harness:)?(preview|breakdown|build|go|retry|retest|replan|update-test|tier-low|tier-medium|tier-high)$"
           }
         }
       }
@@ -323,9 +323,31 @@
           "description": "Exact reviewer model identifier."
         }
       }
+    },
+    "tiers": {
+      "type": ["object", "null"],
+      "description": "Object configuring leaf tier floors and pipelines.",
+      "additionalProperties": false,
+      "properties": {
+        "floors": {
+          "type": ["object", "null"],
+          "description": "Map from repository-relative path globs to the minimum leaf tier. Floors may raise, never lower, the estimated tier.",
+          "additionalProperties": { "$ref": "#/$defs/leafTier" }
+        },
+        "pipeline": {
+          "type": ["object", "null"],
+          "description": "Map from leaf tier to pipeline. With this map, omitted tiers use relay; without it, leaves use agents.pipeline. Single-owner needs the harness to allow it.",
+          "propertyNames": { "$ref": "#/$defs/leafTier" },
+          "additionalProperties": { "type": "string", "enum": ["relay", "single-owner"] }
+        }
+      }
     }
   },
   "$defs": {
+    "leafTier": {
+      "type": "string",
+      "enum": ["low", "medium", "high"]
+    },
     "reasoningEffort": {
       "type": ["string", "null"],
       "enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max", null]

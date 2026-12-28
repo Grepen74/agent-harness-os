@@ -275,36 +275,6 @@ public struct Breakdown: Sendable {
     }
 }
 
-/// A proposed child, before it becomes a Work Node.
-public struct ChildProposal: Codable, Sendable {
-    public var title: String
-    public var acceptanceCriteria: [String]
-    /// Components it expects to change (the touch set, doc 08 §1).
-    public var touches: [String]?
-    /// Repository-relative files or directory prefixes this leaf expects to change.
-    public var predictedPaths: [String]?
-    /// Existing test names or repository-relative test files whose expectations this child deliberately changes.
-    public var affectedTests: [String]?
-    public var dependsOn: [String]?
-    /// 1-based positions of earlier children in the same breakdown that must land before this one is built.
-    public var after: [Int]?
-    /// Tests observations that require multiple siblings working together.
-    public var integration: Bool?
-
-    public init(title: String, acceptanceCriteria: [String], touches: [String]? = nil, dependsOn: [String]? = nil,
-                after: [Int]? = nil, predictedPaths: [String]? = nil, affectedTests: [String]? = nil,
-                integration: Bool? = nil) {
-        self.title = title
-        self.acceptanceCriteria = acceptanceCriteria
-        self.touches = touches
-        self.predictedPaths = predictedPaths
-        self.affectedTests = affectedTests
-        self.dependsOn = dependsOn
-        self.after = after
-        self.integration = integration
-    }
-}
-
 public struct AgentFailure: Error, CustomStringConvertible {
     public let description: String
     /// The agent ran out of time, rather than failing.
