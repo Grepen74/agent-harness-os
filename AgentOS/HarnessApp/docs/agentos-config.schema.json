@@ -233,6 +233,11 @@
           "description": "Relay or single-owner. A repo can require relay but cannot enable single-owner on its own.",
           "enum": ["relay", "single-owner", null]
         },
+        "runtime": {
+          "type": ["string", "null"],
+          "description": "Agent runtime for every role. Only copilot is supported; any other value blocks readiness.",
+          "enum": ["copilot", null]
+        },
         "guard": {
           "type": ["string", "null"],
           "description": "Agent guard mode: off, warn, or enforce. Choose the same or a stricter mode.",
