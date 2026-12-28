@@ -20,6 +20,7 @@ public struct Preview: Sendable, Hashable {
     public let number: Int
     public let specHash: String
     public let proposal: [NodeSpec]
+    var tierSignals: [LeafTierSignals] = []
     public var breakdownWarnings: [BreakdownFinding] = []
     /// When it was recorded: answers given later weren't used by it.
     public var recordedAt: Date?
@@ -92,6 +93,10 @@ public struct NodeState: Sendable, Identifiable {
     public var links: [TypedLink] = []
     public var children: [NodeID] = []
     public var recordedTests: AcceptanceTestRecord?
+    public fileprivate(set) var leafTier: LeafTierRecord?
+    // The latest requested tier can differ from the one driving the work until a retest is accepted.
+    fileprivate(set) var effectiveLeafTier: LeafTier?
+    fileprivate var hasStartedLeafWriter = false
     fileprivate var chosenLeafTestLayout: LeafTestLayout?
     fileprivate var hasStartedTestAuthor = false
     /// Older nodes without a layout event keep the historical ticket layout.
@@ -198,6 +203,13 @@ public struct WorkingState: Sendable {
     /// Previews running now, by ticket.
     public private(set) var runningPreviews: [String: RunningPreview] = [:]
     public private(set) var runConfigurations: [RunID: RecordedRunConfiguration] = [:]
+    private var nodeRunConfigurations: [NodeID: [RunID: RecordedRunConfiguration]] = [:]
+
+    /// A landing batch shares a verifier run ID, but each leaf has its own configuration.
+    public func runConfiguration(for run: RunID, on node: NodeID) -> RecordedRunConfiguration? {
+        nodeRunConfigurations[node]?[run]
+    }
+
     public private(set) var benchmarkSession: BenchmarkSessionContext?
     public private(set) var benchmarkApprovals: [BenchmarkApproval] = []
     public private(set) var ticketDescriptions: [String: TicketDescription] = [:]
@@ -379,7 +391,9 @@ public struct WorkingState: Sendable {
 
         switch event.kind {
         case .runConfigurationRecorded(let run, let fingerprint, let parts):
-            runConfigurations[run] = RecordedRunConfiguration(fingerprint: fingerprint, parts: parts)
+            let configuration = RecordedRunConfiguration(fingerprint: fingerprint, parts: parts)
+            runConfigurations[run] = configuration
+            if let node = event.node { nodeRunConfigurations[node, default: [:]][run] = configuration }
         case .breakdownChecked(let ticket, let check):
             pendingBreakdownWarnings[ticket] = check.findings
         case .ticketDescriptionObserved(let ticket, let description):
@@ -388,6 +402,8 @@ public struct WorkingState: Sendable {
             previews[ticket] = Preview(number: number, specHash: specHash, proposal: proposal,
                                       breakdownWarnings: pendingBreakdownWarnings.removeValue(forKey: ticket) ?? [],
                                       recordedAt: event.at)
+        case .previewTierSignalsRecorded(let ticket, let number, let signals):
+            if previews[ticket]?.number == number { previews[ticket]?.tierSignals = signals }
         case .previewStarted(let ticket, let node, let run):
             runningPreviews[ticket] = RunningPreview(ticket: ticket, node: node, run: run, since: event.at)
         case .previewFinished(let ticket, let run, _):
@@ -446,6 +462,9 @@ public struct WorkingState: Sendable {
             node.spec.kind = .leaf
             node.spec.touches = touches
             node.spec.predictedPaths = predictedPaths ?? []
+        case .leafTierRecorded(let tier, let signals, let source):
+            node.leafTier = LeafTierRecord(tier: tier, signals: signals, source: source)
+            if source != .person || !node.hasStartedLeafWriter { node.effectiveLeafTier = tier }
         case .gateOpened(let gate): node.gates.insert(gate)
         case .phaseChanged(let phase):
             node.phase = phase
@@ -597,6 +616,7 @@ public struct WorkingState: Sendable {
                     && node.requirementVerificationStarted)
             if role != .verifier { node.startedAgentRuns.insert(run) }
             if role.countsTowardLeafRunBudget { node.agentRunsSinceHuman += 1 }
+            if role == .testAuthor || role == .owner { node.hasStartedLeafWriter = true }
             // The new run took the draft over: it keeps its own if it fails too.
             if role == .testAuthor {
                 node.testDraft = nil
@@ -661,6 +681,11 @@ public struct WorkingState: Sendable {
         case .signalAccepted(_, .retest, _):
             node.testDraft = nil
             node.recordedTests = nil
+            if node.leafTier?.source == .person, node.leafTier?.tier != node.effectiveLeafTier {
+                node.effectiveLeafTier = node.leafTier?.tier
+                // The new pipeline starts from scratch, not from tests locked by the old writer.
+                node.testsDigest = nil
+            }
         case .assumptionsReported(let role, let assumptions): node.assumptions[role] = assumptions.isEmpty ? nil : assumptions
         case .suggestionsReported(let role, let questions):
             node.suggestedAnswers[role] = questions.isEmpty ? nil : SuggestedAnswers(questions: questions, reportedAt: event.at)

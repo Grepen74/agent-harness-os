@@ -1,8 +1,9 @@
 import Foundation
 
 extension Reconciler {
-    func agentConfiguration(_ run: RunID, role: AgentRole, settings: AgentRunSettings?) throws -> [EventKind] {
-        guard role != .verifier || benchmarkPerson != nil else { return [] }
+    func agentConfiguration(_ run: RunID, role: AgentRole, settings: AgentRunSettings?,
+                            node: NodeState? = nil) throws -> [EventKind] {
+        let tier = node?.spec.kind == .leaf ? node?.effectiveLeafTier : nil
         let policyJSON: String
         if let supplied = effectivePolicyJSON {
             let object = try JSONSerialization.jsonObject(with: Data(supplied.utf8))
@@ -15,7 +16,7 @@ extension Reconciler {
             harnessBuild: harnessBuild, effectivePolicyJSON: policyJSON, role: role,
             model: settings?.model ?? "unknown", effort: settings?.effort ?? "unknown",
             agentRuntimeName: agentRuntimeName, agentRuntimeVersion: agentRuntimeVersion,
-            pipelineVariant: policy.pipeline.rawValue)
+            pipelineVariant: pipeline(for: node).rawValue, tier: tier)
         return [.runConfigurationRecorded(run: run, fingerprint: Hashing.sha256(Hashing.canonicalJSON(parts)), parts: parts)]
     }
 }

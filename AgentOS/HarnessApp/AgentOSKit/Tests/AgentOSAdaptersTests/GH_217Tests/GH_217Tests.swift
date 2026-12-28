@@ -87,7 +87,7 @@ import Testing
         (.singleOwner, .relay, "relay"),
         (.singleOwner, nil, "single-owner"),
     ], [false, true])
-    func verifierRunsRecordConfigurationOnlyDuringBenchmarks(
+    func leafVerifierRunsRecordConfigurationWithOrWithoutABenchmark(
         choice: (LeafPipeline, LeafPipeline?, String), benchmark: Bool
     ) async throws {
         let (harness, repo, expected) = choice
@@ -98,14 +98,7 @@ import Testing
         try #require(!runs.isEmpty, "Verification must actually run in both modes.")
         try #require(await fixture.agents.checkCalls > 0, "The verifier must reach the check runner.")
         let state = await fixture.ledger.workingState()
-        if benchmark {
-            _ = try Self.expectConfiguration(for: .verifier, in: records, state: state, expected: expected)
-        } else {
-            for run in runs {
-                #expect(state.runConfigurations[run] == nil)
-            }
-            #expect(!state.runConfigurations.values.contains { $0.parts.role == .verifier })
-        }
+        _ = try Self.expectConfiguration(for: .verifier, in: records, state: state, expected: expected)
     }
 
     @Test

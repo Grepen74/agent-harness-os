@@ -148,6 +148,7 @@ public struct EffectivePolicy: Sendable, Equatable {
         result.overrideHarness = harness
         result.repoDisabledTokens = repo?.signals?.disable ?? []
         result.resolveLeafTestLayout(repo?.leafTests?.layout)
+        result.resolveTierFloors(repo?.tiers?.floors ?? [:])
 
         func refuse(_ title: String, _ detail: String) {
             result.problems.append(Finding(check: "config.policy", severity: .blocker, title: title, detail: detail,
@@ -299,6 +300,8 @@ public struct EffectivePolicy: Sendable, Equatable {
         }
         result.settings.append(EffectiveSetting(name: "Pipeline", value: result.policy.pipeline.rawValue,
                                                 source: pipelineSource, note: pipelineNote))
+        result.resolveTierPipelines(repo?.tiers?.pipeline,
+                                    harness: harness.pipeline, globalSource: pipelineSource)
 
         // Signals: the repo may only switch off what the harness offers.
         var signals = harness.offeredSignals

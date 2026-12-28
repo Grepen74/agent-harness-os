@@ -15,7 +15,7 @@ extension Reconciler {
             await tracker.comment(on: node.ticket, reason)
             return "\(node.displayName) has no owner agent"
         }
-        guard leafReviewer != nil else {
+        guard leafReviewer(for: node) != nil else {
             let reason = "The single-owner pipeline has no independent reviewer. Assign a reviewer or select relay, then add harness:retry."
             try await write(node.id, by: .reconciler, [.flagSet(.escalated, reason: reason)], expecting: node.version)
             await tracker.comment(on: node.ticket, reason)
@@ -25,7 +25,7 @@ extension Reconciler {
         let run = Self.newRunID()
         let author = Participant.agent(run: run, role: .owner)
         let layout: [EventKind] = node.needsLeafTestLayoutChoice ? [.leafTestLayoutChosen(layout: policy.leafTestLayout)] : []
-        try await write(node.id, by: .reconciler, layout + agentRunStarted(run, .owner) + [.phaseChanged(to: .building)],
+        try await write(node.id, by: .reconciler, layout + agentRunStarted(run, .owner, node: node) + [.phaseChanged(to: .building)],
                         expecting: node.version)
         let current = await ledger.workingState().nodes[node.id] ?? node
         let locked = current.testsDigest != nil
@@ -117,7 +117,7 @@ extension Reconciler {
             }
             // Unlike in relay, the implementation exists: no diagnostics are expected for missing APIs.
             try await workspace.prepareBuild(in: directory)
-            let preflight = await acceptanceTestPreflight.compileTests(
+            let preflight = await ownerAcceptanceTestPreflight.compileTests(
                 in: directory, testFolder: folder, testFiles: own, expectedAPI: [])
             try Task.checkCancellation()
             let checkResults: [CheckResult]

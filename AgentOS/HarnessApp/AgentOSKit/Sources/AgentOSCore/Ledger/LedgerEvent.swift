@@ -51,6 +51,7 @@ public enum EventKind: Codable, Sendable {
     case ticketDescriptionObserved(ticket: String, description: TicketDescription)
     /// A dry-run breakdown. Nothing is created; accepting it later creates exactly this.
     case previewRecorded(ticket: String, number: Int, specHash: String, proposal: [NodeSpec])
+    case previewTierSignalsRecorded(ticket: String, number: Int, signals: [LeafTierSignals])
     /// A preview's decomposer started; it runs in the background and claims nothing. `node` is the ID the
     /// ticket's node would get, which names the run's log.
     case previewStarted(ticket: String, node: NodeID, run: RunID)
@@ -64,6 +65,7 @@ public enum EventKind: Codable, Sendable {
     case linkAdded(TypedLink)
     /// The leaf check (doc 02 §4) found the node small enough to build as it is: no children.
     case becameLeaf(touches: [String], predictedPaths: [String]? = nil)
+    case leafTierRecorded(tier: LeafTier, signals: LeafTierSignals, source: LeafTierSource)
     /// `harness:replan`: the node takes `spec` (re-read from its ticket) and starts over as just adopted, without
     /// gates. Its children wait, paused, for its next breakdown (`breakdownRevised`).
     case replanned(spec: NodeSpec)
@@ -290,6 +292,7 @@ extension EventKind {
         case .ticketDescriptionObserved(let ticket, let description):
             description.attentionReason(ticket: ticket) ?? "\(ticket): recorded the accepted description"
         case .previewRecorded(let ticket, let number, _, let proposal): "preview #\(number) of \(ticket): \(proposal.count) nodes"
+        case .previewTierSignalsRecorded(let ticket, let number, _): "tier signals estimated for preview #\(number) of \(ticket)"
         case .previewStarted(let ticket, _, let run): "preview of \(ticket) started (\(run))"
         case .previewFinished(let ticket, let run, let outcome): "preview of \(ticket) (\(run)) finished: \(outcome)"
         case .breakdownChecked(let ticket, let check):
@@ -300,6 +303,8 @@ extension EventKind {
         case .nodeCreated(let spec, let ticket): "created \(spec.kind.rawValue) \(spec.id) (\(ticket)): \(spec.title)"
         case .linkAdded(let link): "link \(link.from) \(link.type.rawValue) \(link.to)"
         case .becameLeaf(let touches, _): "leaf check passed: built as one leaf (touches \(touches.joined(separator: ", ")))"
+        case .leafTierRecorded(let tier, let signals, let source):
+            "tier \(tier.rawValue) (\(source.rawValue)): \(signals.summary)"
         case .replanned: "replanned from the ticket; its children wait for the next breakdown"
         case .breakdownRevised(let kept, let dropped):
             "new breakdown compared with the old one: kept \(kept.isEmpty ? "none" : kept.map(\.id).joined(separator: ", ")), "
