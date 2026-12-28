@@ -114,6 +114,14 @@ and lists its findings: blockers must be fixed before agents may work there, war
 - To open a repo straight from Xcode, add `-openRepository <path>` to the scheme's launch arguments.
 - The same scan runs in the terminal: `cd AgentOSKit && swift run agentos scan <path>`.
 
+Before merging a config change, run `agentos scan <repo> --config <file>` in a CI job or pre-merge
+script (use `swift run agentos scan <repo> --config <file>` from `AgentOSKit` if needed). This checks
+the file instead of the committed config without recording anything. The output names the settings
+used: the app's saved settings when readable, or built-in harness defaults otherwise.
+The baseline finding is info only (`Baseline not checked for a trial config`); run
+`agentos baseline <repo path> --config <file>` separately to try the configured checks.
+The scan exits 1 if any finding is a blocker, or 0 otherwise.
+
 The **Policy** pane shows what applies to the repo: the harness's limits from **Settings** (⌘,), tightened
 by the repo's `.agentos/config.json`, each value with its source. The config says how to build and test.
 **Pipeline** defaults to `relay` in Settings, where you can select `single-owner` instead. If the repo
@@ -129,6 +137,21 @@ checkout. Check it, commit it on `main` yourself, then **Rescan** (toolbar, ⌘R
 and policy: no restart needed, and agents continue with the new config after the round under way. The harness reads the config only from
 `main`. It writes into your checkout only when you ask it to, never commits, and agents never edit the files
 that steer the harness (the config, AGENTS.md, CONTRIBUTING, CODEOWNERS): otherwise they could raise their own limits.
+
+For editor help, add a top-level `"$schema"` pointing to
+[`agentos-config.schema.json`](docs/agentos-config.schema.json). For example, an abbreviated config
+for this repository looks like:
+
+```json
+{
+  "$schema": "../AgentOS/HarnessApp/docs/agentos-config.schema.json",
+  "test": { "command": "cd AgentOS/HarnessApp/AgentOSKit && swift test --build-system native" }
+}
+```
+
+From another repository, use the path to a local copy or a URL for the schema. VS Code uses it to
+suggest keys and allowed values and flag invalid entries as you type. AgentOS ignores this key; see
+the [repo config reference](docs/real-repo-mode.md#repo-config-reference) for harness-specific rules.
 
 **Leaf acceptance-test layout** in the Policy pane shows the effective `leafTests.layout` and its source.
 In `.agentos/config.json`, `"ticket"` and `"feature"` are accepted; omission uses the harness default

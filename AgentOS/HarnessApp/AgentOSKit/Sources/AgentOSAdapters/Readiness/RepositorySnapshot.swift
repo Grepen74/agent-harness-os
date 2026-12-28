@@ -9,6 +9,7 @@ public struct RepositorySnapshot: Sendable {
     var files: [String]
     /// Contents of the files in `interestingPaths(of:)`.
     var contents: [String: String] = [:]
+    var trialConfig: TrialScanConfig?
     /// Detected Copilot CLI version, if available.
     public var copilotVersion: String?
     /// Line counts of tracked source files (`sourcePatterns`), vendored folders left out.
@@ -86,6 +87,12 @@ public struct RepositorySnapshot: Sendable {
     func paths(named name: String) -> [String] {
         contents.keys.filter { ($0 as NSString).lastPathComponent == name }.sorted()
     }
+}
+
+struct TrialScanConfig: Sendable {
+    let file: URL
+    let contents: Result<String, any Error>
+    let baselineSuggestion: String
 }
 
 extension String {

@@ -120,14 +120,19 @@ public struct ReadinessScanner: Sendable {
     }
 
     func scan(_ location: RepositoryLocation, harness: HarnessSettings, baseline: Baseline? = nil,
-              benchmark: Bool) async -> ScannedRepository {
+              benchmark: Bool, trialConfig: TrialScanConfig? = nil, inspectWorkingCopy: Bool = true) async -> ScannedRepository {
         let (root, branch) = (location.root, location.branch)
         var snapshot = RepositorySnapshot(branch: branch, commit: location.commit, files: await trackedFiles(on: branch, in: root))
+        snapshot.trialConfig = trialConfig
         if let executable = CopilotCLI.locate() {
             snapshot.copilotVersion = await CopilotRuntimeVersion.detect(executable: executable, in: root)
         }
-        for path in RepositorySnapshot.interestingPaths(of: snapshot.files) {
+        for path in RepositorySnapshot.interestingPaths(of: snapshot.files) where trialConfig == nil || path != RepoConfig.path {
             snapshot.contents[path] = await git(["show", "\(branch):\(path)"], in: root, trim: false)
+        }
+        if let trialConfig {
+            if !snapshot.files.contains(RepoConfig.path) { snapshot.files.append(RepoConfig.path) }
+            if case .success(let text) = trialConfig.contents { snapshot.contents[RepoConfig.path] = text }
         }
         let lines = await git(["grep", "-c", "-z", "-I", "", branch, "--"] + RepositorySnapshot.sourcePatterns, in: root, trim: false)
         snapshot.sourceLines = RepositorySnapshot.lineCounts(fromGitGrep: lines ?? "", branch: branch)
@@ -143,10 +148,12 @@ public struct ReadinessScanner: Sendable {
            let seconds = entry.split(separator: "{").last?.dropLast().description, let time = TimeInterval(seconds) {
             snapshot.lastFetched = Date(timeIntervalSince1970: time)
         }
-        // --no-optional-locks: don't even refresh the index.
-        snapshot.uncommittedChanges = (await git(["--no-optional-locks", "status", "--porcelain"], in: root) ?? "")
-            .split(separator: "\n").count
-        snapshot.checkoutConfig = try? String(contentsOf: RepoConfigFile.url(in: root), encoding: .utf8)
+        if inspectWorkingCopy {
+            // --no-optional-locks: don't even refresh the index.
+            snapshot.uncommittedChanges = (await git(["--no-optional-locks", "status", "--porcelain"], in: root) ?? "")
+                .split(separator: "\n").count
+            snapshot.checkoutConfig = try? String(contentsOf: RepoConfigFile.url(in: root), encoding: .utf8)
+        }
         // Only ask for simulators when something will need one: it takes a moment.
         let mentionsSimulator = snapshot.contents.contains { $0.key.hasPrefix(".agentos/") && $0.value.contains("Simulator") }
             || snapshot.contents.values.contains { $0.contains("iphoneos") || $0.contains("platform: iOS") }

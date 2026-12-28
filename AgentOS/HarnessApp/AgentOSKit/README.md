@@ -18,11 +18,16 @@ harness can run on a real repo by swapping adapters, without touching the reconc
 ```bash
 swift run agentos demo [--agents scripted|copilot] [--dir <path>] [--keep]
 swift run agentos tree|verify --dir <path>
-swift run agentos scan <repo path>   # readiness scan of a real repo; exits 1 while there are blockers
+swift run agentos scan <repo path> [--config <file>]
 swift run agentos baseline <repo path> [--config <file>]   # the repo's checks on main; --config tries one, unrecorded
 swift run agentos work <repo path> [--ticket <title> --criterion <text> --go]   # Copilot agents on the local tracker; lands on agentos/main
 swift test --build-system native
 ```
+
+`scan` reads the config committed on the default branch unless you supply `--config <file>` to
+check a draft before merging. A trial scan records nothing and reports the baseline as info only:
+`Baseline not checked for a trial config`. Use `agentos baseline <repo path> --config <file>` to run
+the draft's checks. The scan exits 1 if any finding is a blocker, or 0 otherwise.
 
 The demo exits with 0 only if the epic is proven, a merge conflict was reworked, the contradicting
 requirement was escalated and the ledger chain is intact. It uses a temporary folder unless you pass `--dir`.
