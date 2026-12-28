@@ -31,3 +31,6 @@ Open `AgentOSHarness.xcodeproj` there to run the app, or run `swift run agentos 
 The same app also opens real repos: a readiness scan, policy layers, a baseline on `main`, and Copilot agents
 that land proven work on local `agentos/<ticket key>` requirement branches ([design](AgentOS/HarnessApp/docs/real-repo-mode.md)).
 The repository window's **Terminal** tab opens an interactive shell in the repository folder.
+After an app restart, the first visit to **Terminal** resumes the repository's saved Claude Code
+or Copilot CLI launch, if there is one. Quit the agent inside the terminal to clear that saved
+launch; the next restart opens a plain shell.

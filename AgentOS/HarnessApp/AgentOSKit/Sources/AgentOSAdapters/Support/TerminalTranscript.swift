@@ -1,7 +1,7 @@
 /// Scrollback for a line-oriented terminal, including the shell's prompt redraws.
 struct TerminalTranscript {
     private enum Escape {
-        case none, start, csi, osc, oscEnd
+        case none, start, csi, osc(Int?), oscEnd
     }
 
     private var escape = Escape.none
@@ -10,10 +10,13 @@ struct TerminalTranscript {
     private var history = ""
     private var line: [Unicode.Scalar] = []
     private var column = 0
+    var expectedAgentExit: [UInt8]?
 
     var text: String { history + String(String.UnicodeScalarView(line)) }
 
-    mutating func append(_ bytes: ArraySlice<UInt8>) {
+    @discardableResult
+    mutating func append(_ bytes: ArraySlice<UInt8>) -> Bool {
+        let expectedExit = expectedAgentExit
         pendingUTF8.append(contentsOf: bytes)
         var end = pendingUTF8.count
         if let lead = pendingUTF8.suffix(4).lastIndex(where: { $0 & 0xC0 != 0x80 }) {
@@ -27,6 +30,7 @@ struct TerminalTranscript {
         if history.utf8.count > 240_000 {
             history = String(decoding: history.utf8.suffix(200_000).drop(while: { $0 & 0xC0 == 0x80 }), as: UTF8.self)
         }
+        return expectedExit != nil && expectedAgentExit == nil
     }
 
     private mutating func consume(_ scalar: Unicode.Scalar) {
@@ -34,7 +38,7 @@ struct TerminalTranscript {
         case .start:
             escape = switch scalar {
             case "[": .csi
-            case "]": .osc
+            case "]": .osc(0)
             default: .none
             }
         case .csi:
@@ -45,10 +49,21 @@ struct TerminalTranscript {
             } else if parameters.utf8.count < 64 {
                 parameters.unicodeScalars.append(scalar)
             }
-        case .osc:
-            if scalar == "\u{7}" { escape = .none }
-            if scalar == "\u{1B}" { escape = .oscEnd }
-        case .oscEnd: escape = scalar == "\\" ? .none : .osc
+        case let .osc(matched):
+            if scalar == "\u{7}" {
+                if let expected = expectedAgentExit, matched == expected.count {
+                    expectedAgentExit = nil
+                }
+                escape = .none
+            } else if scalar == "\u{1B}" {
+                escape = .oscEnd
+            } else if let matched, let expected = expectedAgentExit, matched < expected.count,
+                      scalar.value == expected[matched] {
+                escape = .osc(matched + 1)
+            } else {
+                escape = .osc(nil)
+            }
+        case .oscEnd: escape = scalar == "\\" ? .none : .osc(nil)
         case .none:
             switch scalar {
             case "\u{1B}": escape = .start

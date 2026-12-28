@@ -5,10 +5,14 @@ import Foundation
 import Observation
 
 @MainActor @Observable
-public final class RepositoryTerminalSession: RepositoryTerminal {
+public final class RepositoryTerminalSession: RepositoryTerminal, TerminalSessionDriving {
     private let repository: URL
     private let environment: [String: String]
+    @ObservationIgnored private let storageDirectory: URL
+    @ObservationIgnored private lazy var restore = TerminalRestoreController(
+        repository: repository, launchStore: TerminalAgentLaunchStore(directory: storageDirectory), terminal: self)
     @ObservationIgnored private let agentMonitor: TerminalAgentProcessMonitor
+    @ObservationIgnored private var restoredAgentExit: (@MainActor () -> Void)?
     @ObservationIgnored private var child: TerminalChild?
     @ObservationIgnored private var reader: (any DispatchSourceRead)?
     @ObservationIgnored private var agentSampling: Task<Void, Never>?
@@ -24,13 +28,28 @@ public final class RepositoryTerminalSession: RepositoryTerminal {
         self.environment = environment
         let repositoryPath = repository.resolvingSymlinksInPath().standardizedFileURL.path
         let terminalStorage = RepositoryStorage.root.appending(path: "terminal-launches", directoryHint: .isDirectory)
-        agentMonitor = TerminalAgentProcessMonitor(storageDirectory: storageDirectory
-            ?? RepositoryStorage.directory(for: Hashing.sha256(repositoryPath), in: terminalStorage))
+        self.storageDirectory = storageDirectory
+            ?? RepositoryStorage.directory(for: Hashing.sha256(repositoryPath), in: terminalStorage)
+        agentMonitor = TerminalAgentProcessMonitor(storageDirectory: self.storageDirectory)
     }
 
     public func start() throws {
         guard !closed, !started else { return }
-        let process = try TerminalChild.launch(in: repository, environment: environment)
+        do {
+            try restore.setTerminalSelected(true)
+        } catch {
+            guard started else { throw error }
+            let message = "Could not restore the saved terminal agent: \(error.localizedDescription)"
+            NSLog("%@", message)
+            transcript.append(Array("[\(message)]\n".utf8)[...])
+            displayedText = transcript.text
+        }
+    }
+
+    public func openShell(in directory: URL) throws {
+        guard !closed else { throw POSIXError(.ENOTCONN) }
+        guard !started else { return }
+        let process = try TerminalChild.launch(in: directory, environment: environment)
         child = process
         started = true
         let source = DispatchSource.makeReadSource(fileDescriptor: process.master, queue: .global(qos: .userInitiated))
@@ -51,6 +70,26 @@ public final class RepositoryTerminalSession: RepositoryTerminal {
                 try? await Task.sleep(for: .milliseconds(150))
             }
         }
+    }
+
+    public func runAgent(_ argv: [String], onExit: @escaping @MainActor () -> Void) throws {
+        guard !argv.isEmpty, argv.allSatisfy({
+            $0.unicodeScalars.allSatisfy { !CharacterSet.controlCharacters.contains($0) }
+        }) else { throw POSIXError(.EINVAL) }
+        guard restoredAgentExit == nil else { throw POSIXError(.EBUSY) }
+        let marker = UUID().uuidString
+        let fish = environment["SHELL"].map { URL(filePath: $0).lastPathComponent == "fish" } ?? false
+        let command = argv.map { argument in
+            if fish {
+                return "'" + argument.replacingOccurrences(of: "\\", with: "\\\\")
+                    .replacingOccurrences(of: "'", with: "\\'") + "'"
+            }
+            return "'" + argument.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }.joined(separator: " ")
+        // Let the shell report completion even if the process exits between monitor samples.
+        try send("command \(command); command printf '\\033]AgentOS=\(marker)\\007'\r")
+        transcript.expectedAgentExit = Array("AgentOS=\(marker)".utf8)
+        restoredAgentExit = onExit
     }
 
     public func send(_ text: String) throws {
@@ -94,7 +133,12 @@ public final class RepositoryTerminalSession: RepositoryTerminal {
         var buffer = [UInt8](repeating: 0, count: 16_384)
         let count = Darwin.read(child.master, &buffer, buffer.count)
         if count > 0 {
-            transcript.append(buffer.prefix(count))
+            if transcript.append(buffer.prefix(count)) {
+                updateAgentLaunch { try agentMonitor.clearExitedAgent() }
+                let onExit = restoredAgentExit
+                restoredAgentExit = nil
+                onExit?()
+            }
             displayedText = transcript.text
         } else if count == 0 || errno == EIO {
             displayedText += "\n[Shell exited.]"
@@ -125,6 +169,8 @@ public final class RepositoryTerminalSession: RepositoryTerminal {
     }
 
     private func stopReading() {
+        restoredAgentExit = nil
+        transcript.expectedAgentExit = nil
         agentSampling?.cancel()
         agentSampling = nil
         agentMonitor.terminalWillClose()
