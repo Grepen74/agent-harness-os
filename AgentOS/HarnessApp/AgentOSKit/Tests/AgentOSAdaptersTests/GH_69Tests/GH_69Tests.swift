@@ -539,8 +539,15 @@ import Testing
         }
         try await Self.selectKind("attemptFailed", in: model)
         try await Self.waitForPage(model) { model.ledgerPage.records.map(\.event.id) == [all[732].event.id] }
-        let filteredText = try Self.visibleText(hosted.view)
         let last = try #require(all.last)
+        // Under load the filtered row can be captured before its caption line is laid out, so capture until it shows.
+        var filteredText = ""
+        try await eventually("the filtered row's author, position and hash showing") {
+            hosted.view.layoutSubtreeIfNeeded()
+            filteredText = try Self.visibleText(hosted.view)
+            return ["Ledger Reviewer", "#\(last.position)", String(last.hash.prefix(10))]
+                .allSatisfy { RenderedUI.shows($0, in: filteredText) }
+        }
         #expect(RenderedUI.shows("733 records", in: filteredText))
         #expect(RenderedUI.shows("Visible filtered failure", in: filteredText))
         #expect(RenderedUI.shows("Ledger Reviewer", in: filteredText))
