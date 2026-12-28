@@ -54,8 +54,11 @@ final class RepositoryModel: HarnessActions {
     @ObservationIgnored private let scanner = ReadinessScanner()
     @ObservationIgnored private let follower = LedgerFollower()
 
+    let terminal: RepositoryTerminalSession
+
     init(url: URL) {
         self.url = url
+        terminal = RepositoryTerminalSession(repository: url, environment: ProcessInfo.processInfo.environment)
         view.actions = self
         view.offersLedgerCutBack = true
         view.you = NSUserName()
@@ -255,6 +258,7 @@ final class RepositoryModel: HarnessActions {
     /// Stops the agents (recording `reason` on their runs) and waits for their cleanup.
     func shutdown(reason: String) async {
         isClosed = true
+        await terminal.closeAndWait()
         await lifecycle.shutdown(reason: reason)
         isRunning = false
         await refresh()

@@ -1,21 +1,27 @@
+import AgentOSCore
 import SwiftUI
 
 public enum RepositoryInspectorTab: String, CaseIterable, Identifiable {
     case readiness = "Readiness", policy = "Policy", ledger = "Ledger", process = "Process"
+    case terminal = "Terminal"
     public var id: String { rawValue }
 }
 
-/// The real repository's shared inspector; switching tabs is UI-only.
+/// The real repository's shared inspector.
 public struct RepositoryInspectorPane: View {
     @Binding private var selection: RepositoryInspectorTab
+    private let terminal: (any RepositoryTerminal)?
+    @State private var terminalStarted = false
+    @State private var terminalFailure: String?
 
-    public init(selection: Binding<RepositoryInspectorTab>) {
+    public init(selection: Binding<RepositoryInspectorTab>, terminal: (any RepositoryTerminal)? = nil) {
         _selection = selection
+        self.terminal = terminal
     }
 
     public var body: some View {
         VStack(spacing: 0) {
-            Picker("", selection: $selection) {
+            Picker("", selection: Binding(get: { selection }, set: select)) {
                 ForEach(RepositoryInspectorTab.allCases) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
@@ -26,7 +32,35 @@ public struct RepositoryInspectorPane: View {
             case .policy: PolicyPane()
             case .ledger: LedgerPane()
             case .process: ProcessPane()
+            case .terminal:
+                if let terminal {
+                    RepositoryTerminalPane(terminal: terminal, startFailure: terminalFailure)
+                } else {
+                    ContentUnavailableView("Terminal unavailable", systemImage: "terminal")
+                }
             }
+        }
+        .onChange(of: selection, initial: true) { _, tab in
+            startTerminal(for: tab)
+        }
+    }
+
+    private func select(_ tab: RepositoryInspectorTab) {
+        startTerminal(for: tab)
+        selection = tab
+    }
+
+    private func startTerminal(for tab: RepositoryInspectorTab) {
+        guard tab == .terminal else {
+            terminalFailure = nil
+            return
+        }
+        guard let terminal, !terminalStarted, terminalFailure == nil else { return }
+        do {
+            try terminal.start()
+            terminalStarted = true
+        } catch {
+            terminalFailure = "Could not open the repository shell: \(error.localizedDescription)"
         }
     }
 }

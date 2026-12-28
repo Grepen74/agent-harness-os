@@ -212,7 +212,7 @@ public enum ProcessRunner {
         guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: result) ?? .EIO) }
     }
 
-    private struct OwnedProcess: Sendable, Equatable {
+    struct OwnedProcess: Sendable, Equatable {
         let pid: pid_t
         let startSeconds: UInt64
         let startMicroseconds: UInt64
@@ -229,7 +229,7 @@ public enum ProcessRunner {
         var isAlive: Bool { Self(pid) == self }
     }
 
-    private static func processTree(below parent: pid_t) -> [OwnedProcess] {
+    static func processTree(below parent: pid_t) -> [OwnedProcess] {
         // proc_listchildpids counts pids, not bytes. Unused slots stay 0 and are filtered out.
         let estimate = proc_listchildpids(parent, nil, 0)
         guard estimate > 0 else { return [] }

@@ -30,3 +30,4 @@ work on branches of a real git monorepo, land through a landing queue and are ch
 Open `AgentOSHarness.xcodeproj` there to run the app, or run `swift run agentos demo` in its `AgentOSKit` folder.
 The same app also opens real repos: a readiness scan, policy layers, a baseline on `main`, and Copilot agents
 that land proven work on local `agentos/<ticket key>` requirement branches ([design](AgentOS/HarnessApp/docs/real-repo-mode.md)).
+The repository window's **Terminal** tab opens an interactive shell in the repository folder.

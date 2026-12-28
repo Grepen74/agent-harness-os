@@ -1,0 +1,172 @@
+import AgentOSCore
+import Darwin
+import Foundation
+import Observation
+
+@MainActor @Observable
+public final class RepositoryTerminalSession: RepositoryTerminal {
+    private let repository: URL
+    private let environment: [String: String]
+    @ObservationIgnored private var child: TerminalChild?
+    @ObservationIgnored private var reader: (any DispatchSourceRead)?
+    @ObservationIgnored private var cleanup: Task<Void, Never>?
+    @ObservationIgnored private var transcript = TerminalTranscript()
+    private var started = false
+    private var closed = false
+    public private(set) var displayedText = ""
+
+    public init(repository: URL, environment: [String: String]) {
+        self.repository = repository
+        self.environment = environment
+    }
+
+    public func start() throws {
+        guard !closed, !started else { return }
+        let process = try TerminalChild.launch(in: repository, environment: environment)
+        child = process
+        started = true
+        let source = DispatchSource.makeReadSource(fileDescriptor: process.master, queue: .main)
+        source.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.readOutput() }
+        }
+        reader = source
+        source.resume()
+    }
+
+    public func send(_ text: String) throws {
+        guard let child else { throw POSIXError(.ENOTCONN) }
+        try Data(text.utf8).withUnsafeBytes { bytes in
+            guard let base = bytes.baseAddress else { return }
+            var offset = 0
+            while offset < bytes.count {
+                let count = Darwin.write(child.master, base + offset, bytes.count - offset)
+                if count > 0 { offset += count }
+                else if count == 0 { throw POSIXError(.EIO) }
+                else if errno != EINTR { throw TerminalChild.lastError() }
+            }
+        }
+    }
+
+    public func close() {
+        closed = true
+        stopReading()
+    }
+
+    public func closeAndWait() async {
+        close()
+        await cleanup?.value
+    }
+
+    private func readOutput() {
+        guard let child else { return }
+        var buffer = [UInt8](repeating: 0, count: 16_384)
+        let count = Darwin.read(child.master, &buffer, buffer.count)
+        if count > 0 {
+            transcript.append(buffer.prefix(count))
+            displayedText = transcript.text
+        } else if count == 0 || errno == EIO {
+            displayedText += "\n[Shell exited.]"
+            stopReading()
+        } else if errno != EAGAIN && errno != EINTR {
+            displayedText += "\n[Could not read the shell: \(TerminalChild.lastError().localizedDescription)]"
+            stopReading()
+        }
+    }
+
+    private func stopReading() {
+        reader?.cancel()
+        reader = nil
+        if let child {
+            cleanup = child.terminate()
+            self.child = nil
+        }
+    }
+
+    isolated deinit { stopReading() }
+}
+
+private struct TerminalChild: Sendable {
+    let pid: pid_t
+    let master: Int32
+
+    static func launch(in repository: URL, environment: [String: String]) throws -> Self {
+        var environment = environment
+        let shell = environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
+        environment["TERM"] = environment["TERM"] ?? "dumb"
+        environment["PWD"] = repository.path
+        let arguments = [shell, "-il"]
+        let variables = environment.map { "\($0.key)=\($0.value)" }
+        let argv = arguments.map { strdup($0) } + [nil]
+        let envp = variables.map { strdup($0) } + [nil]
+        defer { (argv + envp).forEach { free($0) } }
+        guard !argv.dropLast().contains(nil), !envp.dropLast().contains(nil) else { throw POSIXError(.ENOMEM) }
+
+        // The pipe reports pre-exec errors; on successful exec its write end closes automatically.
+        var pipeFDs: [Int32] = [-1, -1]
+        guard pipe(&pipeFDs) == 0 else { throw lastError() }
+        let readEnd = pipeFDs[0], writeEnd = pipeFDs[1]
+        defer { Darwin.close(readEnd) }
+        guard fcntl(writeEnd, F_SETFD, FD_CLOEXEC) != -1, fcntl(readEnd, F_SETFD, FD_CLOEXEC) != -1 else {
+            let error = lastError()
+            Darwin.close(writeEnd)
+            throw error
+        }
+        var master: Int32 = -1
+        var size = winsize(ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0)
+        let pid = repository.path.withCString { path in
+            shell.withCString { executable in
+                argv.withUnsafeBufferPointer { args in
+                    envp.withUnsafeBufferPointer { env in
+                        let args = args.baseAddress!, env = env.baseAddress!
+                        let pid = forkpty(&master, nil, nil, &size)
+                        if pid == 0 {
+                            // Only async-signal-safe calls between fork and exec.
+                            Darwin.close(readEnd)
+                            if chdir(path) == 0 { execve(executable, args, env) }
+                            var failure = errno
+                            _ = Darwin.write(writeEnd, &failure, MemoryLayout<Int32>.size)
+                            _exit(127)
+                        }
+                        return pid
+                    }
+                }
+            }
+        }
+        let launchError = errno
+        Darwin.close(writeEnd)
+        guard pid > 0 else { throw error(launchError) }
+        let child = Self(pid: pid, master: master)
+        var failure: Int32 = 0
+        var count: Int
+        repeat { count = Darwin.read(readEnd, &failure, MemoryLayout<Int32>.size) } while count < 0 && errno == EINTR
+        guard count == 0, fcntl(master, F_SETFD, FD_CLOEXEC) != -1, fcntl(master, F_SETFL, O_NONBLOCK) != -1 else {
+            let error = count > 0 ? Self.error(failure) : lastError()
+            _ = child.terminate()
+            throw error
+        }
+        return child
+    }
+
+    func terminate() -> Task<Void, Never> {
+        // Shell job control puts background and foreground jobs in their own process groups.
+        let descendants = ProcessRunner.processTree(below: pid)
+        return Task.detached {
+            for child in descendants.reversed() where child.isAlive {
+                kill(child.pid, SIGKILL)
+                let deadline = ContinuousClock.now + .milliseconds(300)
+                while child.isAlive && ContinuousClock.now < deadline {
+                    try? await Task.sleep(for: .milliseconds(10))
+                }
+            }
+            kill(pid, SIGKILL)
+            Darwin.close(master)
+            while waitpid(pid, nil, 0) == -1 && errno == EINTR {}
+        }
+    }
+
+    static func lastError() -> POSIXError { error(errno) }
+
+    private static func error(_ code: Int32) -> POSIXError {
+        POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+    }
+}

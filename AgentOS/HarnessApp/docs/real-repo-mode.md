@@ -31,6 +31,12 @@ requests, and several repos forming one system are planned (phases 8, 9 and 10).
 6. Proven work lands on the local requirement branch **`agentos/<ticket key>`**, for example `agentos/GH-12`.
    You review, merge and push it yourself. Nothing is pushed automatically.
 
+## Terminal tab
+
+The right inspector's **Terminal** tab opens your login shell (`$SHELL`, or `/bin/zsh` if unset) in the
+repository folder. Switching inspector tabs keeps the shell and its output. Closing the repository
+window ends the shell and its child processes.
+
 ## Process inspector
 
 The repository window's **Process** tab sits beside Readiness, Policy and Ledger. It draws the
