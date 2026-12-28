@@ -8,17 +8,24 @@ import Observation
 public final class RepositoryTerminalSession: RepositoryTerminal {
     private let repository: URL
     private let environment: [String: String]
+    @ObservationIgnored private let agentMonitor: TerminalAgentProcessMonitor
     @ObservationIgnored private var child: TerminalChild?
     @ObservationIgnored private var reader: (any DispatchSourceRead)?
+    @ObservationIgnored private var agentSampling: Task<Void, Never>?
+    @ObservationIgnored private var agentMonitorError: String?
     @ObservationIgnored private var cleanup: Task<Void, Never>?
     @ObservationIgnored private var transcript = TerminalTranscript()
     private var started = false
     private var closed = false
     public private(set) var displayedText = ""
 
-    public init(repository: URL, environment: [String: String]) {
+    public init(repository: URL, environment: [String: String], storageDirectory: URL? = nil) {
         self.repository = repository
         self.environment = environment
+        let repositoryPath = repository.resolvingSymlinksInPath().standardizedFileURL.path
+        let terminalStorage = RepositoryStorage.root.appending(path: "terminal-launches", directoryHint: .isDirectory)
+        agentMonitor = TerminalAgentProcessMonitor(storageDirectory: storageDirectory
+            ?? RepositoryStorage.directory(for: Hashing.sha256(repositoryPath), in: terminalStorage))
     }
 
     public func start() throws {
@@ -38,6 +45,12 @@ public final class RepositoryTerminalSession: RepositoryTerminal {
         }
         reader = source
         source.resume()
+        agentSampling = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.observeAgentProcesses()
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+        }
     }
 
     public func send(_ text: String) throws {
@@ -85,6 +98,7 @@ public final class RepositoryTerminalSession: RepositoryTerminal {
             displayedText = transcript.text
         } else if count == 0 || errno == EIO {
             displayedText += "\n[Shell exited.]"
+            updateAgentLaunch { try agentMonitor.clearExitedAgent() }
             stopReading()
         } else if errno != EAGAIN && errno != EINTR {
             displayedText += "\n[Could not read the shell: \(TerminalChild.lastError().localizedDescription)]"
@@ -92,7 +106,28 @@ public final class RepositoryTerminalSession: RepositoryTerminal {
         }
     }
 
+    private func observeAgentProcesses() {
+        guard let child else { return }
+        updateAgentLaunch { try agentMonitor.sample(shell: child.pid, master: child.master) }
+    }
+
+    private func updateAgentLaunch(_ update: () throws -> Void) {
+        do {
+            try update()
+            agentMonitorError = nil
+        } catch {
+            let message = error.localizedDescription
+            if message != agentMonitorError {
+                NSLog("Could not update the terminal's saved agent launch: %@", message)
+                agentMonitorError = message
+            }
+        }
+    }
+
     private func stopReading() {
+        agentSampling?.cancel()
+        agentSampling = nil
+        agentMonitor.terminalWillClose()
         reader?.cancel()
         reader = nil
         if let child {
