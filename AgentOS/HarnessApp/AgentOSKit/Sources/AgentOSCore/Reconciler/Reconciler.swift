@@ -234,6 +234,12 @@ public actor Reconciler {
             report.safeStop = "Couldn't record ignored comments: \(error). Check the tracker and ledger, then run again."
             return finish(report)
         }
+        do {
+            try await tightenRunningWorkflows(&report)
+        } catch {
+            report.safeStop = "Couldn't record stricter workflow settings: \(error). Check the ledger, then run again."
+            return finish(report)
+        }
         await intakeSignals(&report, waitingForPreviews: waitForAgents, signals: signals)
         await refreshDependenciesThere()
         await intakeExternal(&report)

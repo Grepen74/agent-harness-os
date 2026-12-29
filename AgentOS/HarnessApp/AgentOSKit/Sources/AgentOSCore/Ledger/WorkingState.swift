@@ -91,6 +91,7 @@ public struct NodeState: Sendable, Identifiable {
     public var ticketClosed = false
     public var gates: Set<Gate> = []
     public fileprivate(set) var requirementWorkflowPin: RequirementWorkflowPin?
+    fileprivate(set) var workflowTightenings: [String: String] = [:]
     public var links: [TypedLink] = []
     public var children: [NodeID] = []
     public var recordedTests: AcceptanceTestRecord?
@@ -357,6 +358,7 @@ public struct WorkingState: Sendable {
             node.hasStartedTestAuthor = old.hasStartedTestAuthor
             node.children = old.children
             node.requirementWorkflowPin = old.requirementWorkflowPin
+            node.workflowTightenings = old.workflowTightenings
             node.overlapHold = old.overlapHold
             node.requirementBranch = old.requirementBranch
             node.requirementBranchObservation = old.requirementBranchObservation
@@ -470,6 +472,9 @@ public struct WorkingState: Sendable {
         case .gateOpened(let gate): node.gates.insert(gate)
         case .requirementWorkflowPinned(let settings, let fingerprint, let artifact):
             node.requirementWorkflowPin = RequirementWorkflowPin(settings: settings, fingerprint: fingerprint, artifact: artifact)
+            node.workflowTightenings.removeAll()
+        case .workflowSettingTightened(let setting, _, let applied):
+            node.workflowTightenings[setting] = applied
         case .phaseChanged(let phase):
             node.phase = phase
             node.queuedAt = phase == .landing ? record.position : nil

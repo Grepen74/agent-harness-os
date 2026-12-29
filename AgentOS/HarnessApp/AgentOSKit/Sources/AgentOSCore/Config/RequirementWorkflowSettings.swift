@@ -29,7 +29,17 @@ public struct RequirementWorkflowSettings: Codable, Sendable {
         tierPipelines = policy.tierPipelines?.reduce(into: [:]) { $0[$1.key.rawValue] = $1.value }
     }
 
-    func overlay(on current: Policy) -> Policy {
+    private static let reviewKey = "review.level"
+    private static let areaPrefix = "review.areas."
+    private static let guessworkKey = "agents.guesswork"
+
+    func runSettings(for role: AgentRole) -> AgentRunSettings? {
+        if let settings = agentRuns[role.rawValue] { return settings }
+        guard role == .reviewer, let reviewerModel else { return nil }
+        return AgentRunSettings(model: reviewerModel, effort: "unknown")
+    }
+
+    func overlay(on current: Policy, tightenings: [String: String]) -> Policy {
         var effective = current
         effective.review.level = reviewLevel
         effective.review.areas = reviewAreas
@@ -43,7 +53,39 @@ public struct RequirementWorkflowSettings: Codable, Sendable {
                 rules[tier.rawValue].map { (tier, $0) }
             })
         }
+        for (setting, applied) in tightenings {
+            switch setting {
+            case Self.reviewKey:
+                if let level = ReviewLevel(rawValue: applied) { effective.review.level = level }
+            case Self.guessworkKey:
+                if let level = Guesswork(rawValue: applied) { effective.guesswork = level }
+            case let key where key.hasPrefix(Self.areaPrefix):
+                if let level = ReviewLevel(rawValue: applied) {
+                    effective.review.areas[String(key.dropFirst(Self.areaPrefix.count))] = level
+                }
+            default: break
+            }
+        }
         return effective
+    }
+
+    func tightenings(applying current: Policy, over effective: Policy) -> [EventKind] {
+        var events: [EventKind] = []
+        if current.review.level > effective.review.level {
+            events.append(.workflowSettingTightened(setting: Self.reviewKey, pinnedValue: reviewLevel.rawValue,
+                                                    appliedValue: current.review.level.rawValue))
+        }
+        for (area, level) in current.review.areas.sorted(by: { $0.key < $1.key }) {
+            if let applied = effective.review.areas[area], level <= applied { continue }
+            events.append(.workflowSettingTightened(setting: Self.areaPrefix + area, pinnedValue: reviewAreas[area]?.rawValue,
+                                                    appliedValue: level.rawValue))
+        }
+        // Guesswork's ordering puts the strictest value first.
+        if current.guesswork < effective.guesswork {
+            events.append(.workflowSettingTightened(setting: Self.guessworkKey, pinnedValue: guesswork.rawValue,
+                                                    appliedValue: current.guesswork.rawValue))
+        }
+        return events
     }
 }
 

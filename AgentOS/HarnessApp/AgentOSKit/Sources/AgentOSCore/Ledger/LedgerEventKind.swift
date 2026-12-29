@@ -6,7 +6,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
     case nodeCreated, linkAdded, becameLeaf, replanned, breakdownRevised, childOrderRecorded
     case previewTierSignalsRecorded, leafTierRecorded
     case gateOpened, phaseChanged, flagSet, flagCleared, attemptsReset
-    case requirementWorkflowPinned
+    case requirementWorkflowPinned, workflowSettingTightened
     case overlapHoldStarted, overlapHoldEnded
     case testsRecorded, testsFixed, testUpdatesApproved, otherTestsUpdated, reviewRecorded, humanReviewRequested, humanReviewApproved
     case leafTestLayoutChosen
@@ -55,6 +55,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
         case .childOrderRecorded: self = .childOrderRecorded
         case .gateOpened: self = .gateOpened
         case .requirementWorkflowPinned: self = .requirementWorkflowPinned
+        case .workflowSettingTightened: self = .workflowSettingTightened
         case .phaseChanged: self = .phaseChanged
         case .flagSet: self = .flagSet
         case .flagCleared: self = .flagCleared

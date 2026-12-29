@@ -8,7 +8,28 @@ extension Reconciler {
     }
 
     func effectivePolicy(for id: NodeID, in state: WorkingState) -> Policy {
-        state.lineage(of: id).last?.requirementWorkflowPin?.settings.overlay(on: policy) ?? policy
+        guard let root = state.lineage(of: id).last, let pin = root.requirementWorkflowPin else { return policy }
+        return pin.settings.overlay(on: policy, tightenings: root.workflowTightenings)
+    }
+
+    func tightenRunningWorkflows(_ report: inout RoundReport) async throws {
+        let state = await ledger.workingState()
+        for root in state.roots {
+            var candidate = root
+            while candidate.hasRunningWorkflow, let pin = candidate.requirementWorkflowPin {
+                let applied = pin.settings.overlay(on: policy, tightenings: candidate.workflowTightenings)
+                let events = pin.settings.tightenings(applying: policy, over: applied)
+                guard !events.isEmpty else { break }
+                do {
+                    try await write(candidate.id, by: .reconciler, events, expecting: candidate.version)
+                    report.actions += events.map { "\(candidate.displayName): \($0.summary)" }
+                    break
+                } catch LedgerError.conflict {
+                    guard let latest = await ledger.workingState().nodes[candidate.id] else { break }
+                    candidate = latest
+                }
+            }
+        }
     }
 
     /// Write the initial gate and pin atomically, including when the same signal adopts the root.
@@ -61,13 +82,13 @@ extension Reconciler {
     }
 
     private func workflowPin(for root: NodeID) async throws -> EventKind {
-        let document: (file: CommittedWorkflowFile, metadata: RequirementWorkflowSettings.ReviewInstructions)?
+        let document: (contents: Data, metadata: RequirementWorkflowSettings.ReviewInstructions)?
         if let path = policy.review.instructions {
             try Self.validateInstructionsPath(path)
-            guard let committed = try await workspace.committedWorkflowFile(at: path) else {
+            guard let committed = try await workspace.reviewInstructions(at: path) else {
                 throw AgentFailure("Review instructions \(path) are not on the selected default branch. Commit the file there or change the configured path, then run again.")
             }
-            document = (committed, .init(path: path, blobID: committed.blobID,
+            document = (committed.contents, .init(path: path, blobID: committed.blobID,
                                          sha256: Hashing.sha256(committed.contents)))
         } else {
             document = nil
@@ -80,7 +101,7 @@ extension Reconciler {
         let artifact: StoredArtifact?
         if let document {
             let stored = try artifacts.put(named: Self.instructionsArtifactName(root, fingerprint),
-                                           contents: document.file.contents)
+                                           contents: document.contents)
             guard stored.sha256 == document.metadata.sha256 else {
                 throw AgentFailure("The stored review instructions for \(root) did not match the committed file.")
             }
@@ -127,7 +148,11 @@ extension Reconciler {
 }
 
 extension NodeState {
+    var hasRunningWorkflow: Bool {
+        spec.parent == nil && !ticketClosed && phase != .proven
+    }
+
     var needsWorkflowBackfill: Bool {
-        spec.parent == nil && !ticketClosed && phase != .proven && !gates.isEmpty && requirementWorkflowPin == nil
+        hasRunningWorkflow && !gates.isEmpty && requirementWorkflowPin == nil
     }
 }

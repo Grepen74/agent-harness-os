@@ -80,6 +80,7 @@ public enum EventKind: Codable, Sendable {
     // Lifecycle (doc 02 §6)
     case gateOpened(Gate)
     case requirementWorkflowPinned(settings: RequirementWorkflowSettings, fingerprint: String, artifact: StoredArtifact?)
+    case workflowSettingTightened(setting: String, pinnedValue: String?, appliedValue: String)
     case phaseChanged(to: Phase)
     case flagSet(Flag, reason: String)
     case flagCleared(Flag)
@@ -314,6 +315,8 @@ extension EventKind {
             "approved breakdown order: \(children.joined(separator: ", "))"
         case .gateOpened(let gate): "\(gate.rawValue) gate opened"
         case .requirementWorkflowPinned(_, let fingerprint, _): "pinned requirement workflow (\(fingerprint.prefix(12)))"
+        case .workflowSettingTightened(let setting, let pinned, let applied):
+            "tightened \(setting) to \(applied) (pinned: \(pinned ?? "no rule"))"
         case .phaseChanged(let phase): "→ \(phase.rawValue)"
         case .flagSet(let flag, let reason): "⚑ \(flag.rawValue): \(reason)"
         case .flagCleared(let flag): "⚑ \(flag.rawValue) cleared"

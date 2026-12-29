@@ -64,10 +64,12 @@ extension Reconciler {
             checkResults: results)
         // Record the reviewer without starting a second workflow claim on the same node.
         let reviewRun = Self.newRunID()
+        let pin = state.lineage(of: node.id).last?.requirementWorkflowPin
+        let pinnedSettings = pin?.settings.runSettings(for: .reviewer)
+        let settings = pin == nil ? team.runSettings?(.reviewer) : pinnedSettings
         try await write(node.id, by: .reconciler,
-                        agentConfiguration(reviewRun, role: .reviewer, settings: team.runSettings?(.reviewer),
-                                           node: node, effective: workflow))
-        let recordedReview = try await recordingGuardHits(node.id, run: run) {
+                        agentConfiguration(reviewRun, role: .reviewer, settings: settings, node: node, effective: workflow))
+        let recordedReview = try await recordingGuardHits(node.id, run: run, pinnedSettings: pinnedSettings) {
             try await watchingUserGitState(node, run: run) { try await reviewer.review(request) }
         }
         try await recordAgentUsage(recordedReview.recording.usage, node: node.id, run: run)
