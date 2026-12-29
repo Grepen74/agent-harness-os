@@ -1,3 +1,0 @@
-Before the review run: Ledger window opened and closed; reviewer launch row absent.
-After the review run with changed settings: Ledger window opened and closed; reviewer launch row shows pinned-reviewer, reasoning effort low.
-Runtime request used the pin; the reviewer run configuration recorded that requirement's workflow fingerprint.
