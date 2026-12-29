@@ -27,7 +27,15 @@ public final class RepositorySession: Sendable {
                 benchmark: BenchmarkSessionContext? = nil) throws {
         let policy = try Self.policy(policy, for: benchmark)
         let guardConfiguration = CopilotGuardConfiguration.forHarness(mode: policy.policy.agentGuard, storage: storage)
-        let team = guardConfiguration.map { team.withCopilotGuard($0) } ?? team
+        var team = team
+        // A pinned single-owner requirement can outlive a switch to relay. Keep that role available
+        // with the current runtime restrictions, just as the relay roles remain available in single-owner mode.
+        if team.owner == nil, let implementer = team.implementer as? RuntimeImplementer {
+            team.owner = RuntimeOwner(runtime: implementer.runtime, configuration: implementer.configuration)
+            let settings = team.runSettings
+            team.runSettings = { role in settings?(role) ?? (role == .owner ? settings?(.implementer) : nil) }
+        }
+        if let guardConfiguration { team = team.withCopilotGuard(guardConfiguration) }
         self.storage = storage
         self.lease = lease
         self.ledger = ledger

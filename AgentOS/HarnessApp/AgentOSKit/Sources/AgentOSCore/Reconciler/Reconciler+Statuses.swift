@@ -55,7 +55,8 @@ extension Reconciler {
             let state = await ledger.workingState()
             let current = node.flatMap { state.nodes[$0] }
             if current?.spec.kind == .leaf || benchmarkPerson != nil {
-                checkConfiguration = try agentConfiguration(verifier, role: .verifier, settings: nil, node: current)
+                checkConfiguration = try agentConfiguration(verifier, role: .verifier, settings: nil, node: current,
+                    effective: current.map { effectivePolicy(for: $0.id, in: state) })
             }
         }
         let events = (kinds + checkConfiguration).map { LedgerEvent(node: node, by: who, kind: $0, at: at) }

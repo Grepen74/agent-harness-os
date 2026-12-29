@@ -5,6 +5,16 @@ public enum RebaseResult: Sendable {
     case conflict(files: [String])
 }
 
+public struct CommittedWorkflowFile: Sendable {
+    public let blobID: String
+    public let contents: Data
+
+    public init(blobID: String, contents: Data) {
+        self.blobID = blobID
+        self.contents = contents
+    }
+}
+
 public struct ActiveLeavesCatchUpResult: Sendable, Equatable {
     public var rebased: [NodeID]
     public var rework: [NodeID: [String]]
@@ -32,6 +42,8 @@ public protocol Workspace: Sendable {
     func landBatch(_ batch: LandingBatchWorkspace) async throws -> LandingBatchMove
     /// Makes sure the repository exists and is usable. Called at the start of every round.
     func prepare() async throws
+    /// Reads exact bytes and the blob ID from the selected main commit, never a checkout.
+    func committedWorkflowFile(at path: String) async throws -> CommittedWorkflowFile?
     /// Binds every descendant leaf to its requirement, creating its branch from current main once.
     /// Returns the starting commit only when the branch was created.
     func prepareRequirementBranch(for requirement: NodeIdentity, leaves: [NodeID]) async throws -> String?
@@ -135,6 +147,7 @@ public protocol Workspace: Sendable {
 }
 
 public extension Workspace {
+    func committedWorkflowFile(at path: String) async throws -> CommittedWorkflowFile? { nil }
     var usesPerRequirementBranches: Bool { false }
     var supportsLandingBatches: Bool { false }
     func createLandingBatch(for nodes: [NodeID]) async throws -> LandingBatchWorkspace {

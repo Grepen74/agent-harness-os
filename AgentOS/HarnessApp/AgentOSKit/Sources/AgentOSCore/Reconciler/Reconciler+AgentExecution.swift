@@ -124,7 +124,7 @@ extension Reconciler {
             // The test author needs the latest problem with its tests; older reports may be about tests since rewritten.
             previousFailure: previousFailure,
             simulationHints: Set(labels.filter { $0.hasPrefix("sim:") }), log: log,
-            clarifications: state.clarifications(for: node.id), guesswork: policy.guesswork,
+            clarifications: state.clarifications(for: node.id), guesswork: effectivePolicy(for: node.id, in: state).guesswork,
             expectedAPI: node.expectedAPI, ticketKey: node.ticket,
             agentContext: includeComments ? context : context.withoutComments(), unfinishedWork: unfinishedWork,
             draftCheck: draftCheck, earlierTestReviews: earlierTestReviews, earlierBrokenTests: earlierBrokenTests,
@@ -138,11 +138,12 @@ extension Reconciler {
     static func newRunID() -> RunID { "run-" + UUID().uuidString.prefix(6).lowercased() }
 
     /// The claim for an agent run, with the model and reasoning effort it starts with when the team knows them.
-    func agentRunStarted(_ run: RunID, _ role: AgentRole, node: NodeState? = nil) throws -> [EventKind] {
+    func agentRunStarted(_ run: RunID, _ role: AgentRole, node: NodeState? = nil) async throws -> [EventKind] {
         let settings = team.runSettings?(role)
+        let effective = if let node { await effectivePolicy(for: node.id) } else { policy }
         return [.runStarted(run: run, role: role)]
             + (settings.map { [.agentConfigured(run: run, settings: $0)] } ?? [])
-            + (try agentConfiguration(run, role: role, settings: settings, node: node))
+            + (try agentConfiguration(run, role: role, settings: settings, node: node, effective: effective))
     }
 
     /// Records reported usage and fallback settings whether the agent succeeds or fails.

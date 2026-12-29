@@ -9,13 +9,14 @@ extension NodeState {
 
 extension Reconciler {
     func buildAsOwner(_ node: NodeState) async throws -> String {
+        let workflow = await effectivePolicy(for: node.id)
         guard let owner = team.owner else {
             let reason = "The single-owner pipeline has no owner agent. Assign an owner or select relay, then add harness:retry."
             try await write(node.id, by: .reconciler, [.flagSet(.escalated, reason: reason)], expecting: node.version)
             await tracker.comment(on: node.ticket, reason)
             return "\(node.displayName) has no owner agent"
         }
-        guard leafReviewer(for: node) != nil else {
+        guard leafReviewer(singleOwner: true) != nil else {
             let reason = "The single-owner pipeline has no independent reviewer. Assign a reviewer or select relay, then add harness:retry."
             try await write(node.id, by: .reconciler, [.flagSet(.escalated, reason: reason)], expecting: node.version)
             await tracker.comment(on: node.ticket, reason)
@@ -48,7 +49,7 @@ extension Reconciler {
         }
         try Task.checkCancellation()
 
-        var questions = policy.questions(in: report, role: .owner)
+        var questions = workflow.questions(in: report, role: .owner)
         if let scope = report.scopeRequest {
             let paths = scope.paths.isEmpty ? "code" : scope.paths.joined(separator: ", ")
             questions = report.questions.filter { !questions.contains($0) } + questions
@@ -142,12 +143,12 @@ extension Reconciler {
                 + [.acceptanceCriterionProofsRecorded(report.acceptanceCriterionProofs)]
         }
 
-        let assumptions = policy.assumptions(in: report)
+        let assumptions = workflow.assumptions(in: report)
         kinds += [.runFinished(run: run, outcome: "submitted"), .assumptionsReported(role: .owner, assumptions: assumptions),
                   .changeSubmitted(run: run, commit: commit), .actualChangedFilesRecorded(files: changed),
                   .phaseChanged(to: .checking)]
         try await write(node.id, by: author, kinds)
-        if policy.guesswork == .autonomous && !assumptions.isEmpty {
+        if workflow.guesswork == .autonomous && !assumptions.isEmpty {
             await tracker.comment(on: node.ticket, Self.assumptionsNote("Assumptions this work rests on", assumptions))
         }
         return "\(node.displayName) submitted by owner → Checking"
