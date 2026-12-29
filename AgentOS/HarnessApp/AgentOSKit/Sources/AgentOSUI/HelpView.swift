@@ -6,10 +6,11 @@ public struct HelpTopic: Identifiable, Hashable, Sendable {
     public let id: String
     public let title: String
 
-    /// Every help page, in the order the help window lists them.
-    public static let all = [HelpTopic(id: "benchmarks", title: "Running benchmarks")]
+    public static let benchmarks = HelpTopic(id: "benchmarks", title: "Running benchmarks")
+    public static let lessons = HelpTopic(id: "lessons", title: "Finding recurring problems")
 
-    public static let benchmarks = all[0]
+    /// Every help page, in the order the help window lists them.
+    public static let all = [benchmarks, lessons]
 
     /// The page's Markdown, bundled with this module.
     public var markdown: String {
