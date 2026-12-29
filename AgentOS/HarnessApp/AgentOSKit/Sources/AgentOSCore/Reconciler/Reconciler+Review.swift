@@ -67,8 +67,10 @@ extension Reconciler {
         let pin = state.lineage(of: node.id).last?.requirementWorkflowPin
         let pinnedSettings = pin?.settings.runSettings(for: .reviewer)
         let settings = pin == nil ? team.runSettings?(.reviewer) : pinnedSettings
-        try await write(node.id, by: .reconciler,
-                        agentConfiguration(reviewRun, role: .reviewer, settings: settings, node: node, effective: workflow))
+        let configured = pinnedSettings.map { [EventKind.agentConfigured(run: reviewRun, settings: $0)] } ?? []
+        try await write(node.id, by: .reconciler, configured
+            + agentConfiguration(reviewRun, role: .reviewer, settings: settings, node: node, effective: workflow,
+                                 pinnedWorkflowFingerprint: pin?.fingerprint))
         let recordedReview = try await recordingGuardHits(node.id, run: run, pinnedSettings: pinnedSettings) {
             try await watchingUserGitState(node, run: run) { try await reviewer.review(request) }
         }

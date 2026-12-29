@@ -2,7 +2,8 @@ import Foundation
 
 extension Reconciler {
     func agentConfiguration(_ run: RunID, role: AgentRole, settings: AgentRunSettings?,
-                            node: NodeState? = nil, effective: Policy? = nil) throws -> [EventKind] {
+                            node: NodeState? = nil, effective: Policy? = nil,
+                            pinnedWorkflowFingerprint: String? = nil) throws -> [EventKind] {
         let applied = effective ?? policy
         let tier = node?.spec.kind == .leaf ? node?.effectiveLeafTier : nil
         let policyJSON: String
@@ -34,7 +35,8 @@ extension Reconciler {
             harnessBuild: harnessBuild, effectivePolicyJSON: policyJSON, role: role,
             model: settings?.model ?? "unknown", effort: settings?.effort ?? "unknown",
             agentRuntimeName: agentRuntimeName, agentRuntimeVersion: agentRuntimeVersion,
-            pipelineVariant: pipeline(for: node, using: applied).rawValue, tier: tier)
+            pipelineVariant: pipeline(for: node, using: applied).rawValue, tier: tier,
+            pinnedWorkflowFingerprint: pinnedWorkflowFingerprint)
         return [.runConfigurationRecorded(run: run, fingerprint: Hashing.sha256(Hashing.canonicalJSON(parts)), parts: parts)]
     }
 }

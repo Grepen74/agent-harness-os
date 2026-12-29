@@ -131,8 +131,11 @@ public final class RepositorySession: Sendable {
             team.reviewer = CommandReviewer(command: command)
             reviewerCLI = nil
         } else {
+            var fallbacks = policy.policy.review.reviewerFallbacks
+            // With the current CLI default selected, only a pinned model needs this fallback.
+            if selection.model == nil, fallbacks.isEmpty { fallbacks = [nil] }
             let cli = CopilotCLI(
-                executable: executable, model: selection.model, fallbackModels: policy.policy.review.reviewerFallbacks,
+                executable: executable, model: selection.model, fallbackModels: fallbacks,
                 timeout: timeout("reviewer"), deniedTools: policy.deniedTools + ["write", "git"],
                 protectedPaths: policy.protectedPaths)
             team.reviewer = RuntimeReviewer(cli: cli)

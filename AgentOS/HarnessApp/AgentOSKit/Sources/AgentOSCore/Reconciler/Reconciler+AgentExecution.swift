@@ -145,7 +145,8 @@ extension Reconciler {
         let effective = node.map { effectivePolicy(for: $0.id, in: state) } ?? policy
         return [.runStarted(run: run, role: role)]
             + (settings.map { [.agentConfigured(run: run, settings: $0)] } ?? [])
-            + (try agentConfiguration(run, role: role, settings: settings, node: node, effective: effective))
+            + (try agentConfiguration(run, role: role, settings: settings, node: node, effective: effective,
+                                      pinnedWorkflowFingerprint: pin?.fingerprint))
     }
 
     /// Records reported usage and fallback settings whether the agent succeeds or fails.
