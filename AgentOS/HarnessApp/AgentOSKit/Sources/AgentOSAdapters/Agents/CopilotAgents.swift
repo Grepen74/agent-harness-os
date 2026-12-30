@@ -69,9 +69,20 @@ public struct CopilotCLI: Sendable {
     }
 
     static func defaultSettingsFile(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
-        let home = environment["COPILOT_HOME"].flatMap { $0.isEmpty ? nil : URL(filePath: $0, directoryHint: .isDirectory) }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".copilot", directoryHint: .isDirectory)
-        return home.appending(path: "settings.json")
+        configDirectory(in: environment).appending(path: "settings.json")
+    }
+
+    private static func configDirectory(in environment: [String: String]) -> URL {
+        if let path = environment["COPILOT_HOME"], !path.isEmpty {
+            return URL(filePath: path, directoryHint: .isDirectory)
+        }
+        return MCPConfigFile.home(in: environment).appending(path: ".copilot", directoryHint: .isDirectory)
+    }
+
+    private static func mcpArguments(environment: [String: String]) -> [String] {
+        let config = MCPConfigFile.read(configDirectory(in: environment).appending(path: "mcp-config.json"))
+        return MCPConfigFile.disabledNames(in: config["mcpServers"] as? [String: Any] ?? [:])
+            .flatMap { ["--disable-mcp-server", $0] }
     }
 
     /// The model and effort a run starts with. What the harness doesn't choose is the CLI's default, which the
@@ -209,8 +220,10 @@ public struct CopilotCLI: Sendable {
         let guarded = canAttachHook ? try configureGuard(guardContext, runID: runID, in: directory, log: log) : nil
         let log = guarded?.run.liveLog ?? log
         let logStart = log.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int } ?? 0
-        let arguments = arguments(prompt: prompt, in: directory, silent: silent) + (customArguments ?? guarded?.arguments ?? [])
         let hookEnvironment = execution.environment ?? (guarded == nil ? [:] : environment.filter { $0.key == "COPILOT_HOME" })
+        let arguments = arguments(prompt: prompt, in: directory, silent: silent)
+            + Self.mcpArguments(environment: ProcessRunner.toolEnvironment(adding: hookEnvironment))
+            + (customArguments ?? guarded?.arguments ?? [])
         let limit = try timeRemaining(execution)
         let result: ProcessRunner.Result
         do {

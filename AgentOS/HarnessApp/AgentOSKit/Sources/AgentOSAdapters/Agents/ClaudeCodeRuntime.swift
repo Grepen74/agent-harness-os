@@ -137,6 +137,18 @@ public struct ClaudeCodeRuntime: AgentRuntime {
             effortFallback = nil
         }
 
+        let mcpConfig: URL?
+        do {
+            mcpConfig = try ClaudeCodeMCPConfig.filtered(in: request.workingDirectory,
+                                                        environment: ProcessRunner.toolEnvironment(adding: environment))
+        } catch {
+            let diagnostic = "Claude Code was not started: could not prepare the filtered MCP config. "
+                + "Check remaining disk space and temporary directory permissions, then retry with harness:retry."
+            log(diagnostic)
+            throw WorkspaceProblem(diagnostic)
+        }
+        defer { if let mcpConfig { ClaudeCodeMCPConfig.remove(mcpConfig) } }
+
         var usage = ClaudeCodeOutput.Usage()
         var unavailableModels: [String] = []
         var tried: Set<String?> = []
@@ -165,7 +177,8 @@ public struct ClaudeCodeRuntime: AgentRuntime {
 
             let process: ProcessRunner.Result
             do {
-                let arguments = Self.arguments(for: request, model: model, effort: effort, guardSettings: guardLaunch?.settings)
+                let arguments = Self.arguments(for: request, model: model, effort: effort,
+                                               guardSettings: guardLaunch?.settings, mcpConfig: mcpConfig)
                 process = try await ProcessRunner.run(executable, arguments, in: request.workingDirectory,
                                                       timeout: remaining, deadline: deadline, now: now, log: liveLog,
                                                       environment: environment)
@@ -248,7 +261,7 @@ public struct ClaudeCodeRuntime: AgentRuntime {
     }
 
     private static func arguments(for request: AgentRuntimeRequest, model: String?, effort: ReasoningEffort?,
-                                  guardSettings: URL?) -> [String] {
+                                  guardSettings: URL?, mcpConfig: URL?) -> [String] {
         var arguments = ["-p", "--output-format", "stream-json", "--verbose"]
         if let guardSettings { arguments += ["--settings", guardSettings.path] }
         if let model { arguments += ["--model", model] }
@@ -256,6 +269,7 @@ public struct ClaudeCodeRuntime: AgentRuntime {
         for directory in request.extraReadableDirectories { arguments += ["--add-dir", directory.path] }
         let denials = disallowedTools(request)
         if !denials.isEmpty { arguments += ["--disallowedTools"] + denials }
+        if let mcpConfig { arguments += ["--strict-mcp-config", "--mcp-config", mcpConfig.path] }
         return arguments + ["--", request.prompt]
     }
 
