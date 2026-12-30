@@ -1,5 +1,14 @@
 import Foundation
 
+private extension EventKind {
+    var answeredRequestID: UUID? {
+        switch self {
+        case .requestRecorded(let id, _, _), .settingsChanged(let id, _): id
+        default: nil
+        }
+    }
+}
+
 public enum LedgerError: Error, CustomStringConvertible {
     case conflict(node: NodeID, expected: Int, current: Int)
     case notAllowed(String)
@@ -59,7 +68,7 @@ public actor Ledger: HarnessLedgerRefreshSource {
         for record in stored.records {
             records.append(record)
             if let node = record.event.node { recordsByNode[node, default: []].append(record) }
-            if case .requestRecorded(let id, _, _) = record.event.kind, requestRecords[id] == nil {
+            if let id = record.event.kind.answeredRequestID, requestRecords[id] == nil {
                 requestRecords[id] = record
             }
             knownIDs.insert(record.event.id)
@@ -192,7 +201,7 @@ public actor Ledger: HarnessLedgerRefreshSource {
         for record in new {
             records.append(record)
             if let node = record.event.node { recordsByNode[node, default: []].append(record) }
-            if case .requestRecorded(let id, _, _) = record.event.kind, requestRecords[id] == nil {
+            if let id = record.event.kind.answeredRequestID, requestRecords[id] == nil {
                 requestRecords[id] = record
             }
             knownIDs.insert(record.event.id)
@@ -232,9 +241,12 @@ public actor Ledger: HarnessLedgerRefreshSource {
             guard event.by.isHuman else { throw LedgerError.notAllowed("only humans can retry publication") }
         case .ledgerCutBack:
             guard event.by.isHuman else { throw LedgerError.notAllowed("only humans can cut the ledger back") }
-        case .requestRecorded:
+        case .requestRecorded, .settingsChanged:
             guard case .human(let name) = event.by, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw LedgerError.notAllowed("request records must name the human who asked for the command")
+            }
+            if case .requestRecorded(_, .changeSettings, _) = event.kind {
+                throw LedgerError.notAllowed("settings requests must be recorded as a settings-change audit")
             }
         case .harnessMoveSealed:
             guard event.by.isHuman else { throw LedgerError.notAllowed("only humans can move the harness") }

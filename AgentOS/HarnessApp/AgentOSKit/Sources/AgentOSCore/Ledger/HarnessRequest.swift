@@ -1,7 +1,7 @@
 import Foundation
 
 /// The actor is supplied by the client adapter after it verifies the person's identity.
-public struct HarnessRequest: Sendable {
+public struct HarnessRequest: Codable, Sendable {
     public static let currentVersion = 1
 
     public enum Command: Codable, Sendable, Equatable {
@@ -11,6 +11,7 @@ public struct HarnessRequest: Sendable {
         case rescan
         case baseline
         case verifyChain
+        case changeSettings([HarnessSettingEdit])
         case named(String, arguments: Data)
 
         var auditSummary: String {
@@ -21,6 +22,7 @@ public struct HarnessRequest: Sendable {
             case .rescan: "rescan"
             case .baseline: "baseline"
             case .verifyChain: "verify chain"
+            case .changeSettings: "change settings"
             case .named(let name, _): name
             }
         }
@@ -55,6 +57,8 @@ public actor HarnessRequestHandler {
 
     private let ledger: Ledger
     private let perform: @Sendable (HarnessRequest.Command, String) async -> HarnessReply.Outcome
+    private var settings: HarnessSettings
+    private var pendingSettingsChange: Task<HarnessReply.Outcome, Never>?
     private var readOnly: [String: @Sendable (Data, String) async -> HarnessReply.Outcome] = [:]
     private var replies: [UUID: Task<Answer, Never>] = [:]
 
@@ -62,7 +66,17 @@ public actor HarnessRequestHandler {
                 perform: @escaping @Sendable (HarnessRequest.Command, String) async -> HarnessReply.Outcome) {
         self.ledger = ledger
         self.perform = perform
+        self.settings = HarnessSettings()
     }
+
+    public init(ledger: Ledger, settings: HarnessSettings,
+                operation: @escaping @Sendable (HarnessRequest.Command, Participant) async -> HarnessReply.Outcome) {
+        self.ledger = ledger
+        self.settings = settings
+        self.perform = { command, person in await operation(command, .human(person)) }
+    }
+
+    public func currentSettings() -> HarnessSettings { settings }
 
     public func registerReadOnly(_ name: String,
                                  perform: @escaping @Sendable (Data, String) async -> HarnessReply.Outcome) {
@@ -95,9 +109,12 @@ public actor HarnessRequestHandler {
     }
 
     private func answer(_ request: HarnessRequest, person: String) async -> Answer {
-        if let record = await ledger.requestRecord(id: request.id),
-           case .requestRecorded(_, _, let result) = record.event.kind {
-            return (record.event.by, .result(result))
+        if let record = await ledger.requestRecord(id: request.id) {
+            switch record.event.kind {
+            case .requestRecorded(_, _, let result): return (record.event.by, .result(result))
+            case .settingsChanged: return (record.event.by, .result(Data()))
+            default: break
+            }
         }
         return (request.actor, await execute(request, person: person))
     }
@@ -110,6 +127,15 @@ public actor HarnessRequestHandler {
         case .verifyChain:
             // Verification must work without writing, even when the ledger is broken.
             return await perform(request.command, person)
+        case .changeSettings(let edits):
+            // A ledger write suspends the actor; queue edits so none validate against an uncommitted basis.
+            let previous = pendingSettingsChange
+            let task = Task {
+                if let previous { _ = await previous.value }
+                return await applySettings(edits, request: request)
+            }
+            pendingSettingsChange = task
+            return await task.value
         case .setRunning, .stopRun, .stopPreview, .rescan, .baseline:
             do {
                 try await ledger.checkWritable()
@@ -128,5 +154,38 @@ public actor HarnessRequestHandler {
             }
             return outcome
         }
+    }
+
+    private func applySettings(_ edits: [HarnessSettingEdit], request: HarnessRequest) async -> HarnessReply.Outcome {
+        var proposed = settings
+        var changes: [SettingsAuditChange] = []
+        var names: Set<String> = []
+        do throws(HarnessSettingEdit.Rejection) {
+            for edit in edits {
+                guard names.insert(edit.name).inserted else {
+                    return .rejected("\(edit.name) appears twice. Submit one edit per setting.")
+                }
+                if let change = try edit.apply(to: &proposed) { changes.append(change) }
+            }
+        } catch {
+            return .rejected(error.reason)
+        }
+        guard !changes.isEmpty else { return .rejected("No settings changed. Submit at least one changed value.") }
+
+        do {
+            // The audit doubles as the replay record; don't write the request's unredacted command.
+            try await ledger.append([LedgerEvent(node: nil, by: request.actor,
+                kind: .settingsChanged(requestID: request.id, changes: changes))])
+        } catch {
+            return .rejected("Settings were not changed because the ledger could not record the edit: \(error).")
+        }
+        settings = proposed
+        do {
+            try await ledger.synchronize()
+        } catch {
+            return .rejected("Settings changed, but the ledger could not synchronize the audit: \(error). "
+                             + "Check the ledger before submitting a new request.")
+        }
+        return .result(Data())
     }
 }

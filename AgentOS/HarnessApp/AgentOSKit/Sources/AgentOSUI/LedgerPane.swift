@@ -101,7 +101,7 @@ public struct LedgerPane: View {
                                 Text(record.event.kind.summary)
                                     .font(.body)
                                     .fixedSize(horizontal: false, vertical: true)
-                            } else if case .leafTierRecorded = record.event.kind {
+                            } else if record.event.kind.showsFullLedgerSummary {
                                 Text(record.event.kind.summary)
                                     .fixedSize(horizontal: false, vertical: true)
                             } else {
@@ -132,6 +132,13 @@ public struct LedgerPane: View {
 }
 
 private extension EventKind {
+    var showsFullLedgerSummary: Bool {
+        switch self {
+        case .leafTierRecorded, .settingsChanged: true
+        default: false
+        }
+    }
+
     var isTestUpdateApproval: Bool {
         if case .testUpdatesApproved = self { return true }
         return false
