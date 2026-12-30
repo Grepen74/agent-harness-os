@@ -71,20 +71,44 @@ extension Reconciler {
         return wanted.filter { seen.insert($0).inserted }
     }
 
-    /// Asks the workspace, for every unfinished node's proven dependencies in another requirement, whether the node's
-    /// requirement branch (or `main`, before it has one) has their latest landed commit yet. A requirement branch
-    /// only moves forward, so that commit has the earlier landings too; checking those on their own would fail
-    /// once later work changed the same lines.
+    func dependencyRequirements(in state: WorkingState, among candidates: Set<NodeID>) -> Set<NodeID> {
+        var needed = Set<NodeID>()
+        for node in state.nodes.values where node.phase != .proven && !node.ticketClosed {
+            let own = state.lineage(of: node.id).last?.id
+            for ref in wantedDependencies(of: node, in: state) where !state.resolvedExternal.contains(ref) {
+                guard let dependency = state.nodes[ref] ?? state.node(forTicket: ref),
+                      let root = state.lineage(of: dependency.id).last, root.id != own,
+                      candidates.contains(root.id) else { continue }
+                needed.insert(root.id)
+            }
+        }
+        return needed
+    }
+
+    /// Cross-requirement dependencies must be in the dependent's branch (or selected main before it has a branch).
+    /// A merged PR's commit includes the final conflict resolutions, which can supersede the local leaf landings.
     func refreshDependenciesThere() async {
         let state = await ledger.workingState()
         var found: [NodeID: Set<NodeID>] = [:]
         var asked = Set<String>()
+        var mergeContainment: [String: Bool] = [:]
         for node in state.nodes.values where node.phase != .proven && !node.ticketClosed {
             guard let requirement = state.lineage(of: node.id).last else { continue }
             for ref in wantedDependencies(of: node, in: state) {
                 guard let dependency = state.nodes[ref] ?? state.node(forTicket: ref), dependency.phase == .proven,
-                      state.lineage(of: dependency.id).last?.id != requirement.id,
+                      let theirs = state.lineage(of: dependency.id).last, theirs.id != requirement.id,
                       asked.insert("\(requirement.id) \(dependency.id)").inserted else { continue }
+                if let commit = theirs.pullRequestMergeCommit {
+                    let key = "\(requirement.id) \(commit)"
+                    if mergeContainment[key] == nil {
+                        mergeContainment[key] = await containsMergeCommit(commit, on: requirement.requirementBranch)
+                    }
+                    if mergeContainment[key] == true {
+                        found[requirement.id, default: []].insert(dependency.id)
+                    }
+                    continue
+                }
+                // Legacy and non-PR landings: check the latest commit, since it includes the earlier landings.
                 let latest = state.subtree(of: dependency.id).filter { $0.landedCommit != nil }
                     .max { ($0.landedAt ?? 0) < ($1.landedAt ?? 0) }?.landedCommit
                 guard let commit = latest else {
@@ -100,5 +124,21 @@ extension Reconciler {
             }
         }
         dependenciesThere = found
+    }
+
+    private func containsMergeCommit(_ commit: String, on branch: String?) async -> Bool {
+        guard let requirementBranches else { return false }
+        do {
+            let tip: String?
+            if let branch {
+                tip = try await requirementBranches.tip(of: branch)
+            } else {
+                tip = try await requirementBranches.mainTip()
+            }
+            guard let tip else { return false }
+            return try await requirementBranches.isAncestor(commit, of: tip)
+        } catch {
+            return false
+        }
     }
 }

@@ -46,6 +46,13 @@ extension Reconciler {
                 problem: "The test runner didn't finish the full rerun.", diagnosis: diagnosis, log: log)
         }
         if again.passed {
+            let attributionNodes = Array(await ledger.workingState().nodes.values)
+            let suites = Self.failureSuites(of: initial, among: attributionNodes, sources: [:])
+            let at = now()
+            try await ledger.append(batch.members.map { member in
+                LedgerEvent(node: member.node, by: .agent(run: run, role: .verifier),
+                            kind: .unreliableTestDiagnosed(suites: suites, landing: batch.id), at: at)
+            })
             return .passed(CheckOutput(passed: true, summary: Self.unreliableBatchNotice + "\n" + diagnosis,
                                        log: log, checks: again.checks),
                            unreliable: true)

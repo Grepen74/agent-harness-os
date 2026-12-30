@@ -17,6 +17,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
     case requirementPushed, requirementPullRequestOpened, requirementPublicationFinished
     case requirementVerificationStatusPosted, requirementVerificationStatusPostFailed
     case requirementPullRequestMerged, requirementPullRequestClosed, requirementPullRequestReopened
+    case requirementPullRequestMergeCommitRecorded
     case requirementPublicationStarted
     case requirementPublicationFailed, requirementPublicationRetryRequested, acceptanceCriterionProofsRecorded
     case expectedAPIReported, brokenTestReported, brokenTestRouted, runStarted, agentConfigured, runFinished
@@ -26,7 +27,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
     case changeSubmitted, attemptFailed, testDraftKept, diagnosisRecorded, acceptanceTestPreflightFailed, passingCheckRecorded, mainMovedRework
     case actualChangedFilesRecorded, predictedPathsExpanded
     case evidenceRecorded, landingReworkNeeded, landingRerunRequested, reworkNeeded, landed
-    case landingBatchChecked, landingBatchMemberRemoved
+    case unreliableTestDiagnosed, landingBatchChecked, landingBatchMemberRemoved
     case landingBatchSplit, landingBatchOwnersRemoved
     case questionsRaised, assumptionsReported, suggestionsReported, questionsAnswered, externalDependencyResolved
     case ticketClosed, ticketReopened, readinessScanned, baselineChecked
@@ -80,6 +81,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
         case .requirementPublicationStarted: self = .requirementPublicationStarted
         case .requirementPullRequestOpened: self = .requirementPullRequestOpened
         case .requirementPullRequestMerged: self = .requirementPullRequestMerged
+        case .requirementPullRequestMergeCommitRecorded: self = .requirementPullRequestMergeCommitRecorded
         case .requirementPullRequestClosed: self = .requirementPullRequestClosed
         case .requirementPullRequestReopened: self = .requirementPullRequestReopened
         case .requirementPublicationFinished: self = .requirementPublicationFinished
@@ -115,6 +117,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
         case .landingRerunRequested: self = .landingRerunRequested
         case .reworkNeeded: self = .reworkNeeded
         case .landed: self = .landed
+        case .unreliableTestDiagnosed: self = .unreliableTestDiagnosed
         case .landingBatchChecked: self = .landingBatchChecked
         case .landingBatchMemberRemoved: self = .landingBatchMemberRemoved
         case .landingBatchSplit: self = .landingBatchSplit

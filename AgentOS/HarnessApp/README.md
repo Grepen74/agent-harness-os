@@ -194,6 +194,8 @@ and the local default branch is used.
 
 The requirement follows its pull request: open is **In review**, merged is **Done**, and closed without
 merging is **Needs input**, on ticket labels and comments and the configured board's mapped status.
+Dependent requirements unblock when their starting branch contains the actual GitHub PR merge commit,
+including when the pull request was squash-merged after conflicts were resolved.
 After a close, `harness:retry` pushes again and reopens the same pull request. After a merge, build signals
 are refused with a link to the merged pull request and a request to open a follow-up ticket.
 
@@ -311,6 +313,47 @@ unknown nodes show their NodeIDs. Selecting a parent does not include its descen
 together across the complete ledger before paging, so older matches remain available.
 Changing either filter returns to 200 records; live refresh preserves filters and the expanded limit.
 Reset, restart and restore discard stale pages. Agent-run history remains complete regardless of these controls.
+
+### Find recurring problems
+
+With `agentos` on your PATH, run this from the repository you want to inspect:
+
+```sh
+agentos lessons --out lessons.md
+agentos lessons /path/to/repo --since 2026-07-01 --known known-lessons.json --out lessons.md
+```
+
+The optional repository path defaults to the current directory. `--since YYYY-MM-DD` includes
+ledger events on or after that date (UTC). `--known <file>` reads decisions from a JSON file.
+The required `--out <file>` writes a Markdown report outside the harness storage and Git metadata;
+it must not replace the known file.
+
+The command groups recurring review findings, broken-test reports, unreliable-test landing
+diagnoses, escalations, questions, and guard hits. A group needs at least three occurrences across
+at least two tickets. The report gives the group key (its heading), subject, count, tickets, up to
+five examples with ledger references, and a confidence rating (low, medium, or high). A read-only
+agent given only the grouped evidence suggests a rule and where it could go, such as `AGENTS.md`,
+a role prompt, a readiness scan, or a preflight check. If no problems qualify, the report says so
+and no agent runs. The command does not change the ledger or apply rules.
+
+To record a decision, put the report's exact group key in `key`, set `status` to `promoted` or
+`rejected`, and set `markedAt` to the decision time as an ISO 8601 timestamp:
+
+```json
+[
+  {"key": "copy-the-group-key-here", "status": "promoted", "markedAt": "2026-07-17T15:00:00Z"}
+]
+```
+
+Pass this JSON array with `--known` on subsequent runs. Either status excludes occurrences at or
+before `markedAt`. A marked group is proposed again only when later occurrences meet the same
+recurrence threshold.
+
+If the evidence supports a rule, open a pull request that adds it in the appropriate place and
+cite the report's ledger references. For changes to role prompts or the pipeline, include the
+result of `agentos bench compare baseline/report.json candidate/report.json` in the pull request.
+Mark the lesson `promoted` once the rule is adopted or `rejected` if you decide against it.
+The app also has this guide under **Help › AgentOS Help › Finding recurring problems**.
 
 ### Replay a ticket benchmark
 

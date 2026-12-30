@@ -7,11 +7,13 @@ public struct RequirementPullRequest: Sendable {
     public let number: Int
     public let url: String
     public let state: State
+    public let mergeCommit: String?
 
-    public init(number: Int, url: String, state: State) {
+    public init(number: Int, url: String, state: State, mergeCommit: String? = nil) {
         self.number = number
         self.url = url
         self.state = state
+        self.mergeCommit = state == .merged ? mergeCommit : nil
     }
 }
 

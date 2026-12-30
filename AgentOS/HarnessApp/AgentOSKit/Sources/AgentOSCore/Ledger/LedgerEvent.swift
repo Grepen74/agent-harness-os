@@ -103,6 +103,7 @@ public enum EventKind: Codable, Sendable {
     case requirementPublicationStarted
     case requirementPullRequestOpened(number: Int, url: String)
     case requirementPullRequestMerged(number: Int, url: String)
+    case requirementPullRequestMergeCommitRecorded(number: Int, commit: String)
     case requirementPullRequestClosed(number: Int, url: String)
     case requirementPullRequestReopened(number: Int, url: String)
     case requirementPublicationFinished(commit: String)
@@ -167,6 +168,8 @@ public enum EventKind: Codable, Sendable {
     case reworkNeeded(reason: String)
     /// Merged into main: the node's change is now part of the product.
     case landed(commit: String)
+    /// The affected suites and the checked candidate commit or batch name.
+    case unreliableTestDiagnosed(suites: [String], landing: String)
     case landingBatchChecked(LandingBatchCheck)
     case landingBatchMemberRemoved(name: String, branch: String, node: NodeID, reason: String)
     case landingBatchSplit(batch: String, first: [NodeID], second: [NodeID])
@@ -340,6 +343,8 @@ extension EventKind {
         case .requirementPublicationStarted: "requirement publication started"
         case .requirementPullRequestOpened(let number, let url): "opened pull request #\(number): \(url)"
         case .requirementPullRequestMerged(let number, let url): "merged pull request #\(number): \(url)"
+        case .requirementPullRequestMergeCommitRecorded(let number, let commit):
+            "pull request #\(number) merged into the default branch at \(commit)"
         case .requirementPullRequestClosed(let number, let url): "closed pull request #\(number) without merging: \(url)"
         case .requirementPullRequestReopened(let number, let url): "reopened pull request #\(number): \(url)"
         case .requirementPublicationFinished(let commit): "pull request updated at \(commit)"
@@ -407,6 +412,9 @@ extension EventKind {
         case .ticketReopened: "ticket reopened on the tracker"
         case .reworkNeeded(let reason): "rework: \(reason)"
         case .landed(let commit): "landed on main at \(commit.prefix(8))"
+        case .unreliableTestDiagnosed(let suites, let landing):
+            "\(landing): unreliable tests diagnosed"
+                + (suites.isEmpty ? " (no failing suites identified)" : " — \(suites.joined(separator: ", "))")
         case .landingBatchChecked(let check):
             "\(check.name) on \(check.branch): \(check.nodes.joined(separator: ", ")) at \(check.candidateCommit.prefix(8)) — \(check.passed ? "passed" : "failed")"
                 + (check.detail.map { " — \($0)" } ?? "")

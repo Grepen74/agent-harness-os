@@ -1687,10 +1687,12 @@ Each phase is usable on its own.
    - **Dependencies between tickets.** `Blocked by: #12` on a ticket waits until `GH-12` is proven here. On
      a ticket that's broken down, it holds every leaf unless the breakdown gave that dependency to particular
      leaves. When `GH-12` belongs to another requirement, being proven isn't enough: its work landed on
-     `agentos/GH-12`, so it also waits until `GH-12`'s latest landing (which has its earlier ones) is in the
-     waiting ticket's requirement branch (or `main`, before that branch exists). Merged, squashed and rebased
-     merges all count, also after later commits changed the same lines; so does a landed commit that's gone
-     from the repository (nothing left to merge). It's checked at the start of each round: work proven
+     `agentos/GH-12`, so it also waits until the waiting ticket's requirement branch (or `main`, before that
+     branch exists) contains the dependency. For a merged GitHub PR, the harness checks GitHub's actual merge
+     commit, including squash merges with conflict resolutions. Older recorded merges get that commit when
+     unfinished work depends on them. Without a PR merge commit, the harness checks the latest landing,
+     which includes the earlier ones. In that fallback, equivalent content and a landing commit no longer
+     present in the repository also count. It's checked at the start of each round: work proven
      since then waits until the next one. Its requirement as a whole must also be **Done** (all its leaves
      proven, final verification passed, and merged: its pull request merged or its tip in `main`; squashing
      or rebasing it into `main` without a pull request leaves it *In review*, so merge it instead).
