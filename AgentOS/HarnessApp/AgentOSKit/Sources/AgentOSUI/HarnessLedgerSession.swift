@@ -51,7 +51,7 @@ import Foundation
         guard refreshID == request else { return }
         view.appendHistory(newRecords)
         position = cursor
-        view.state = state
+        if state.asOf >= view.state.asOf { view.state = state }
     }
 
     public func reset(to source: any HarnessLedgerRefreshSource) async { await replace(with: source) }

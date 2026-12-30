@@ -24,8 +24,8 @@ public enum LedgerError: Error, CustomStringConvertible {
     }
 }
 
-public struct ChainReport: Sendable {
-    public struct Problem: Sendable {
+public struct ChainReport: Codable, Sendable {
+    public struct Problem: Codable, Sendable {
         public let position: Int
         public let reason: String
 
@@ -282,6 +282,11 @@ public actor Ledger: HarnessLedgerRefreshSource {
     /// Records a baseline run on the default branch.
     public func record(_ baseline: Baseline, by participant: Participant = .adapter("Baseline check")) throws {
         try append([LedgerEvent(node: nil, by: participant, kind: .baselineChecked(baseline))])
+    }
+
+    public func recordHarnessPause(reason: String) throws {
+        guard state.isRunning else { return }
+        try append([LedgerEvent(node: nil, by: .reconciler, kind: .harnessPaused(reason: reason))])
     }
 
     /// Runs `body` while nothing else can append, for maintenance outside the normal flow (e.g. restoring

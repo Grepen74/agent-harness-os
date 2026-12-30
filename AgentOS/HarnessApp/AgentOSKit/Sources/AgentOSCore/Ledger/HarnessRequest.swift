@@ -49,6 +49,11 @@ public struct HarnessReply: Sendable, Equatable {
 
     public let id: UUID
     public let outcome: Outcome
+
+    public init(id: UUID, outcome: Outcome) {
+        self.id = id
+        self.outcome = outcome
+    }
 }
 
 /// One per running harness. Keeps read-only replies and rejections until the harness restarts.
@@ -57,26 +62,43 @@ public actor HarnessRequestHandler {
 
     private let ledger: Ledger
     private let perform: @Sendable (HarnessRequest.Command, String) async -> HarnessReply.Outcome
+    private let didRecordRunState: @Sendable (Bool) async -> Void
     private var settings: HarnessSettings
     private var pendingSettingsChange: Task<HarnessReply.Outcome, Never>?
+    private var pendingRunChange: Task<HarnessReply.Outcome, Never>?
     private var readOnly: [String: @Sendable (Data, String) async -> HarnessReply.Outcome] = [:]
     private var replies: [UUID: Task<Answer, Never>] = [:]
+    private var acceptsRequests = true
 
     public init(ledger: Ledger,
                 perform: @escaping @Sendable (HarnessRequest.Command, String) async -> HarnessReply.Outcome) {
         self.ledger = ledger
         self.perform = perform
         self.settings = HarnessSettings()
+        self.didRecordRunState = { _ in }
     }
 
     public init(ledger: Ledger, settings: HarnessSettings,
                 operation: @escaping @Sendable (HarnessRequest.Command, Participant) async -> HarnessReply.Outcome) {
+        self.init(ledger: ledger, settings: settings, didRecordRunState: { _ in }, operation: operation)
+    }
+
+    public init(ledger: Ledger, settings: HarnessSettings,
+                didRecordRunState: @escaping @Sendable (Bool) async -> Void,
+                operation: @escaping @Sendable (HarnessRequest.Command, Participant) async -> HarnessReply.Outcome) {
         self.ledger = ledger
         self.settings = settings
         self.perform = { command, person in await operation(command, .human(person)) }
+        self.didRecordRunState = didRecordRunState
     }
 
     public func currentSettings() -> HarnessSettings { settings }
+
+    /// Drains requests before the owner releases or replaces this ledger.
+    public func close() async {
+        acceptsRequests = false
+        for answer in replies.values { _ = await answer.value }
+    }
 
     public func registerReadOnly(_ name: String,
                                  perform: @escaping @Sendable (Data, String) async -> HarnessReply.Outcome) {
@@ -84,6 +106,9 @@ public actor HarnessRequestHandler {
     }
 
     public func handle(_ request: HarnessRequest) async -> HarnessReply {
+        guard acceptsRequests else {
+            return HarnessReply(id: request.id, outcome: .rejected("The harness is closing or reopening. Try again when it is available."))
+        }
         guard request.version == HarnessRequest.currentVersion else {
             return HarnessReply(id: request.id, outcome: .rejected("Unsupported request version \(request.version)."))
         }
@@ -124,9 +149,6 @@ public actor HarnessRequestHandler {
         case .named(let name, let arguments):
             guard let operation = readOnly[name] else { return .rejected("Unknown request command '\(name)'.") }
             return await operation(arguments, person)
-        case .verifyChain:
-            // Verification must work without writing, even when the ledger is broken.
-            return await perform(request.command, person)
         case .changeSettings(let edits):
             // A ledger write suspends the actor; queue edits so none validate against an uncommitted basis.
             let previous = pendingSettingsChange
@@ -136,24 +158,41 @@ public actor HarnessRequestHandler {
             }
             pendingSettingsChange = task
             return await task.value
-        case .setRunning, .stopRun, .stopPreview, .rescan, .baseline:
-            do {
-                try await ledger.checkWritable()
-            } catch {
-                return .rejected("The command was not run: \(error).")
+        case .setRunning:
+            let previous = pendingRunChange
+            let task = Task {
+                if let previous { _ = await previous.value }
+                return await executeRecorded(request, person: person)
             }
-            let outcome = await perform(request.command, person)
-            guard case .result(let result) = outcome else { return outcome }
-            do {
-                try await ledger.append([LedgerEvent(node: nil, by: request.actor,
-                    kind: .requestRecorded(id: request.id, command: request.command, result: result))])
-                try await ledger.synchronize()
-            } catch {
-                return .rejected("The command ran, but its request record could not be saved: \(error). "
-                                 + "Check the ledger before submitting a new request.")
-            }
-            return outcome
+            pendingRunChange = task
+            return await task.value
+        case .stopRun, .stopPreview, .rescan, .baseline, .verifyChain:
+            return await executeRecorded(request, person: person)
         }
+    }
+
+    private func executeRecorded(_ request: HarnessRequest, person: String) async -> HarnessReply.Outcome {
+        if request.command != .verifyChain {
+            do { try await ledger.checkWritable() }
+            catch { return .rejected("The command was not run: \(error).") }
+        }
+        let outcome = await perform(request.command, person)
+        guard case .result(let result) = outcome else { return outcome }
+        if request.command == .verifyChain {
+            // Verification can discover a new break; report it even though it prevents an audit write.
+            do { try await ledger.checkWritable() }
+            catch { return outcome }
+        }
+        do {
+            try await ledger.append([LedgerEvent(node: nil, by: request.actor,
+                kind: .requestRecorded(id: request.id, command: request.command, result: result))])
+            try await ledger.synchronize()
+        } catch {
+            return .rejected("The command ran, but its request record could not be saved: \(error). "
+                             + "Check the ledger before submitting a new request.")
+        }
+        if case .setRunning(let running) = request.command { await didRecordRunState(running) }
+        return outcome
     }
 
     private func applySettings(_ edits: [HarnessSettingEdit], request: HarnessRequest) async -> HarnessReply.Outcome {
@@ -165,7 +204,12 @@ public actor HarnessRequestHandler {
                 guard names.insert(edit.name).inserted else {
                     return .rejected("\(edit.name) appears twice. Submit one edit per setting.")
                 }
-                if let change = try edit.apply(to: &proposed) { changes.append(change) }
+                for change in try edit.applyChanges(to: &proposed) {
+                    guard !changes.contains(where: { $0.settingName == change.settingName }) else {
+                        throw HarnessSettingEdit.Rejection(reason: "\(change.settingName) appears twice. Submit one edit per setting.")
+                    }
+                    changes.append(change)
+                }
             }
         } catch {
             return .rejected(error.reason)

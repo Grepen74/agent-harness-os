@@ -7,7 +7,9 @@ import SwiftUI
 public struct PolicyPane: View {
     @Environment(HarnessViewModel.self) private var model
 
-    public init() {}
+    private let showsRepoConfig: Bool
+
+    public init(showsRepoConfig: Bool = true) { self.showsRepoConfig = showsRepoConfig }
 
     public var body: some View {
         VStack(spacing: 0) {
@@ -17,7 +19,7 @@ public struct PolicyPane: View {
                     PolicyBudgetSection(budget: budget, used: model.state.totalRecordedCosts[budget.unit, default: 0],
                                         history: model.records)
                 }
-                if model.readiness != nil { configFile }
+                if showsRepoConfig, model.readiness != nil { configFile }
                 if let snippet = model.repoConfigOverrideSnippet {
                     Section("Selected repo override") {
                         if let instructions = model.repoConfigOverrideInstructions {

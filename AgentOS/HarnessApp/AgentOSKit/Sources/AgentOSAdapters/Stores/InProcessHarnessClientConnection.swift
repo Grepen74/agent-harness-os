@@ -6,12 +6,31 @@ public struct InProcessHarnessClientConnection: HarnessClientConnection {
     private let ledger: Ledger
     private let tracker: any TrackerAdapter
     private let storage: URL
+    private let handler: HarnessRequestHandler?
 
     public init(ledger: Ledger, tracker: any TrackerAdapter, storage: URL) {
+        self.init(ledger: ledger, tracker: tracker, storage: storage, requestHandler: nil)
+    }
+
+    public init(ledger: Ledger, tracker: any TrackerAdapter, storage: URL, handler: HarnessRequestHandler) {
+        self.init(ledger: ledger, tracker: tracker, storage: storage, requestHandler: handler)
+    }
+
+    private init(ledger: Ledger, tracker: any TrackerAdapter, storage: URL, requestHandler: HarnessRequestHandler?) {
         self.ledger = ledger
         self.tracker = tracker
         self.storage = storage.standardizedFileURL
+        self.handler = requestHandler
     }
+
+    public func send(_ request: HarnessRequest) async -> HarnessReply {
+        guard let handler else {
+            return HarnessReply(id: request.id, outcome: .rejected("This connection is read-only."))
+        }
+        return await handler.handle(request)
+    }
+
+    public func currentSettings() async -> HarnessSettings? { await handler?.currentSettings() }
 
     public var ledgerID: UUID { ledger.ledgerID }
 

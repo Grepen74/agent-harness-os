@@ -20,7 +20,7 @@ final class SimulatorModel: HarnessActions {
     private(set) var simulation: Simulation
     let view = HarnessViewModel()
     var externalItems: [ExternalItem] = []
-    var isRunning = false
+    var isRunning: Bool { view.isRunning }
     var isBusy = false
     /// Shown only for rounds that take noticeable time, so fast idle rounds don't make the toolbar flicker.
     var showsActivity = false
@@ -30,9 +30,14 @@ final class SimulatorModel: HarnessActions {
     @ObservationIgnored private let lifecycle: HarnessLifecycleController
     @ObservationIgnored private let follower = LedgerFollower()
     @ObservationIgnored private let ledgerSession: HarnessLedgerSession
+    @ObservationIgnored private var requestHandler: HarnessRequestHandler?
+    private var harness: HarnessSettings
+    private static let baselineConfig = RepoConfig(test: .init(command: "swift test"))
 
-    init() {
-        directory = URL.applicationSupportDirectory.appending(path: "AgentOSSimulator")
+    init(settings: HarnessSettings = HarnessSettings(),
+         directory: URL = URL.applicationSupportDirectory.appending(path: "AgentOSSimulator")) {
+        self.directory = directory
+        harness = settings
         let simulation = Self.open(directory)
         self.simulation = simulation
         ledgerSession = HarnessLedgerSession(view: view, source: simulation.ledger)
@@ -41,9 +46,10 @@ final class SimulatorModel: HarnessActions {
         lifecycle.runStep = { [weak self] in await self?.step() }
         HarnessLifecycle.simulators.add(self)
         view.offersLedgerDemo = true
+        view.config = Self.baselineConfig
         view.extraLabels = ("Simulation (make agents misbehave)", ["sim:fail-once", "sim:always-fail", "sim:stuck", "sim:ask", "sim:assume"])
         followLedger()
-        Task { await refresh() }
+        Task { await connectClient() }
     }
 
     private static func open(_ directory: URL) -> Simulation {
@@ -67,23 +73,22 @@ final class SimulatorModel: HarnessActions {
         indicator.cancel()
         showsActivity = false
         isBusy = false
+        if let stop = report.safeStop { await recordPause(stop) }
         log(report)
         await refresh()
-    }
-
-    /// Run = the always-on service: a round about every second (production: woken by events too). Pause leaves
-    /// running agents working.
-    func setRunning(_ running: Bool) {
-        lifecycle.setRunning(running)
-        isRunning = lifecycle.isRunning
     }
 
     /// Drains the simulation (Run, a round under way and every agent it started), then replaces it, so nothing
     /// from the old one writes to files being reset or restored.
     private func replaceSimulation(_ body: () async throws -> Void) async {
-        do { try await lifecycle.replaceSession { try await body(); return simulation.reconciler } }
+        do {
+            try await lifecycle.replaceSession {
+                await requestHandler?.close()
+                try await body()
+                return simulation.reconciler
+            }
+        }
         catch { view.activity.insert("⛔️ \(error)", at: 0) }
-        isRunning = false
     }
 
     private func applyAgentMode() async {
@@ -108,7 +113,6 @@ final class SimulatorModel: HarnessActions {
         view.unrecordedSafeStop = report.safeStop
         if let stop = report.safeStop {
             view.activity.insert("⛔️ \(stop)", at: 0)
-            setRunning(false)
         }
         let time = Date.now.formatted(date: .omitted, time: .standard)
         view.activity.insert(contentsOf: report.actions.map { "\(time)  \($0)" }, at: 0)
@@ -116,21 +120,6 @@ final class SimulatorModel: HarnessActions {
     }
 
     // MARK: Human actions in the tracker / other system
-
-    func addLabel(_ name: String, to key: String) async { await simulation.tracker.addLabel(name, to: key, by: human); await refresh() }
-    func removeLabel(_ name: String, from key: String) async { await simulation.tracker.removeLabel(name, from: key); await refresh() }
-    func comment(_ text: String, on key: String) async { await simulation.tracker.addComment(text, to: key, by: human); await refresh() }
-
-    func createTicket(title: String, description: String, criteria: [String], blockedBy: [String]) async {
-        await simulation.tracker.createTicket(title: title, description: description, acceptanceCriteria: criteria,
-                                              blockedBy: blockedBy, by: human)
-        await refresh()
-    }
-
-    func edit(_ key: String, title: String, description: String, criteria: [String], blockedBy: [String]) async {
-        await simulation.tracker.edit(key, title: title, description: description, acceptanceCriteria: criteria, blockedBy: blockedBy)
-        await refresh()
-    }
 
     func addExternal(key: String, title: String, owner: String) async { await simulation.external.add(key: key, title: title, owner: owner); await refresh() }
     func deliver(_ key: String) async { await simulation.external.deliver(key); await refresh() }
@@ -152,8 +141,10 @@ final class SimulatorModel: HarnessActions {
             restored = (try? await simulation.restoreLedgerAfterTamperDemo()) == true
             if restored { simulation = Self.open(directory) }
         }
-        guard restored else { return }
-        await ledgerSession.restore(from: simulation.ledger)
+        guard restored else {
+            await connectClient()
+            return
+        }
         view.activity.insert("🧑‍🔧 Ledger restored from the copy taken before the tamper.", at: 0)
         await reopened()
         await verifyChain()
@@ -161,22 +152,10 @@ final class SimulatorModel: HarnessActions {
 
     // MARK: Lifecycle
 
-    func stopRun(node: NodeID, run: RunID, by person: String) async {
-        guard await simulation.ledger.workingState().nodes[node]?.activeRun?.run == run else { return }
-        do { try await simulation.reconciler.stopRun(run, by: person) }
-        catch { view.activity.insert("Couldn't stop \(run): \(error)", at: 0) }
-        await refresh()
-    }
-
-    func stopPreview(run: RunID, by person: String) async {
-        do { try await simulation.reconciler.stopRun(run, by: person) }
-        catch { view.activity.insert("Couldn't stop \(run): \(error)", at: 0) }
-        await refresh()
-    }
-
     func shutdown(reason: String) async {
         await lifecycle.shutdown(reason: reason)
-        isRunning = false
+        await requestHandler?.close()
+        await recordPause(reason)
     }
 
     func loadDemo() async { await simulation.loadDemo(by: you); await refresh() }
@@ -190,7 +169,7 @@ final class SimulatorModel: HarnessActions {
         followLedger()
         view.activity = ["Reset."]
         view.chain = nil
-        await ledgerSession.reset(to: simulation.ledger)
+        await connectClient()
         await applyAgentMode()
         await refresh()
     }
@@ -198,12 +177,12 @@ final class SimulatorModel: HarnessActions {
     /// Like restarting the harness process: reload everything from disk and reclaim unfinished runs.
     func restartHarness() async {
         await replaceSimulation { simulation = Self.open(directory) }
-        await ledgerSession.restart(from: simulation.ledger)
         await reopened()
     }
 
     private func reopened() async {
         followLedger()
+        await connectClient()
         await applyAgentMode()
         let notes = await simulation.reconciler.recoverAfterRestart()
         view.activity.insert(contentsOf: ["🔄 Harness restarted from the ledger."] + notes, at: 0)
@@ -231,9 +210,96 @@ final class SimulatorModel: HarnessActions {
     func openInXcode(_ url: URL) { WorkingCopy.openInXcode(url) }
 
     func refresh() async {
-        view.tickets = await simulation.tracker.tickets()
+        await view.refreshConnection()
         await ledgerSession.refresh()
         view.signals = HarnessCommand.allCases.filter(simulation.reconciler.policy.allowedSignals.contains)
         externalItems = await simulation.external.items()
+    }
+
+    private func recordPause(_ reason: String) async {
+        do { try await simulation.ledger.recordHarnessPause(reason: reason) }
+        catch { view.activity.insert("⛔️ Couldn't record the pause: \(error)", at: 0) }
+    }
+
+    private func connectClient() async {
+        let simulation = simulation
+        await recordPause("the simulator reopened")
+        let handler = HarnessRequestHandler(ledger: simulation.ledger, settings: harness,
+            didRecordRunState: { [weak self] running in await self?.applyRunState(running, to: simulation) }
+        ) { [weak self] command, actor in
+            guard let self else { return .rejected("The simulator is closed.") }
+            return await self.perform(command, by: actor, in: simulation)
+        }
+        requestHandler = handler
+        let connection = InProcessHarnessClientConnection(
+            ledger: simulation.ledger, tracker: simulation.tracker.adapter, storage: simulation.workspace.root, handler: handler)
+        await ledgerSession.restore(from: connection)
+        view.readiness = nil
+        await view.connect(connection, tracker: simulation.tracker)
+        await refresh()
+    }
+
+    private func applyRunState(_ running: Bool, to simulation: Simulation) {
+        if self.simulation === simulation { lifecycle.setRunning(running) }
+    }
+
+    func applySettings(_ edit: HarnessSettingEdit) async -> Bool {
+        guard await view.send(.changeSettings([edit])), let saved = view.settings else { return false }
+        harness = saved
+        return true
+    }
+
+    private func perform(_ command: HarnessRequest.Command, by actor: Participant, in simulation: Simulation) async -> HarnessReply.Outcome {
+        guard self.simulation === simulation, !lifecycle.isReplacing, !lifecycle.isShutDown,
+              case .human(let person) = actor else {
+            return .rejected("The simulator isn't available. Wait for it to reopen and try again.")
+        }
+        let ledger = simulation.ledger
+        do {
+            switch command {
+            case .setRunning:
+                break
+            case .stopRun(let node, let run):
+                guard await ledger.workingState().nodes[node]?.activeRun?.run == run else {
+                    throw RequestUnavailable("Run \(run) is no longer active. Check its latest status.")
+                }
+                try await simulation.reconciler.stopRun(run, by: person)
+                guard await ledger.workingState().nodes[node]?.activeRun?.run != run else {
+                    throw RequestUnavailable("This harness no longer owns run \(run). Refresh its status before retrying.")
+                }
+            case .stopPreview(let run):
+                try await simulation.reconciler.stopRun(run, by: person)
+            case .rescan:
+                guard !view.isScanning else { throw RequestUnavailable("A scan is already running.") }
+                view.isScanning = true
+                defer { view.isScanning = false }
+                try await simulation.workspace.prepare()
+                let scan = await ReadinessScanner().scan(simulation.workspace.repoDirectory, harness: harness,
+                                                        baseline: await ledger.workingState().baseline)
+                try await ledger.record(scan.scan, by: actor)
+            case .baseline:
+                guard !view.isRunningBaseline else { throw RequestUnavailable("A baseline is already running.") }
+                view.isRunningBaseline = true
+                defer { view.isRunningBaseline = false }
+                try await simulation.workspace.prepare()
+                let commit = try await simulation.workspace.localMainTip()
+                let baseline = await BaselineRunner(storage: directory).run(
+                    commit: commit, repo: simulation.workspace.repoDirectory) { source in
+                        try await simulation.workspace.prepareBuild(in: source)
+                        return await SwiftPMCheckRunner().runChecks(in: source, only: nil)
+                    }
+                guard self.simulation === simulation, !lifecycle.isShutDown else {
+                    throw RequestUnavailable("The simulator changed while the baseline was running. Run it again.")
+                }
+                try await ledger.record(baseline, by: actor)
+            case .verifyChain:
+                return .result(try JSONEncoder().encode(await ledger.verifyChain()))
+            case .named, .changeSettings:
+                return .rejected("This command isn't a simulator operation.")
+            }
+            return .result(Data())
+        } catch {
+            return .rejected(error.localizedDescription)
+        }
     }
 }

@@ -1751,16 +1751,20 @@ Each phase is usable on its own.
    setup: a Mac mini runs the harness and one runner (3 agent slots, 1 UI-test slot); a MacBook Air is a
    client with the manager role; more runners and viewers join later. Today everything is one process: the
    reconciler awaits agent and check `Task`s (`tasks`, `ownedRuns`), the `Workspace` makes local worktrees,
-   agent output goes to `ArtifactStore.liveFile`, and the panes read a `HarnessViewModel` filled in-process and
-   act through `HarnessActions`. In steps:
+   agent output goes to `ArtifactStore.liveFile`, and the panes read a `HarnessViewModel` connected in-process.
+   In steps:
    - **11a. Jobs and requests in one process.** A `Job` value (doc 09 §2) and a runner protocol in
      `AgentOSCore`. Today's worktree, Copilot agents and check runners become the **local runner**. The
      reconciler hands out jobs under claims and records results in a later round. The local runner's jobs still
      end with the app, so a restart keeps abandoning them as today; picking runs up again only applies to remote
-     runners (11d). Every harness action (the `HarnessActions` calls that change the harness, such as stop, the
-     Run switch, rescan, baseline, verify chain, and settings changes) becomes a **request** value with an ID and
-     the person's name, checked and recorded by the harness. Tracker actions, queries and file opening stay as
-     they are. Settings changes are recorded in the ledger with old and new value. Nothing you can see changes.
+     runners (11d). In the repository and simulator windows, Stop, Run/Pause, Rescan, Run baseline, Verify
+     chain and Settings send versioned **requests** through the in-process client connection. Each action gets
+     a new ID and uses the person's name from **You**. The harness records accepted requests under that name in
+     the window's ledger; a settings record includes old and new values but redacts secrets. Verification
+     still works without an audit write when the ledger is broken or sealed. Panes read the result through the
+     connection and show a rejection's reason without replacing the prior state. Tracker changes still go
+     directly to the tracker using the person's tracker identity and permissions. The local socket in #132
+     will bind its commands to the same request handler.
      Do this together with the
      AgentRuntime seam (#101); the runner and its tool versions go into the run configuration fingerprint (#93).
    - **11b. Viewers on the local network.** The harness serves current state, the event stream from a ledger

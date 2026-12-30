@@ -2,6 +2,19 @@ import AgentOSUI
 import AppKit
 import SwiftUI
 
+extension View {
+    func showsHarnessRejections(_ model: HarnessViewModel) -> some View {
+        alert("Harness request rejected", isPresented: Binding(
+            get: { model.requestRejection != nil },
+            set: { if !$0 { model.requestRejection = nil } }
+        )) {
+            Button("OK") { model.requestRejection = nil }
+        } message: {
+            Text(model.requestRejection ?? "")
+        }
+    }
+}
+
 /// A window for one real repo: the local tracker, the work tree, and the readiness findings, effective policy
 /// and ledger in tabs. Step / Run start Copilot agents once nothing blocks them.
 struct RepositoryView: View {
@@ -23,6 +36,7 @@ struct RepositoryView: View {
                 .frame(minWidth: 420, idealWidth: 520)
         }
         .environment(model.view)
+        .showsHarnessRejections(model.view)
         .frame(minWidth: 1200, minHeight: 600)
         .navigationTitle(model.name)
         .navigationSubtitle(model.url.path)
@@ -30,12 +44,9 @@ struct RepositoryView: View {
         .task {
             RecentRepositories.add(model.url)
             model.harness = settings.settings
-            await model.rescan()
+            await model.prepare()
         }
-        .onChange(of: settings.settings) { _, new in
-            model.harness = new
-            Task { await model.rescan() }
-        }
+
         .onDisappear {
             model.terminal.close()
             Task { await model.close() }
@@ -53,12 +64,15 @@ struct RepositoryView: View {
                                     Image(systemName: "play.fill").scaleEffect(0.4)
                                 }
                             }
+
                         }
                         .help("The baseline is missing or out of date: run it on the current commit, then run the "
                               + "reconciler continuously if it passes")
                         .disabled(model.view.isRunningBaseline || model.view.isScanning)
                     } else {
-                        Toggle(isOn: Binding(get: { model.isRunning }, set: { model.setRunning($0) })) {
+                        Toggle(isOn: Binding(get: { model.isRunning }, set: { running in
+                            Task { await model.view.setRunning(running) }
+                        })) {
                             Label(model.isRunning ? "Running" : "Stopped", systemImage: model.isRunning ? "pause.fill" : "play.fill")
                         }
                         .help("Run the reconciler continuously: agents pick up approved tickets")
