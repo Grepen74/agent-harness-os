@@ -73,6 +73,7 @@ extension Reconciler {
         let recordedReview = try await recordingGuardHits(node.id, run: run) {
             try await watchingUserGitState(node, run: run) { try await reviewer.review(request) }
         }
+        try await recordExecutedConfiguration(recordedReview.recording, node: node.id, run: reviewRun)
         try await recordAgentUsage(recordedReview.recording.usage, node: node.id, run: run)
         var result = try recordedReview.result.get()
         try Task.checkCancellation()

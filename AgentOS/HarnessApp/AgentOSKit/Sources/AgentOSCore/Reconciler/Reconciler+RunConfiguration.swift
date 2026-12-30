@@ -17,7 +17,23 @@ extension Reconciler {
             model: settings?.model ?? "unknown", effort: settings?.effort ?? "unknown",
             agentRuntimeName: agentRuntimeName, agentRuntimeVersion: agentRuntimeVersion,
             pipelineVariant: pipeline(for: node).rawValue, tier: tier)
-        return [.runConfigurationRecorded(run: run, fingerprint: Hashing.sha256(Hashing.canonicalJSON(parts)), parts: parts)]
+        return [Self.configurationRecorded(run, parts)]
+    }
+
+    func recordExecutedConfiguration(_ recording: AgentRunRecording, node: NodeID?, run: RunID) async throws {
+        guard let executed = recording.executedConfiguration,
+              let started = await ledger.workingState().runConfigurations[run]?.parts else { return }
+        let parts = RunConfigurationParts(
+            harnessBuild: started.harnessBuild, effectivePolicyJSON: started.effectivePolicyJSON, role: started.role,
+            model: executed.settings.model, effort: executed.settings.effort,
+            agentRuntimeName: executed.name, agentRuntimeVersion: executed.version,
+            pipelineVariant: started.pipelineVariant, tier: started.tier)
+        guard parts != started else { return }
+        try await ledger.append([LedgerEvent(node: node, by: .reconciler, kind: Self.configurationRecorded(run, parts))])
+    }
+
+    private static func configurationRecorded(_ run: RunID, _ parts: RunConfigurationParts) -> EventKind {
+        .runConfigurationRecorded(run: run, fingerprint: Hashing.sha256(Hashing.canonicalJSON(parts)), parts: parts)
     }
 }
 

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The configuration at the start of a run, before any agent fallbacks.
+/// The run configuration, refined with actual runtime settings when reported.
 public struct RunConfigurationParts: Codable, Sendable, Equatable {
     public let harnessBuild: HarnessBuild
     public let effectivePolicyJSON: String

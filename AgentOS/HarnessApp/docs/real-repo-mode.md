@@ -255,6 +255,8 @@ of `main`), the build is **unknown**. When building `agentos` with SwiftPM's leg
 pass `--disable-build-manifest-caching` so it reruns the stamp even when it can reuse the build plan.
 A real-repo Copilot session reads `copilot --version` once and records runtime `copilot` with that version
 for its runs; a failed command or output without a version records **unknown** instead.
+Claude Code records `claude-code`, the version detected with `claude --version`, the model the run
+actually used when reported, and the effort that applied (or **default** when not applied).
 
 Use the records to compare runs only when their configurations are known, and to measure harness
 changes rather than guess what differed. Matching fingerprints identify matching recorded parts;
@@ -703,12 +705,12 @@ is configured, Copilot CLI chooses its own default. Display titles are not confi
 | `limits.landingBatchSize` | Integer: maximum nodes checked together in a landing batch | Inherit harness setting; built-in 4 | At least 1 and at most the current harness setting; 1 lands one at a time. Invalid or larger values are `config.policy` blockers; the harness value applies |
 | `limits.avoidOverlappingWork` | Boolean: avoid building overlapping work at the same time | Inherit harness setting; built-in `true` | A repo may turn it on, not off; `false` is refused when the harness has it on |
 | `agents` | Object containing agent policy and context options | Inherit harness agent policy and default context | May only tighten policy |
-| `agents.runtime` | String: `copilot` (Copilot CLI for all agent roles) | `copilot` | Any other value, including an empty string, blocks readiness. The Policy pane shows `copilot` as the effective runtime, with the harness as the source if omitted and the repo otherwise. Unsupported values also get a refusal note |
+| `agents.runtime` | String: `copilot` or `claude-code` | `copilot` | Any other value, including an empty string, blocks readiness. **Policy** shows the effective runtime, its source and any refusal |
 | `agents.deny` | Array of strings naming additional denied tools or commands | No additions to the harness deny list | Additive union with harness denials; cannot remove them |
-| `agents.models` | Object with optional role-specific model identifiers | Inherit each role's harness model, otherwise the CLI default | Only the role's configured model and offered alternatives are eligible |
-| `agents.models.decomposer` | String: exact model identifier for the breakdown role | Inherit harness breakdown model; otherwise CLI default | Choose the current role model or an alternative offered in Settings |
-| `agents.models.testAuthor` | String: exact model identifier for the acceptance-test role | Inherit harness test-author model; otherwise CLI default | Choose the current role model or an alternative offered in Settings |
-| `agents.models.implementer` | String: exact model identifier for the implementation role | Inherit harness implementer model; otherwise CLI default | Choose the current role model or an alternative offered in Settings |
+| `agents.models` | Object with optional role-specific model identifiers | Defaults for the chosen runtime | See [Agent runtime](#agent-runtime) |
+| `agents.models.decomposer` | String: model for breakdown | Copilot harness model or CLI default; Claude `sonnet` | Copilot: choose an offered model. Claude: choose a Claude alias or ID |
+| `agents.models.testAuthor` | String: model for acceptance tests | Copilot harness model or CLI default; Claude `sonnet` | Copilot: choose an offered model. Claude: choose a Claude alias or ID |
+| `agents.models.implementer` | String: model for implementation (also single-owner) | Copilot harness model or CLI default; Claude `opus` | Copilot: choose an offered model. Claude: choose a Claude alias or ID |
 | `agents.efforts` | Object with optional role-specific (`decomposer`, `testAuthor`, `implementer`) reasoning efforts: `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max` | Inherit each role's harness effort, otherwise the CLI default | At most the harness's cap, or the role's harness effort if higher; unknown levels are refused. A model that doesn't support the level runs with the CLI's default effort, noted in the agent log. Higher effort takes longer: raise the role's timeout too |
 | `agents.efforts.decomposer` | String: reasoning effort for the breakdown role | Inherit harness breakdown effort; otherwise CLI default | At most the harness's cap, or the role's harness effort if higher |
 | `agents.efforts.testAuthor` | String: reasoning effort for the acceptance-test role | Inherit harness test-author effort; otherwise CLI default | At most the harness's cap, or the role's harness effort if higher |
@@ -1440,6 +1442,27 @@ out-of-date baseline blocks them, Run becomes **Run baseline, then Run** (a circ
 symbol): it runs the baseline on the current commit, rescans, and starts Run if nothing blocks agents then. A
 baseline that fails on the current commit still needs a person.
 
+### Agent runtime
+
+Copilot CLI is the default. To use Claude Code, install `claude`, sign in, and set
+`"agents": { "runtime": "claude-code" }` in `.agentos/config.json` on the default branch.
+Rescan the repo and check **Agent runtime** in **Policy**. The repo runtime runs all agent roles;
+a separately configured reviewer command remains a command.
+
+Copilot uses the role's harness model and offered alternatives from Settings. Claude Code accepts
+`sonnet`, `opus`, `haiku` and full Claude model IDs such as `claude-sonnet-4-6`. Its defaults are
+`sonnet` for breakdown, acceptance tests and reviews, `opus` for implementation and single-owner,
+and `haiku` for diagnosis. The default reviewer prefers an alias different from the implementer's.
+If a model is unavailable, Claude runs retry with another Claude alias, not a Copilot model.
+Configured `agents.efforts` still follow the harness cap. Claude Code passes `--effort` for `low`,
+`medium` or `high` on supported versions, and for `xhigh` or `max` when advertised by the CLI.
+Unsupported effort is logged and recorded as `default`.
+
+Claude Code reports input and output tokens and a USD cost when available. USD and Copilot's AI
+credits are totaled separately, never converted. A budget counts only costs in its own unit:
+set a USD budget to count Claude spend, or keep an AI-credit budget and see those runs listed as
+not covered. Unitless budgets still mean AI credits.
+
 ### Copilot run guard
 
 The guard rule is tool-neutral: it decides allow, warn or deny with a reason from the role, write
@@ -1450,6 +1473,9 @@ live in harness storage, not in the worktree or the person's `$COPILOT_HOME` (no
 The macOS app bundles the helper; the terminal harness uses its own `agentos` executable.
 Copilot's `apply_patch` calls are checked against the same write scope whether the CLI sends raw
 patch text or wraps it in an arguments object.
+Claude Code uses the same rules via a `PreToolUse` hook in a per-run `--settings` file in harness
+storage. It does not edit `~/.claude`, the repo's `.claude/`, or `CLAUDE.md`. Versions before
+Claude Code 1.0.38 run without the hook, log why, and still go through after-run verification.
 
 | Rule | Why it applies |
 |---|---|

@@ -271,11 +271,12 @@ case "work":
         for blocker in blockers { print("  ⛔️ \(blocker)") }
         exit(1)
     }
-    guard let copilot = CopilotCLI.locate() else {
-        print("Copilot CLI not found.")
+    let storage = RepositoryStorage.directory(for: location.identity)
+    guard let team = RepositorySession.agentTeam(policy: scanned.policy, guardStorage: storage) else {
+        let cli = scanned.policy.agentRuntime == "claude-code" ? "Claude Code (claude)" : "Copilot CLI"
+        print("\(cli) not found.")
         exit(1)
     }
-    let storage = RepositoryStorage.directory(for: location.identity)
     let harnessBuild = try recordedAgentOSBuild()
     let tracker = RepositorySession.tracker(scanned.tracker, storage: storage, githubAccount: option("--github-account"))
     // As in the app: one harness runs the repo at a time while other Macs read the same GitHub issues.
@@ -284,7 +285,7 @@ case "work":
                                               githubAccount: option("--github-account")) : nil
     let session = try RepositorySession(
         location: location, storage: storage, ledger: ledger, config: config,
-        policy: scanned.policy, team: RepositorySession.copilotTeam(executable: copilot, policy: scanned.policy),
+        policy: scanned.policy, team: team,
         tracker: tracker, harnessBuild: harnessBuild, lease: lease)
     say("Tracker: \(session.tracker.name)")
     let you = Participant.human(NSUserName())

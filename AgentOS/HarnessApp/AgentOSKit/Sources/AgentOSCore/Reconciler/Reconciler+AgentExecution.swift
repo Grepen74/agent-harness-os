@@ -158,6 +158,7 @@ extension Reconciler {
         if let settings = recording.fellBack {
             try? await ledger.append([LedgerEvent(node: node, by: .reconciler, kind: .agentConfigured(run: run, settings: settings))])
         }
+        try await recordExecutedConfiguration(recording, node: node, run: run)
         try await recordAgentUsage(recording.usage, node: node, run: run)
         return (try result.get(), recording.fellBack)
     }

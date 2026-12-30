@@ -176,14 +176,17 @@ final class RepositoryModel: HarnessActions {
                     return nil
                 }
                 var blockers = RepositorySession.blockers(result.scan)
-                let copilot = CopilotCLI.locate()
-                if copilot == nil { blockers.append("Copilot CLI not found") }
+                let team = RepositorySession.agentTeam(policy: result.policy, guardStorage: storage)
+                if team == nil {
+                    let cli = result.policy.agentRuntime == "claude-code" ? "Claude Code (claude)" : "Copilot CLI"
+                    blockers.append("\(cli) not found")
+                }
                 if let chainBlocker { blockers.append(chainBlocker) }
-                guard blockers.isEmpty, let config = result.config, let copilot else {
+                guard blockers.isEmpty, let config = result.config, let team else {
                     // No session to run the repo, so another Mac's harness may.
                     await lease?.release()
                     startBlockers = blockers
-                    canRunAfterBaseline = copilot != nil && result.config != nil && chainBlocker == nil
+                    canRunAfterBaseline = team != nil && result.config != nil && chainBlocker == nil
                         && RepositorySession.onlyBaselineBlocks(result.scan, baseline: baseline)
                     return nil
                 }
@@ -201,7 +204,7 @@ final class RepositoryModel: HarnessActions {
                 }
                 session = try RepositorySession(
                     location: location, storage: storage, ledger: ledger, config: config, policy: result.policy,
-                    team: RepositorySession.copilotTeam(executable: copilot, policy: result.policy), tracker: tracker,
+                    team: team, tracker: tracker,
                     lease: shared ? lease : nil)
                 startBlockers = []
                 return session

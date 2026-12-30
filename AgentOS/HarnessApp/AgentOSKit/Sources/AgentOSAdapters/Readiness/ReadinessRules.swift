@@ -54,7 +54,7 @@ public enum ReadinessRules {
         findings += build.findings
         findings += config.findings(repo, build, draft: draft)
         findings += policy.problems
-        if policy.policy.agentGuard != .off, let version = repo.copilotVersion,
+        if policy.agentRuntime == "copilot", policy.policy.agentGuard != .off, let version = repo.copilotVersion,
            CopilotRuntimeVersion.lacksPreToolUse(version) {
             findings.append(Finding(
                 check: "agents.guard", severity: .warning, title: "Agent runs are unguarded",

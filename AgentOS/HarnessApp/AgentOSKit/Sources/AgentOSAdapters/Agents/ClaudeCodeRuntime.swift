@@ -15,6 +15,24 @@ public struct ClaudeCodeRuntime: AgentRuntime {
                   guardCommand: AgentGuardCommand.harnessExecutable, now: now)
     }
 
+    init(executable: String, guardStorage: URL?) {
+        if let guardStorage {
+            self.init(executable: executable, environment: [:], guardStorage: guardStorage,
+                      guardCommand: AgentGuardCommand.harnessExecutable, now: { .now })
+        } else {
+            self.init(executable: executable)
+        }
+    }
+
+    public static func locate() -> String? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
+        let directories = ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin"]
+            + path.split(separator: ":").map(String.init).filter { $0.hasPrefix("/") }
+        return directories.lazy.map { "\($0)/claude" }
+            .first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
     public init(executable: String, environment: [String: String], guardStorage: URL, guardCommand: URL,
                 now: @escaping @Sendable () -> ContinuousClock.Instant) {
         self.executable = executable
@@ -66,6 +84,7 @@ public struct ClaudeCodeRuntime: AgentRuntime {
             catch { AgentLog.append("Could not read Claude Code guard hits: \(error)", to: launch?.run.liveLog) }
             throw error
         }
+        AgentRunRecording.current?.record(configuration: result)
         try recordHits(from: launch)
         return result
     }
