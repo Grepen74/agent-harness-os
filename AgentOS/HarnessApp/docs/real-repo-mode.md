@@ -354,12 +354,13 @@ stopping. A broken ledger chain is the exception: no more records can be added t
 for this session only, and **Run** and **Run baseline, then Run** stay blocked until the chain is repaired. The
 latest stop of this session is shown before an older recorded one.
 
-A repo can be open in only one AgentOS window at a time: the first window takes a lock on the repo's storage
-(`harness.lock`). Another window or app instance opening the same repo shows "This repo is open in another
-AgentOS window or app" under the scan findings and can't run; close the repo there, then rescan. `agentos work`
-takes the same lock and exits while a window has the repo open. (Two
-harnesses writing to one ledger fork its chain.) The lock is released when the window closes or the app quits,
-also after a crash.
+Only one harness on this Mac can write to a repo's ledger at a time. The AgentOS app and `agentos work` take
+the same exclusive lock on the repo's storage (`harness.lock`). If it's busy, the app blocks startup and
+shows why in **Harness activity**. `agentos work` prints the same message and exits with status 1. The
+message names the holder (the AgentOS app or `agentos work`), its PID, and when it took the lock (an abbreviated
+date and short time). Close the repo in the other window or stop `agentos work`, then rescan or retry. If the
+holder crashes or is killed, the OS releases the lock. The next harness takes it and updates the file; there's
+nothing to clean up.
 
 **One harness per repo.** The same holds across Macs: with GitHub Issues as the tracker, only one harness runs
 a repo at a time, even when several Macs have it open with the same GitHub account. Each Mac keeps its own
@@ -1167,6 +1168,42 @@ The baseline runs the config's checks on a clean export of `main` (`git archive`
 storage), so neither your checkout nor the repo's build folders are touched. Its result and log are
 recorded in the ledger as evidence. It belongs to a commit: once `main` moves, the scan asks for it again.
 
+## Local request endpoint
+
+The AgentOS app or `agentos work` listens only while it holds the repo's single-writer lock. The
+Unix domain socket is `<repo storage>/requests/harness.sock` (mode `0600`), in an owner-only
+`requests/` directory (mode `0700`). The harness checks the connecting process's effective user ID
+and requires the request actor to match that macOS user's login name.
+
+Each message is one newline-terminated JSON object. A request carries the protocol `version`
+(currently `1`), a UUID `id`, a `command` with a `name` and JSON `arguments`, and an `actor`:
+
+```json
+{"version":1,"id":"DE860C45-54FC-42D6-BD5A-E25B024002DF","command":{"name":"status","arguments":{}},"actor":{"human":{"_0":"alice"}}}
+```
+
+The reply echoes the `id` and contains either `result` or `rejection` with a `reason`. For example,
+the read-only `status` command reports the holder (`app` or `work`), PID, ISO 8601 lock acquisition
+time, and harness version:
+
+```json
+{"id":"DE860C45-54FC-42D6-BD5A-E25B024002DF","result":{"holderKind":"work","pid":2048,"acquiredAt":"2026-01-03T11:24:53Z","harnessVersion":"1.0"}}
+```
+
+An unsupported protocol version gets a rejection instead:
+
+```json
+{"id":"DE860C45-54FC-42D6-BD5A-E25B024002DF","rejection":{"reason":"Unsupported request version 2."}}
+```
+
+Commands such as `agentos score` and the handoff actions in `agentos mcp` use the request client
+for their named commands as those commands are added. The client sends one request and waits for
+the reply with its ID. It never writes the ledger: the harness applies its shared policy, avoids
+repeating actions for the same ID, and records accepted actions that need an audit under the
+verified person's name. If the socket is missing, refuses the connection, or doesn't answer within
+the timeout, the client reports: “No harness is running for this repo: open it in the AgentOS app
+or run `agentos work`.”
+
 ## Storage
 
 The harness's state for a repo is private and lives outside the repo:
@@ -1175,7 +1212,8 @@ The harness's state for a repo is private and lives outside the repo:
 ~/Library/Application Support/AgentOS/repos/<repo-id>/
   ledger.jsonl     events, hash-chained
   ledger.removed-<date>.jsonl  lines moved out of the ledger when you cut it back to its intact part
-  harness.lock     held by the one window that has this repo open (names its app and pid)
+  harness.lock     single-writer lock; records the holder kind, PID, and acquisition time
+  requests/harness.sock  private local request endpoint while the lock is held
   harness-id       this harness's id, named in the repo's lease on origin (refs/agentos/lease) and in moves
   ledger.before-move-<id>.jsonl, tracker.before-move-<id>.json  this Mac's earlier ledger and tickets for the
                    clone (with no work in them), kept when a move from another Mac was brought in
@@ -1858,8 +1896,8 @@ Each phase is usable on its own.
      the window's ledger; a settings record includes old and new values but redacts secrets. Verification
      still works without an audit write when the ledger is broken or sealed. Panes read the result through the
      connection and show a rejection's reason without replacing the prior state. Tracker changes still go
-     directly to the tracker using the person's tracker identity and permissions. The local socket in #132
-     will bind its commands to the same request handler.
+     directly to the tracker using the person's tracker identity and permissions. The
+     [local request endpoint](#local-request-endpoint) uses the same request handler.
      Do this together with the
      AgentRuntime seam (#101); the runner and its tool versions go into the run configuration fingerprint (#93).
    - **11b. Viewers on the local network.** The harness serves current state, the event stream from a ledger

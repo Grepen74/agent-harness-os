@@ -281,8 +281,10 @@ public enum RepositoryStorage {
         FileLedgerStore(fileURL: directory(for: identity, in: root).appending(path: "ledger.jsonl"))
     }
 
-    /// Held while a window has the repo open, so only one harness writes its ledger (`harness.lock`).
-    public static func lock(for identity: String, in root: URL = root) throws -> StorageLock {
-        try StorageLock(directory: directory(for: identity, in: root))
+    /// Held while a harness has the repo open, so only one harness writes its ledger (`harness.lock`).
+    public static func lock(for identity: String, in root: URL = root,
+                            kind: StorageLock.HolderKind = .other(ProcessInfo.processInfo.processName),
+                            now: () -> Date = { .now }) throws -> StorageLock {
+        try StorageLock(directory: directory(for: identity, in: root), kind: kind, now: now)
     }
 }
