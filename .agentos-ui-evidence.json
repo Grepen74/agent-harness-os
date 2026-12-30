@@ -1,0 +1,12 @@
+{
+  "snapshotPaths": [
+    ".agentos-ui-evidence/settings-before.png",
+    ".agentos-ui-evidence/settings-after.png",
+    ".agentos-ui-evidence/policy-before.png",
+    ".agentos-ui-evidence/policy-after.png"
+  ],
+  "windowsOpened": true,
+  "windowsClosed": true,
+  "beforeScreenshot": ".agentos-ui-evidence/settings-before.png",
+  "afterScreenshot": ".agentos-ui-evidence/settings-after.png"
+}

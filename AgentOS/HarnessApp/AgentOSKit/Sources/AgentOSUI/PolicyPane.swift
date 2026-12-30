@@ -201,6 +201,10 @@ private struct PolicySettingsView: View {
                     }
                 }
             }
+            if policy.settings.contains(where: { $0.name.hasSuffix(" network") }) {
+                Text("Network settings limit only the agent's own tools. Programs the agent runs, such as a build that resolves packages or a test that opens a socket, are not restricted. Runners are responsible for machine-level egress limits.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
         }
         Section("Repo config override") {
             if let fragment = editor.fragment {

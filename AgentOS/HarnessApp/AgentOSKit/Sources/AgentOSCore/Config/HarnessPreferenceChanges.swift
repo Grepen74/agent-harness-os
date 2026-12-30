@@ -35,6 +35,11 @@ extension HarnessSettingEdit {
         try update("guesswork", \.guesswork)
         try update("pipeline", \.pipeline)
         try update("agentGuard", \.agentGuard)
+        try update("agents.network", \.agents.network, render: { values in
+            values.keys.sorted().compactMap { role in
+                values[role].map { "\(role): \($0.hostList.isEmpty ? "none" : $0.hostList)" }
+            }.joined(separator: "; ")
+        })
         try update("review.level", \.review.level)
         try update("review.reviewer.type", \.review.reviewer.type)
         try update("review.reviewer.model", \.review.reviewer.model)
