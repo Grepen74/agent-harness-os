@@ -61,15 +61,13 @@ extension Reconciler {
         } else {
             let run = Self.newRunID()
             author = .agent(run: run, role: .decomposer)
-            try await write(node.id, by: .reconciler, agentRunStarted(run, .decomposer, node: node), expecting: node.version)
+            let (job, codebase) = try await startDecomposerJob(run, spec: node.spec, node: node)
             let breakdown: Breakdown
             do {
-                breakdown = try await recordingFallback(node.id, run: run) {
-                    try await propose(
-                        node.spec, ticketKey: node.ticket,
-                        clarifications: state.clarifications(for: node.id), log: agentLog(node, run)
-                    )
-                }
+                breakdown = try await propose(
+                    node.spec, ticketKey: node.ticket, clarifications: state.clarifications(for: node.id),
+                    log: agentLog(node, run), job: job, node: node, codebase: codebase
+                ).result
                 try Task.checkCancellation()
             } catch {
                 try await write(node.id, by: author, [
@@ -214,18 +212,53 @@ extension Reconciler {
         return (specs, "\n" + lines.joined(separator: "\n"))
     }
 
-    /// The decomposer looks at a snapshot of the latest code when the workspace can make one. Without it the
-    /// breakdown still runs, from the ticket alone.
-    func propose(
-        _ spec: NodeSpec, ticketKey: String, clarifications: [Clarification], log: URL?
-    ) async throws -> Breakdown {
+    /// The decomposer looks at a snapshot of the latest code when the workspace can make one.
+    func startDecomposerJob(_ run: RunID, spec: NodeSpec, node: NodeState?, before: [EventKind] = []) async throws
+        -> (AgentJobClaim, URL?) {
         let codebase = try? await workspace.createSnapshot()
+        let head: String?
+        do {
+            head = if let codebase { try await workspace.agentCheckoutHead(in: codebase) } else { nil }
+        } catch {
+            if let codebase { await workspace.removeSnapshot(codebase) }
+            if let node { try await startFailedAgentSetup(run, .decomposer, node: node) }
+            throw error
+        }
+        do {
+            let job = try await startAgentJob(run, .decomposer, node: node, proposedSpec: spec,
+                                              startingCommit: head, before: before)
+            return (job, codebase)
+        } catch {
+            if let codebase { await workspace.removeSnapshot(codebase) }
+            throw error
+        }
+    }
+
+    func propose(_ spec: NodeSpec, ticketKey: String, clarifications: [Clarification], log: URL?) async throws -> Breakdown {
+        let run = Self.newRunID()
+        let (job, codebase) = try await startDecomposerJob(run, spec: spec, node: nil)
+        let result: Breakdown
+        do {
+            result = try await propose(spec, ticketKey: ticketKey, clarifications: clarifications,
+                                       log: log, job: job, node: nil, codebase: codebase).result
+        } catch {
+            try await finishAuxiliaryAgent(run, node: nil, outcome: Task.isCancelled ? "stopped" : "failed: \(error)")
+            throw error
+        }
+        try await finishAuxiliaryAgent(run, node: nil, outcome: "proposal returned")
+        return result
+    }
+
+    func propose(
+        _ spec: NodeSpec, ticketKey: String, clarifications: [Clarification], log: URL?,
+        job: AgentJobClaim, node: NodeState?, codebase: URL?
+    ) async throws -> (result: Breakdown, fellBack: AgentRunSettings?) {
         let request = BreakdownRequest(
             spec: spec, existingComponents: workspace.existingComponents(), clarifications: clarifications,
             guesswork: policy.guesswork, log: log, codebase: codebase, ticketKey: ticketKey,
             agentContext: await makeAgentContext(ticketKey))
         do {
-            let breakdown = try await checkedBreakdown(request)
+            let breakdown = try await checkedBreakdown(request, job: job, node: node)
             if let codebase { await workspace.removeSnapshot(codebase) }
             return breakdown
         } catch {

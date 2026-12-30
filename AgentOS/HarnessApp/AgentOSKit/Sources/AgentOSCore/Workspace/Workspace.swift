@@ -62,6 +62,7 @@ public protocol Workspace: Sendable {
     /// placeholder code this throws away.
     func discardChanges(keeping paths: [String], in directory: URL) async throws
     func head(of directory: URL) async throws -> String
+    func agentCheckoutHead(in directory: URL) async throws -> String?
     /// Every file this branch changed since it left `main`, relative to the repo's top folder.
     func changedFiles(in directory: URL) async throws -> [String]
     func reviewContext(in directory: URL, against branch: String) async throws -> ReviewContext
@@ -135,6 +136,11 @@ public protocol Workspace: Sendable {
 }
 
 public extension Workspace {
+    func agentCheckoutHead(in directory: URL) async throws -> String? {
+        guard FileManager.default.fileExists(atPath: directory.path) else { return nil }
+        return try await head(of: directory)
+    }
+
     var usesPerRequirementBranches: Bool { false }
     var supportsLandingBatches: Bool { false }
     func createLandingBatch(for nodes: [NodeID]) async throws -> LandingBatchWorkspace {

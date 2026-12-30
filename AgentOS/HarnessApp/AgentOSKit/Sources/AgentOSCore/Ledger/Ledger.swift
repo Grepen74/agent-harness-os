@@ -160,12 +160,28 @@ public actor Ledger: HarnessLedgerRefreshSource {
         return event.id
     }
 
+    func appendIssuingJob(_ events: [LedgerEvent], job: Job, claim: JobClaim,
+                          expecting: [NodeID: Int], runBudget: RunBudget?) throws {
+        try Task.checkCancellation()
+        guard claim.jobID == job.id else {
+            throw LedgerError.notAllowed("Claim job ID \(claim.jobID) does not match job \(job.id).")
+        }
+        guard state.jobHistory.byID[job.id] == nil else {
+            throw LedgerError.notAllowed("Job \(job.id) already has an issued claim.")
+        }
+        let issued = LedgerEvent(node: job.node, by: .reconciler, kind: .jobIssued(job: job, claim: claim),
+                                 at: events.first?.at ?? Date())
+        // A nested job must be visible when its run start is projected so it doesn't replace the parent.
+        let batch = job.parentRun == nil ? events + [issued] : [issued] + events
+        try append(batch, expecting: expecting, runBudget: runBudget, jobIntake: true)
+    }
+
     @discardableResult
     private func append(_ events: [LedgerEvent], expecting: [NodeID: Int], runBudget: RunBudget?,
                         jobIntake: Bool) throws -> [RecordedEvent] {
         var seen: Set<UUID> = []
         var ignored = ignoredCommentIDs
-        let fresh = events.filter { event in
+        var fresh = events.filter { event in
             guard !knownIDs.contains(event.id), seen.insert(event.id).inserted else { return false }
             if case .commentIgnored(let ticket, let commentID, _) = event.kind {
                 return ignored[ticket, default: []].insert(commentID).inserted
@@ -192,6 +208,8 @@ public actor Ledger: HarnessLedgerRefreshSource {
             guard current == expected else { throw LedgerError.conflict(node: node, expected: expected, current: current) }
         }
         for event in fresh { try validate(event, jobIntake: jobIntake) }
+
+        fresh += claimClosures(forFinishesIn: fresh)
 
         var new: [RecordedEvent] = []
         var previousHash = records.last?.hash ?? RecordedEvent.genesisHash

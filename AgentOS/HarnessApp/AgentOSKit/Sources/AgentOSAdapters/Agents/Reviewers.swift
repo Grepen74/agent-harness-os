@@ -244,7 +244,7 @@ public struct CommandReviewer: Reviewer {
         try RuntimeReviewer.prompt(for: request).write(to: input, atomically: true, encoding: .utf8)
         let result = try await ProcessRunner.run(
             "/bin/sh", ["-c", "\(command) < \"$1\"", "reviewer", input.path],
-            in: request.directory, timeout: .seconds(1200))
+            in: request.directory, timeout: .seconds(1200), log: request.log)
         guard result.status == 0 else {
             throw AgentFailure("Reviewer command exited with \(result.status): \(result.output.suffix(1000))")
         }

@@ -31,6 +31,7 @@ public actor Reconciler {
     let tracker: any TrackerAdapter
     let external: any ExternalDependencySource
     let workspace: any Workspace
+    let runner: any Runner
     let requirementBranches: (any RequirementBranchRepository)?
     var isCatchingUpRequirements = false
     let artifacts: any ArtifactStore
@@ -64,7 +65,8 @@ public actor Reconciler {
     var previewStops: [RunID: String] = [:]
     private(set) var shutdownReason: String?
     /// Agent slots taken: node steps (reserved or running) and previews.
-    var slotsInUse: Int { tasks.count + previewRuns.count }
+    var slotsInUse: Int { tasks.count + previewRuns.count + lessonRuns.count }
+    var lessonRuns: [RunID: LessonRun] = [:]
     var lifecycleFailure: String?
     /// Set while a round works through the landing queue; another round meanwhile skips landing.
     private var isLanding = false
@@ -102,7 +104,8 @@ public actor Reconciler {
                 effectivePolicyJSON: String? = nil,
                 benchmarkPerson: String? = nil,
                 aiCreditBudget: Double? = nil,
-                budget: RunBudget? = nil) {
+                budget: RunBudget? = nil,
+                runner: (any Runner)? = nil) {
         self.harnessBuild = harnessBuild ?? HarnessBuild(commit: nil, modified: false)
         self.agentRuntimeName = agentRuntimeName ?? "unknown"
         self.agentRuntimeVersion = agentRuntimeVersion ?? "unknown"
@@ -116,6 +119,7 @@ public actor Reconciler {
         self.tracker = tracker
         self.external = external
         self.workspace = workspace
+        self.runner = runner ?? InProcessAgentRunner(id: "local", head: { try await workspace.agentCheckoutHead(in: $0) })
         self.requirementBranches = requirementBranches
         self.checks = checks
         self.pullRequests = pullRequests
@@ -133,20 +137,39 @@ public actor Reconciler {
 
     /// Stops only this exact claim, and returns after its task and process cleanup have finished.
     public func stopRun(_ run: RunID, by person: String) async throws {
-        if let preview = previewRuns.values.first(where: { $0.run == run }) {
-            if previewStops[run] == nil { previewStops[run] = "stopped by \(person)" }
-            preview.task.cancel()
-            await preview.task.value
+        if let lesson = lessonRuns[run] {
+            lesson.cancel()
+            await lesson.wait()
+            if await ledger.workingState().jobHistory.unfinishedRuns.contains(run) {
+                throw AgentFailure("Couldn't record the stop of \(run)")
+            }
             return
         }
-        guard let node = await ledger.workingState().running.first(where: { $0.activeRun?.run == run }),
-              ownedRuns[node.id] == run,
+        let state = await ledger.workingState()
+        let owner: RunID
+        if state.jobHistory.unfinishedRuns.contains(run) {
+            owner = state.jobExecutions(for: run).first?.job.parentRun ?? run
+        } else {
+            owner = run
+        }
+        if let preview = previewRuns.values.first(where: { $0.run == owner }) {
+            if previewStops[owner] == nil { previewStops[owner] = "stopped by \(person)" }
+            preview.task.cancel()
+            await preview.task.value
+            if await ledger.workingState().jobHistory.unfinishedRuns.contains(run) {
+                throw AgentFailure(lifecycleFailure ?? "Couldn't record the stop of \(run)")
+            }
+            return
+        }
+        guard let node = state.running.first(where: { $0.activeRun?.run == owner }),
+              ownedRuns[node.id] == owner,
               let task = tasks[node.id] ?? (landingBatchNodes.contains(node.id) ? landingBatchNodes.compactMap { tasks[$0] }.first : nil)
         else { return }
-        if stopReasons[run] == nil { stopReasons[run] = "stopped by \(person)" }
+        if stopReasons[owner] == nil { stopReasons[owner] = "stopped by \(person)" }
         task.cancel()
         _ = await task.value
-        if await ledger.workingState().nodes[node.id]?.activeRun?.run == run {
+        let finished = await ledger.workingState()
+        if finished.nodes[node.id]?.activeRun?.run == owner || finished.jobHistory.unfinishedRuns.contains(run) {
             throw AgentFailure(lifecycleFailure ?? "Couldn't record the stop of \(run)")
         }
     }
@@ -156,10 +179,13 @@ public actor Reconciler {
         if shutdownReason == nil { shutdownReason = reason }
         let pending = Array(tasks.values)
         let previews = previewRuns.values.map(\.task)
+        let lessons = Array(lessonRuns.values)
         for task in pending { task.cancel() }
         for task in previews { task.cancel() }
+        for lesson in lessons { lesson.cancel() }
         for task in pending { _ = await task.value }
         for task in previews { await task.value }
+        for lesson in lessons { await lesson.wait() }
     }
 
     // MARK: The loop
@@ -293,10 +319,11 @@ public actor Reconciler {
     /// Drains owned steps and previews through their final fingerprint comparisons and durable effects.
     /// Waiting never schedules another step, and leaves finished steps' actions for the next round's report.
     public func waitForAgents() async {
-        while !tasks.isEmpty || !previewRuns.isEmpty {
+        while slotsInUse > 0 {
             let pending = Array(tasks.values)
             for task in pending { _ = await task.value }
             for preview in Array(previewRuns.values) { await preview.task.value }
+            for lesson in Array(lessonRuns.values) { await lesson.wait() }
         }
     }
 
@@ -312,16 +339,29 @@ public actor Reconciler {
     /// After a restart: runs that were started but never finished are treated as expired claims.
     public func recoverAfterRestart() async -> [String] {
         var notes: [String] = []
+        let live = Set(ownedRuns.values).union(previewRuns.values.map(\.run)).union(lessonRuns.keys)
+        do {
+            notes += try await ledger.recoverAuxiliaryAgentRuns(excluding: live).map { "Reclaimed \($0)" }
+        } catch {
+            notes.append("Couldn't reclaim auxiliary claims: \(error)")
+        }
+        var previews = RoundReport()
+        await reclaimInterruptedPreviews(&previews)
+        notes += previews.actions
         for node in await ledger.workingState().nodes.values {
-            guard let active = node.activeRun else { continue }
-            var kinds: [EventKind] = [.runFinished(run: active.run, outcome: "abandoned: claim expired (harness restarted)")]
+            guard let active = node.activeRun, !live.contains(active.run) else { continue }
+            var kinds: [EventKind] = [.runFinished(run: active.run, outcome: Ledger.expiredLocalClaim)]
             switch node.phase {
             case .building: kinds.append(.phaseChanged(to: .ready))
             case .landing: try? await workspace.abortRebase(workspace.worktree(for: node.id)) // may have died mid-rebase
             default: break
             }
-            try? await write(node.id, by: .reconciler, kinds)
-            notes.append("Reclaimed \(node.displayName) from \(active.run)")
+            do {
+                try await write(node.id, by: .reconciler, kinds, expecting: node.version)
+                notes.append("Reclaimed \(node.displayName) from \(active.run)")
+            } catch {
+                notes.append("Couldn't reclaim \(node.displayName) from \(active.run): \(error)")
+            }
         }
         return notes
     }

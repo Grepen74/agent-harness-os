@@ -268,6 +268,13 @@ It identifies the run and, when applicable, its work node, and records the start
 requirements and effective-policy fingerprint. When the harness issues a job, it records the job and its
 exclusive **claim** together in one ledger event. The claim names the runner authorized to report back.
 
+Every agent role runs as a claimed job on the local runner: the decomposer (including previews),
+test author, implementer, owner, each reviewer, diagnoser, and lesson writer. The harness issues the
+job and claim in the same ledger write as the run start, before invoking the agent, and accepts its
+result before recording the role's outcome. A stopped agent job closes its claim without accepting a
+result. After a restart, an interrupted local run with an open claim finishes as
+`abandoned: claim expired (harness restarted)`; the harness closes the claim and refuses late results.
+
 A **result** reports the outcome, output, commit references, and evidence file references with checksums.
 The harness accepts it only if the contract version is supported and the job, claim and runner match
 an open claim. Closing a claim without a result prevents a late report from being accepted. If the
@@ -1693,6 +1700,10 @@ Each phase is usable on its own.
      it leaves *Needs attention* (status *Closed*, unless already proven). A running agent finishes but its
      next step doesn't start. Its flags stay in the ledger, so **reopening** the issue brings them back. An
      issue missing from the open list is read once to confirm it's closed.
+   - **`harness:stop`** cancels the active run or preview on that ticket without accepting an agent
+     result. It doesn't stop work on other tickets. If neither is active, the harness replies
+     “Nothing to stop: this ticket has no active run.” Add `harness:retry` to resume ticket work or
+     `harness:preview` to start a fresh preview.
    - **`harness:replan`** redoes an adopted ticket's plan from the ticket as it is now, e.g. after you
      changed its criteria or added a forgotten `Blocked by`. It works on the top ticket (not on its children)
      until building starts below it. The ticket keeps the answers given to questions; nothing is approved

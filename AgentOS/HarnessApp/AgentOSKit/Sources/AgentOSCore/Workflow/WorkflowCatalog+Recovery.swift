@@ -15,6 +15,8 @@ extension WorkflowCatalog {
         ], transitions: [
             .init(.resumeWork, .escalated, "A safety limit or failure requires a person",
                   when: [.fact(.escalationRequired)]),
+            .init(.resumeWork, .escalated, "A person stops the node's active run",
+                  when: [.signal(.stop)], unless: [.fact(.nodeIdle)], actor: .person),
             .init(.escalated, .diagnosis, "An idle escalated node has a diagnoser available",
                   when: [.flagSet(.escalated), .fact(.diagnoserAvailable), .fact(.nodeIdle)]),
             .init(.diagnosis, .escalated, "Post advice without resuming or clearing escalation",

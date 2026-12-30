@@ -10,8 +10,7 @@ extension Reconciler {
         let keepsEarlier = await keepsEarlierTests(node)
         let layoutChoice: [EventKind] = node.needsLeafTestLayoutChoice
             ? [.leafTestLayoutChosen(layout: policy.leafTestLayout)] : []
-        try await write(node.id, by: .reconciler,
-                        layoutChoice + agentRunStarted(run, .testAuthor, node: node), expecting: node.version)
+        if let runBudget { try await ledger.checkRunBudget(runBudget) }
         // A failed run's draft already holds the earlier tests it kept: a fresh worktree and the draft on top.
         var draftFiles = node.testDraft ?? []
         var continuesDraft = node.testDraft != nil
@@ -24,6 +23,7 @@ extension Reconciler {
                 // Starting over would replace the worktree that holds the only copy of these tests.
                 let reason = "Couldn't keep the tests an earlier run left (\(error)). They are still uncommitted in "
                     + "\(worktree.path)."
+                try await startFailedAgentSetup(run, .testAuthor, node: node, before: layoutChoice)
                 try await write(node.id, by: author, [
                     .runFinished(run: run, outcome: "failed: \(error)"), .flagSet(.escalated, reason: reason)])
                 await tracker.comment(on: node.ticket, "⚠️ Needs a human: \(reason)\nWhen checked, add label harness:retry.")
@@ -32,17 +32,17 @@ extension Reconciler {
         }
         if !continuesDraft { try? await workspace.forgetTestDraft(for: node.id) }
         let keep = !continuesDraft && keepsEarlier
-        var currentNode = await ledger.workingState().nodes[node.id] ?? node
-        let feature = currentNode.leafTestLayout == .feature
+        let feature = (node.needsLeafTestLayoutChoice ? policy.leafTestLayout : node.leafTestLayout) == .feature
         let area = workspace.testArea.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         var existingTestFiles: Set<String> = []
         var directory: URL
         let draft: [String]
+        let startingCommit: String?
         var restoration: TestFileRestoration?
         do {
             if feature, !keepsEarlier { try await workspace.forgetReturnedTestSource(for: node.id) }
             if keep {
-                let returned = try await restoreReturnedTests(currentNode)
+                let returned = try await restoreReturnedTests(node, feature: feature)
                 restoration = returned
                 directory = returned.directory
             } else {
@@ -51,16 +51,23 @@ extension Reconciler {
             if feature { existingTestFiles = Set(try committedTestFiles(in: directory, folder: area)) }
             draft = continuesDraft ? try await workspace.restoreTestDraft(for: node.id, in: directory) : []
             if continuesDraft, draft.isEmpty, keepsEarlier {
-                let returned = try await restoreReturnedTests(currentNode)
+                let returned = try await restoreReturnedTests(node, feature: feature)
                 restoration = returned
                 directory = returned.directory
                 if feature { existingTestFiles = Set(try committedTestFiles(in: directory, folder: area)) }
             }
+            startingCommit = try await workspace.agentCheckoutHead(in: directory)
         } catch let problem as WorkspaceProblem {
             // The draft is still there for the next run, which the ledger has to know about.
+            try await startFailedAgentSetup(run, .testAuthor, node: node, before: layoutChoice)
             return try await stopForWorkspaceProblem(problem, on: node, run: run, by: author, keeping:
                 continuesDraft ? [.testDraftKept(run: run, files: draftFiles)] : [])
+        } catch {
+            try await startFailedAgentSetup(run, .testAuthor, node: node, before: layoutChoice)
+            throw error
         }
+        let job = try await startAgentJob(run, .testAuthor, node: node, startingCommit: startingCommit, before: layoutChoice)
+        var currentNode = await ledger.workingState().nodes[node.id] ?? node
         if feature, let restoration, let record = currentNode.recordedTests {
             let safe = Set(restoration.restoredFiles)
             let files = record.files.filter { safe.contains($0) }
@@ -76,10 +83,13 @@ extension Reconciler {
         let own = workspace.testFolder(for: node.spec) + "/"
         let recordedFiles = Set(currentNode.recordedTests?.files ?? [])
         let report: AgentReport
+        let testAuthor = team.testAuthor
         do {
             report = try await withScratchDirectory(task.scratchDirectory) {
-                try await recordingFallback(node.id, run: run) {
-                    try await watchingUserGitState(node, run: run) { try await team.testAuthor.writeAcceptanceTests(task) }
+                try await watchingUserGitState(node, run: run) {
+                    try await invokeAgent(job, node: node.id, in: task.directory, log: task.log) {
+                        try await testAuthor.writeAcceptanceTests(task)
+                    }
                 }
             }
             try Task.checkCancellation()
@@ -245,8 +255,8 @@ extension Reconciler {
         return "\(node.displayName) acceptance tests written on branch \(workspace.branch(for: node.id)) → " + (review ? "waiting for review" : "Ready")
     }
 
-    private func restoreReturnedTests(_ node: NodeState) async throws -> TestFileRestoration {
-        if node.leafTestLayout == .feature {
+    private func restoreReturnedTests(_ node: NodeState, feature: Bool) async throws -> TestFileRestoration {
+        if feature {
             return try await workspace.createWorktree(for: node.id, keepingTestFiles: node.testFiles ?? [],
                                                       updatedTests: node.updatedOtherTests)
         }

@@ -1,15 +1,47 @@
 import Foundation
 
 extension Ledger {
+    package static let expiredLocalClaim = "abandoned: claim expired (harness restarted)"
+
+    /// Persist open claim closures with their run's outcome so no result can arrive between the two writes.
+    func claimClosures(forFinishesIn events: [LedgerEvent]) -> [LedgerEvent] {
+        let state = workingState()
+        var closed: Set<String> = []
+        var closures: [LedgerEvent] = []
+        for event in events {
+            guard case .runFinished(let run, _) = event.kind else { continue }
+            for execution in state.jobExecutions(for: run) {
+                guard case .open = execution.status, closed.insert(execution.job.id).inserted else { continue }
+                closures.append(LedgerEvent(node: execution.job.node, by: .reconciler,
+                                            kind: .jobClaimClosed(jobID: execution.job.id, claimID: execution.claim.id),
+                                            at: event.at))
+            }
+        }
+        return closures
+    }
+
+    package func recoverAuxiliaryAgentRuns(excluding liveRuns: Set<RunID> = [],
+                                           includingPreviews: Bool = false) throws -> [RunID] {
+        let state = workingState()
+        let primary = Set(state.running.compactMap { $0.activeRun?.run })
+        let previews = Set(state.runningPreviews.values.map(\.run))
+        let candidates = state.jobHistory.unfinishedRuns.subtracting(primary).subtracting(liveRuns)
+        var reclaimed: [RunID] = []
+        for run in candidates.sorted() {
+            let isPreview = previews.contains(run)
+            guard includingPreviews || !isPreview else { continue }
+            guard let job = state.jobExecutions(for: run).first?.job,
+                  job.parentRun.map({ !liveRuns.contains($0) }) ?? true else { continue }
+            try append([LedgerEvent(node: isPreview ? nil : job.node, by: .reconciler,
+                                    kind: .runFinished(run: run, outcome: Self.expiredLocalClaim))])
+            reclaimed.append(run)
+        }
+        return reclaimed
+    }
+
     /// Gives a new job ID one exclusive claim. A new execution attempt uses a new job ID.
     public func issueJob(_ job: Job, claim: JobClaim) throws {
-        guard claim.jobID == job.id else {
-            throw LedgerError.notAllowed("Claim job ID \(claim.jobID) does not match job \(job.id).")
-        }
-        guard workingState().jobHistory.byID[job.id] == nil else {
-            throw LedgerError.notAllowed("Job \(job.id) already has an issued claim.")
-        }
-        try appendJobEvent(node: job.node, kind: .jobIssued(job: job, claim: claim))
+        try appendIssuingJob([], job: job, claim: claim, expecting: [:], runBudget: nil)
     }
 
     public func closeJobClaim(jobID: String, claimID: String) throws {
@@ -39,6 +71,7 @@ extension Ledger {
             }
             return acknowledgement
         case .open:
+            try Task.checkCancellation()
             return try appendJobEvent(node: execution.job.node, kind: .jobResultAccepted(job: execution.job, result: result))
         }
     }

@@ -77,6 +77,14 @@ public struct AgentRuntimeRequest: Sendable {
 
 public enum AgentRuntimeOutcome: Equatable, Sendable {
     case finished, failed(String), timedOut(String)
+
+    var summary: String {
+        switch self {
+        case .finished: "finished"
+        case .failed(let reason): "failed: \(reason)"
+        case .timedOut(let reason): "timed out: \(reason)"
+        }
+    }
 }
 
 public struct AgentRuntimeResult: Sendable {

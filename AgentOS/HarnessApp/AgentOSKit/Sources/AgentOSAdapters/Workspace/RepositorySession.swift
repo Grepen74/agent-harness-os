@@ -47,9 +47,10 @@ public final class RepositorySession: Sendable {
             }) : nil
         let runtime = team.runtime
         let runtimeVersion = runtime?.version(in: location.root)
+        let artifacts = FileArtifactStore(directory: workspace.artifactsDirectory)
         reconciler = Reconciler(
             ledger: ledger, tracker: self.tracker.adapter, external: NoExternalSystem(), workspace: workspace,
-            artifacts: FileArtifactStore(directory: workspace.artifactsDirectory),
+            artifacts: artifacts,
             checks: checks ?? CommandCheckRunner(config: config, simulators: SimulatorPool(size: policy.maxParallelAgents)),
             team: team, policy: policy.policy, requirementBranches: workspace,
             acceptanceTestPreflight: SwiftAcceptanceTestPreflight(), publisher: publication, pullRequests: publication,
@@ -57,7 +58,8 @@ public final class RepositorySession: Sendable {
             agentRuntimeName: runtime?.name,
             agentRuntimeVersion: runtimeVersion,
             effectivePolicyJSON: try RepositoryRunPolicy(policy: policy, config: config).json(),
-            benchmarkPerson: benchmark?.startedBy, budget: benchmark?.budget)
+            benchmarkPerson: benchmark?.startedBy, budget: benchmark?.budget,
+            runner: LocalRunner(id: "local", workspace: workspace, artifacts: artifacts))
     }
 
     /// A benchmark's pipeline variant decides the pipeline its entries run with, whatever the settings say.
@@ -163,11 +165,13 @@ public final class RepositorySession: Sendable {
 
     /// Ledger-only recovery, before readiness checks can prevent a repository session from starting.
     public static func recoverInterruptedRuns(in ledger: Ledger) async throws -> [String] {
-        var notes: [String] = []
-        for node in await ledger.workingState().running {
+        var notes = try await ledger.recoverAuxiliaryAgentRuns(includingPreviews: true).map { "Reclaimed \($0) after restart" }
+        let state = await ledger.workingState()
+        for node in state.running {
             guard let active = node.activeRun else { continue }
+            let outcome = state.jobExecutions(for: active.run).isEmpty ? "abandoned: harness restarted" : Ledger.expiredLocalClaim
             var kinds: [EventKind] = [
-                .runFinished(run: active.run, outcome: "abandoned: harness restarted")
+                .runFinished(run: active.run, outcome: outcome)
             ]
             if node.phase == .building { kinds.append(.phaseChanged(to: .ready)) }
             do {

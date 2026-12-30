@@ -295,10 +295,18 @@ worktree root; evidence files are retained in the repository's artifact storage.
 **Pause** stops new rounds, not work already running. Each agent or check in **Running now** has a
 **Stop** button: it waits for the run and its child processes to end, records who stopped it, and leaves
 the node waiting for `harness:retry` without adding a failed attempt. A running preview is listed there
-too; stopping it says so on its ticket, and `harness:preview` starts it again. Closing the repository window or
-quitting also waits for running work to stop. Opening a repo abandons leftover runs from a previous
-app session even if readiness blockers prevent agents from starting. Checks that produce no output
-for 10 minutes are reported as hung, with their log retained.
+too; stopping it says so on its ticket, and `harness:preview` starts it again. Add `harness:stop` to a
+ticket to cancel its active run or preview. If neither is active, the harness replies
+“Nothing to stop: this ticket has no active run.” Closing the repository window or quitting also waits
+for running work to stop. Checks that produce no output for 10 minutes are reported as hung, with
+their log retained.
+
+Every agent role runs as a claimed job on the local runner, including previews, reviewers, diagnosis,
+and lesson writing. A stopped agent job closes its claim without accepting a result. On reopening a
+repo, an interrupted agent job with an open claim is recorded as
+`abandoned: claim expired (harness restarted)`, even if readiness blockers prevent agents from starting.
+Late results for closed claims are refused. Use `harness:retry` to resume ticket work or
+`harness:preview` to start a fresh preview.
 
 ## Browsing the ledger
 

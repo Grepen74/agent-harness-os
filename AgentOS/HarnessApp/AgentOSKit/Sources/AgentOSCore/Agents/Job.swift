@@ -15,11 +15,13 @@ public enum JobCheckKind: String, Codable, Sendable, Equatable {
 
 public enum JobKind: Codable, Sendable, Equatable {
     case agent(AgentRole)
+    case lessonWriter
     case check(JobCheckKind)
 
     var title: String {
         switch self {
         case .agent(let role): role.title
+        case .lessonWriter: "lesson writer"
         case .check(let check): check.title
         }
     }
@@ -31,12 +33,14 @@ public struct Job: Codable, Sendable, Equatable {
     public let node: NodeID?
     public let run: RunID
     public let kind: JobKind
-    public let startingCommit: String
+    public let startingCommit: String?
     public let requirements: [String: String]
     public let policyFingerprint: String
+    public let parentRun: RunID?
 
-    public init(contractVersion: Int, id: String, node: NodeID?, run: RunID, kind: JobKind,
-                startingCommit: String, requirements: [String: String], policyFingerprint: String) {
+    public init(contractVersion: Int = JobResult.currentContractVersion, id: String, node: NodeID?, run: RunID,
+                kind: JobKind, startingCommit: String?, requirements: [String: String] = [:],
+                policyFingerprint: String = "", parentRun: RunID? = nil) {
         self.contractVersion = contractVersion
         self.id = id
         self.node = node
@@ -45,10 +49,11 @@ public struct Job: Codable, Sendable, Equatable {
         self.startingCommit = startingCommit
         self.requirements = requirements
         self.policyFingerprint = policyFingerprint
+        self.parentRun = parentRun
     }
 
     var ledgerSummary: String {
-        "job \(id) · run \(run) · \(kind.title) · start \(startingCommit.prefix(8))"
+        "job \(id) · run \(run) · \(kind.title)" + (startingCommit.map { " · start \($0.prefix(8))" } ?? "")
     }
 }
 
@@ -58,7 +63,7 @@ public struct JobClaim: Codable, Sendable, Equatable {
     public let jobID: String
     public let runnerID: String
 
-    public init(contractVersion: Int, id: String, jobID: String, runnerID: String) {
+    public init(contractVersion: Int = JobResult.currentContractVersion, id: String, jobID: String, runnerID: String) {
         self.contractVersion = contractVersion
         self.id = id
         self.jobID = jobID
@@ -74,6 +79,7 @@ public struct JobResult: Codable, Sendable, Equatable {
     public let claimID: String
     public let runnerID: String
     public let outcome: String
+    public let model: String?
     public let output: String
     public let commitReferences: [String]
     public let evidenceFiles: [StoredArtifact]
@@ -82,12 +88,13 @@ public struct JobResult: Codable, Sendable, Equatable {
 
     public init(contractVersion: Int, jobID: String, claimID: String, runnerID: String, outcome: String,
                 output: String, commitReferences: [String], evidenceFiles: [StoredArtifact],
-                toolVersions: [String: String], runtimeVersions: [String: String]) {
+                toolVersions: [String: String], runtimeVersions: [String: String], model: String? = nil) {
         self.contractVersion = contractVersion
         self.jobID = jobID
         self.claimID = claimID
         self.runnerID = runnerID
         self.outcome = outcome
+        self.model = model
         self.output = output
         self.commitReferences = commitReferences
         self.evidenceFiles = evidenceFiles

@@ -59,7 +59,7 @@ extension Reconciler {
 
     // MARK: Previews
 
-    /// A preview's decomposer run. Not a node's run: nothing is claimed, but its settings and log are kept, since
+    /// A preview claims a decomposer job without starting a node's workflow, since
     /// accepting the preview skips the breakdown. Whatever happens, the ticket hears how it ended.
     private func runPreview(of ticket: Ticket, answers: [Clarification], run: RunID, planned: AgentRunSettings?) async {
         let spec = Planner.rootSpec(for: ticket)
@@ -67,14 +67,12 @@ extension Reconciler {
         let outcome: String
         var comment: String?
         do {
-            try await write(nil, by: .reconciler, [.previewStarted(ticket: ticket.key, node: spec.id, run: run)]
-                + (planned.map { [.agentConfigured(run: run, settings: $0)] } ?? [])
-                + (try agentConfiguration(run, role: .decomposer, settings: planned)))
+            let (job, codebase) = try await startDecomposerJob(
+                run, spec: spec, node: nil, before: [.previewStarted(ticket: ticket.key, node: spec.id, run: run)])
             started = true
             let log = try? artifacts.liveFile(named: AgentLog.fileName(node: spec.id, run: run))
-            let (breakdown, fellBack) = try await recordingFallbackSettings(nil, run: run) {
-                try await propose(spec, ticketKey: ticket.key, clarifications: answers, log: log)
-            }
+            let (breakdown, fellBack) = try await propose(spec, ticketKey: ticket.key, clarifications: answers,
+                                                          log: log, job: job, node: nil, codebase: codebase)
             try Task.checkCancellation()
             let ranWith = (fellBack ?? planned).map { "Proposed by \($0.model), reasoning effort \($0.effort) (\(run)).\n" } ?? ""
             let questions = policy.questions(in: breakdown.report, role: .decomposer)
@@ -120,8 +118,14 @@ extension Reconciler {
         await Task { [comment] in
             if let comment { await self.tracker.comment(on: ticket.key, comment) }
             if started {
-                try? await self.ledger.append([LedgerEvent(node: nil, by: .reconciler,
-                                                           kind: .previewFinished(ticket: ticket.key, run: run, outcome: outcome))])
+                do {
+                    try await self.ledger.append([
+                        LedgerEvent(node: nil, by: .reconciler, kind: .runFinished(run: run, outcome: outcome)),
+                        LedgerEvent(node: nil, by: .reconciler,
+                                    kind: .previewFinished(ticket: ticket.key, run: run, outcome: outcome))])
+                } catch {
+                    self.lifecycleFailure = "Couldn't finish \(run): \(error)"
+                }
             }
         }.value
         completedActions.append("\(ticket.key): preview → \(outcome)")
@@ -130,11 +134,20 @@ extension Reconciler {
     }
 
     /// A preview the ledger says is running but no task of this harness runs was cut off by a restart.
-    private func reclaimInterruptedPreviews(_ report: inout RoundReport) async {
-        for preview in await ledger.workingState().runningPreviews.values where previewRuns[preview.ticket]?.run != preview.run {
-            let outcome = "abandoned: harness restarted"
-            guard (try? await write(nil, by: .reconciler, [
-                .previewFinished(ticket: preview.ticket, run: preview.run, outcome: outcome)])) != nil else { continue }
+    func reclaimInterruptedPreviews(_ report: inout RoundReport) async {
+        let state = await ledger.workingState()
+        for preview in state.runningPreviews.values where previewRuns[preview.ticket]?.run != preview.run {
+            let claimed = !state.jobExecutions(for: preview.run).isEmpty
+            let outcome = claimed ? Ledger.expiredLocalClaim : "abandoned: harness restarted"
+            let finish: [EventKind] = state.jobHistory.unfinishedRuns.contains(preview.run)
+                ? [.runFinished(run: preview.run, outcome: outcome)] : []
+            do {
+                try await write(nil, by: .reconciler, finish + [
+                    .previewFinished(ticket: preview.ticket, run: preview.run, outcome: outcome)])
+            } catch {
+                report.actions.append("Couldn't reclaim preview \(preview.run): \(error)")
+                continue
+            }
             await tracker.comment(on: preview.ticket, "⚠️ \(HarnessCommand.preview.label) (\(preview.run)) was interrupted: " +
                 "the harness restarted. Nothing has been created. Add \(HarnessCommand.preview.label) again to preview it.")
             report.actions.append("\(preview.ticket): preview → \(outcome)")
@@ -180,6 +193,22 @@ extension Reconciler {
         }
 
         switch signal.command {
+        case .stop:
+            let activeRun = node.flatMap { node in
+                node.activeRun.flatMap { ownedRuns[node.id] == $0.run ? $0.run : nil }
+            }
+            let run = previewRuns[ticket.key]?.run ?? activeRun
+            guard let run else {
+                throw Rejection(reason: "Nothing to stop: this ticket has no active run.")
+            }
+            do {
+                try await stopRun(run, by: person)
+            } catch {
+                throw Rejection(reason: "Couldn't stop \(run) (\(error)). Add \(signal.command.label) again.")
+            }
+            return "stopped \(run). Add \(HarnessCommand.retry.label) to resume work, or "
+                + "\(HarnessCommand.preview.label) to run a new preview."
+
         case .preview:
             // A preview does NOT adopt the ticket and creates nothing (doc 05 §3). Its decomposer runs in the
             // background, in one of the agent slots, so rounds (and other work) go on meanwhile.

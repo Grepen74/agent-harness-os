@@ -619,12 +619,13 @@ public struct WorkingState: Sendable {
             node.latestTestFeedback = "\(report.testName): \(report.reason)"
             node.openTestProblem = report.reason
         case .runStarted(let run, let role):
+            if role != .verifier { node.startedAgentRuns.insert(run) }
+            if jobHistory.executions(for: run).contains(where: { $0.job.parentRun != nil }) { break }
             node.activeRun = ActiveRun(run: run, role: role, since: event.at)
             node.latestRun = WorkflowRunState(
                 run: run, role: role, phase: node.phase,
                 isFinalVerification: node.spec.parent == nil && node.phase == .proven
                     && node.requirementVerificationStarted)
-            if role != .verifier { node.startedAgentRuns.insert(run) }
             if role.countsTowardLeafRunBudget { node.agentRunsSinceHuman += 1 }
             if role == .testAuthor || role == .owner { node.hasStartedLeafWriter = true }
             // The new run took the draft over: it keeps its own if it fails too.
@@ -638,7 +639,7 @@ public struct WorkingState: Sendable {
                WorkspaceProblem.isOutcome(outcome) {
                 node.agentRunsSinceHuman = max(0, node.agentRunsSinceHuman - 1)
             }
-            node.activeRun = nil
+            if node.activeRun?.run == run { node.activeRun = nil }
         case .agentCreditsRecorded(let run, let credits), .runCostRecorded(let run, let credits):
             node.recordedCosts[.aiCredits, default: 0] += credits
             node.runsWithRecordedCost.insert(run)

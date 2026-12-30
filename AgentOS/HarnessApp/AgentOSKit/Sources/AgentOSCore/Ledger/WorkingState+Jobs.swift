@@ -8,6 +8,8 @@ extension WorkingState {
 struct JobHistory: Sendable {
     private(set) var byID: [String: JobExecution] = [:]
     private var idsByRun: [RunID: [String]] = [:]
+    private var startedRuns: Set<RunID> = []
+    var unfinishedRuns: Set<RunID> { startedRuns.intersection(idsByRun.keys) }
 
     func executions(for run: RunID) -> [JobExecution] {
         idsByRun[run, default: []].compactMap { byID[$0] }
@@ -22,6 +24,10 @@ struct JobHistory: Sendable {
             byID[jobID]?.status = .closed
         case .jobResultAccepted(let job, let result):
             byID[job.id]?.status = .accepted(result, acknowledgement: event.id)
+        case .runStarted(let run, _):
+            startedRuns.insert(run)
+        case .runFinished(let run, _):
+            startedRuns.remove(run)
         default:
             break
         }

@@ -48,6 +48,7 @@ extension RuntimeRole {
             guardRules: .init(mode: configuration.guardMode, role: role, scope: scope), timeout: configuration.timeout,
             log: log, silent: task == nil, runID: task?.run, agentContext: task?.agentContext ?? agentContext,
             includeComments: includeComments))
+        AgentRunRecording.current?.record(runtimeResult: result)
         if let usage = result.usage { AgentRunRecording.current?.record(usage: usage) }
         if recordsSettings, let settings = result.settings { AgentRunRecording.current?.record(fallback: settings) }
         switch result.outcome {

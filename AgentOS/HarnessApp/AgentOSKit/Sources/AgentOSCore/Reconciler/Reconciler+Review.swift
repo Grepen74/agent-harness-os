@@ -59,22 +59,25 @@ extension Reconciler {
                 }
             }
         }
+        let reviewRun = Self.newRunID()
         let request = ReviewRequest(
             stage: stage, spec: node.spec, acceptanceTests: tests, context: reviewContext,
             instructions: instructions, directory: directory, earlierFindings: earlier, testFolder: folder,
-            log: try? artifacts.liveFile(named: "\(node.id)-\(run)-\(stage.rawValue)-review.log"),
+            log: agentLog(node, reviewRun),
             brokenTestReports: reports, clarifications: await reviewClarifications(for: node, singleOwner: singleOwner),
             approvedTestUpdates: node.approvedTestUpdates, testFiles: node.recordedTests?.files,
             checkResults: results)
-        // Record the reviewer without starting a second workflow claim on the same node.
-        let reviewRun = Self.newRunID()
-        try await write(node.id, by: .reconciler,
-                        agentConfiguration(reviewRun, role: .reviewer, settings: team.runSettings?(.reviewer), node: node))
-        let recordedReview = try await recordingGuardHits(node.id, run: run) {
-            try await watchingUserGitState(node, run: run) { try await reviewer.review(request) }
+        let job = try await startAgentJob(reviewRun, .reviewer, node: node, startingCommit: context.commit, parentRun: run)
+        var result: ReviewResult
+        do {
+            result = try await watchingUserGitState(node, run: reviewRun) {
+                try await invokeAgent(job, node: node.id, in: directory, log: request.log) { try await reviewer.review(request) }
+            }
+        } catch {
+            try await finishAuxiliaryAgent(reviewRun, node: node.id, outcome: Task.isCancelled ? "stopped" : "failed: \(error)")
+            throw error
         }
-        try await recordAgentUsage(recordedReview.recording.usage, node: node.id, run: run)
-        var result = try recordedReview.result.get()
+        try await finishAuxiliaryAgent(reviewRun, node: node.id, outcome: "review returned")
         try Task.checkCancellation()
         let after = try await workspace.reviewContext(in: directory, against: context.baseBranch)
         guard after.commit == context.commit, after.fullDiff == context.fullDiff,
