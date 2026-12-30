@@ -285,10 +285,10 @@ final class SimulatorModel: HarnessActions {
                 defer { view.isRunningBaseline = false }
                 try await simulation.workspace.prepare()
                 let commit = try await simulation.workspace.localMainTip()
-                let baseline = await BaselineRunner(storage: directory).run(
-                    commit: commit, repo: simulation.workspace.repoDirectory) { source in
+                let baseline = try await BaselineRunner(storage: directory).run(
+                    commit: commit, repo: simulation.workspace.repoDirectory, ledger: ledger,
+                    checks: SwiftPMCheckRunner()) { source in
                         try await simulation.workspace.prepareBuild(in: source)
-                        return await SwiftPMCheckRunner().runChecks(in: source, only: nil)
                     }
                 guard self.simulation === simulation, !lifecycle.isShutDown else {
                     throw RequestUnavailable("The simulator changed while the baseline was running. Run it again.")

@@ -197,6 +197,7 @@ public struct NodeState: Sendable, Identifiable {
 /// It is never stored on its own: it can always be rebuilt by replaying the events.
 /// Production: kept as indexed database tables next to the event log.
 public struct WorkingState: Sendable {
+    private(set) var jobHistory = JobHistory()
     public private(set) var asOf = -1
     public private(set) var nodes: [NodeID: NodeState] = [:]
     public private(set) var totalRecordedCosts: [RunCostUnit: Double] = [:]
@@ -339,6 +340,7 @@ public struct WorkingState: Sendable {
     mutating func apply(_ record: RecordedEvent) {
         asOf = record.position
         let event = record.event
+        jobHistory.apply(event)
         if let recorded = event.kind.recordedRunCosts {
             totalRecordedCosts.merge(recorded.costs, uniquingKeysWith: +)
         }
@@ -631,12 +633,13 @@ public struct WorkingState: Sendable {
             node.latestTestFeedback = "\(report.testName): \(report.reason)"
             node.openTestProblem = report.reason
         case .runStarted(let run, let role):
+            if role != .verifier { node.startedAgentRuns.insert(run) }
+            if jobHistory.executions(for: run).contains(where: { $0.job.parentRun != nil }) { break }
             node.activeRun = ActiveRun(run: run, role: role, since: event.at)
             node.latestRun = WorkflowRunState(
                 run: run, role: role, phase: node.phase,
                 isFinalVerification: node.spec.parent == nil && node.phase == .proven
                     && node.requirementVerificationStarted)
-            if role != .verifier { node.startedAgentRuns.insert(run) }
             if role.countsTowardLeafRunBudget { node.agentRunsSinceHuman += 1 }
             if role == .testAuthor || role == .owner { node.hasStartedLeafWriter = true }
             // The new run took the draft over: it keeps its own if it fails too.
@@ -650,7 +653,7 @@ public struct WorkingState: Sendable {
                WorkspaceProblem.isOutcome(outcome) {
                 node.agentRunsSinceHuman = max(0, node.agentRunsSinceHuman - 1)
             }
-            node.activeRun = nil
+            if node.activeRun?.run == run { node.activeRun = nil }
         case .agentCreditsRecorded(let run, let credits), .runCostRecorded(let run, let credits):
             node.recordedCosts[.aiCredits, default: 0] += credits
             node.runsWithRecordedCost.insert(run)

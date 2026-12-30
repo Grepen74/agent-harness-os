@@ -169,7 +169,7 @@ extension Reconciler {
         }
         let (result, recording) = try await recordingGuardHits(node, run: run, pinnedSettings: pinnedSettings, agent)
         if let settings = recording.fellBack {
-            try? await ledger.append([LedgerEvent(node: node, by: .reconciler, kind: .agentConfigured(run: run, settings: settings))])
+            try await ledger.append([LedgerEvent(node: node, by: .reconciler, kind: .agentConfigured(run: run, settings: settings))])
         }
         try await recordExecutedConfiguration(recording, node: node, run: run)
         try await recordAgentUsage(recording.usage, node: node, run: run)
@@ -178,15 +178,17 @@ extension Reconciler {
 
     func recordAgentUsage(_ usage: RunUsage?, node: NodeID?, run: RunID) async throws {
         guard let usage else { return }
-        let kind: EventKind
+        try await ledger.append([LedgerEvent(node: node, by: .reconciler, kind: Self.agentUsageEvent(usage, run: run))])
+    }
+
+    static func agentUsageEvent(_ usage: RunUsage, run: RunID) -> EventKind {
         // Preserve the established event for AI-credit-only reports.
         if usage.inputTokens == nil, usage.outputTokens == nil,
            usage.costs.count == 1, let credits = usage.costs[.aiCredits] {
-            kind = .agentCreditsRecorded(run: run, credits: credits)
+            return .agentCreditsRecorded(run: run, credits: credits)
         } else {
-            kind = .runUsageRecorded(run: run, usage: usage)
+            return .runUsageRecorded(run: run, usage: usage)
         }
-        try await ledger.append([LedgerEvent(node: node, by: .reconciler, kind: kind)])
     }
 
     /// Writes each hit even when the guarded operation throws or is cancelled.

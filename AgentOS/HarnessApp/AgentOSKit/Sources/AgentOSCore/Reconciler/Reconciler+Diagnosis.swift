@@ -28,7 +28,25 @@ extension Reconciler {
         guard let diagnoser = team.diagnoser, let escalation = node.flags[.escalated] else { return nil }
         let run = Self.newRunID()
         let author = Participant.agent(run: run, role: .diagnoser)
-        try await write(node.id, by: .reconciler, agentRunStarted(run, .diagnoser, node: node), expecting: node.version)
+        let worktree = workspace.worktree(for: node.id)
+        let hasWorktree = FileManager.default.fileExists(atPath: worktree.path)
+        let snapshot = hasWorktree ? nil : try? await workspace.createSnapshot()
+        let directory = hasWorktree ? worktree : snapshot
+        let head: String?
+        do {
+            head = if let directory { try await workspace.agentCheckoutHead(in: directory) } else { nil }
+        } catch {
+            if let snapshot { await workspace.removeSnapshot(snapshot) }
+            try await startFailedAgentSetup(run, .diagnoser, node: node)
+            return try await finishDiagnosis(nil, failure: diagnosisFailure(error), node: node, run: run, author: author)
+        }
+        let job: AgentJobClaim
+        do {
+            job = try await startAgentJob(run, .diagnoser, node: node, startingCommit: head)
+        } catch {
+            if let snapshot { await workspace.removeSnapshot(snapshot) }
+            throw error
+        }
         let records = await ledger.records(for: node.id)
         let recent = records.suffix(Self.diagnosisHistoryLimit)
         let earlierGuardHits = records[..<recent.startIndex].filter {
@@ -39,20 +57,25 @@ extension Reconciler {
             "\($0.event.at.ISO8601Format()) \($0.event.by.label): \($0.event.kind.summary)"
         }
         let log = agentLog(node, run)
-        let worktree = workspace.worktree(for: node.id)
-        let snapshot = FileManager.default.fileExists(atPath: worktree.path) ? nil : try? await workspace.createSnapshot()
         let request = DiagnosisRequest(
             ticketKey: node.ticket, title: node.spec.title, acceptanceCriteria: node.spec.acceptanceCriteria,
             escalation: escalation, history: history, logs: recentRunLogs(of: node, in: records, beside: log),
-            directory: snapshot ?? (FileManager.default.fileExists(atPath: worktree.path) ? worktree : nil), log: log)
+            directory: directory, log: log)
         var diagnosis: Diagnosis?
         var failure: String?
         do {
-            diagnosis = try await recordingFallback(node.id, run: run) { try await diagnoser.diagnose(request) }
+            diagnosis = try await invokeAgent(job, node: node.id, in: request.directory, log: log) {
+                try await diagnoser.diagnose(request)
+            }
         } catch {
-            failure = "\(error)".split(separator: "\n", maxSplits: 1).first.map { String($0.prefix(300)) } ?? "\(error)"
+            failure = diagnosisFailure(error)
         }
         if let snapshot { await workspace.removeSnapshot(snapshot) }
+        return try await finishDiagnosis(diagnosis, failure: failure, node: node, run: run, author: author)
+    }
+
+    private func finishDiagnosis(_ diagnosis: Diagnosis?, failure: String?, node: NodeState,
+                                 run: RunID, author: Participant) async throws -> String {
         // Written directly: a stopped task's writes are refused, and an open run would be escalated again. Stopped
         // by a person, it isn't started again; interrupted by closing the window or quitting, the node still needs
         // its diagnosis.
@@ -70,6 +93,10 @@ extension Reconciler {
         await tracker.comment(on: node.ticket, "🩺 Diagnosis (by an agent, from the history and logs; nothing was changed)\n"
             + "Likely cause: \(diagnosis.cause)\nSuggested next step: \(diagnosis.nextStep)")
         return "\(node.displayName) diagnosed"
+    }
+
+    private func diagnosisFailure(_ error: any Error) -> String {
+        "\(error)".split(separator: "\n", maxSplits: 1).first.map { String($0.prefix(300)) } ?? "\(error)"
     }
 
     /// The logs of the node's last few agent runs that still exist, oldest first.

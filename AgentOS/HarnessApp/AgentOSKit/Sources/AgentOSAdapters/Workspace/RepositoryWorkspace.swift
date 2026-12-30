@@ -280,6 +280,11 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
         try await git(["rev-parse", "HEAD"], in: directory).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    public func agentCheckoutHead(in directory: URL) async throws -> String? {
+        guard FileManager.default.fileExists(atPath: directory.appending(path: ".git").path) else { return nil }
+        return try await head(of: directory)
+    }
+
     public func changedFiles(in directory: URL) async throws -> [String] {
         let landingBranch = try landingBranch(for: directory.lastPathComponent)
         let base = try await leafBase(in: directory, landingBranch: landingBranch)
@@ -311,19 +316,7 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
             ? try JSONDecoder().decode(UIReviewEvidence.self, from: Data(contentsOf: evidenceFile)) : nil
         if var ui = evidence {
             func preserve(_ path: String, named name: String) throws -> String {
-                let root = directory.resolvingSymlinksInPath().standardizedFileURL.path + "/"
-                var path = path
-                // Written into this working copy on the Mac the harness moved from: the same file here.
-                let marker = "/worktrees/\(directory.lastPathComponent)/"
-                if path.hasPrefix("/"), !path.hasPrefix(root), !path.hasPrefix(directory.path + "/"),
-                   let range = path.range(of: marker, options: .backwards) {
-                    path = String(path[range.upperBound...])
-                }
-                let file = (path.hasPrefix("/") ? URL(filePath: path) : directory.appending(path: path))
-                    .resolvingSymlinksInPath().standardizedFileURL
-                guard file.path.hasPrefix(root) else {
-                    throw AgentFailure("UI evidence must be inside the candidate worktree: \(path)")
-                }
+                let file = try Self.resolveUIEvidencePath(path, in: directory)
                 return try FileArtifactStore(directory: artifactsDirectory).put(
                     named: "\(commit)-\(name)-\(file.lastPathComponent)", contents: Data(contentsOf: file)).path
             }
@@ -336,6 +329,23 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
         }
         return ReviewContext(baseBranch: branch, commit: commit, fullDiff: diff,
                              changedFiles: files, recentChanges: recent, uiEvidence: evidence)
+    }
+
+    static func resolveUIEvidencePath(_ path: String, in directory: URL) throws -> URL {
+        let root = directory.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        var path = path
+        // A moved harness can still read evidence recorded with the old worktree's absolute path.
+        let marker = "/worktrees/\(directory.lastPathComponent)/"
+        if path.hasPrefix("/"), !path.hasPrefix(root), !path.hasPrefix(directory.path + "/"),
+           let range = path.range(of: marker, options: .backwards) {
+            path = String(path[range.upperBound...])
+        }
+        let file = (path.hasPrefix("/") ? URL(filePath: path) : directory.appending(path: path))
+            .resolvingSymlinksInPath().standardizedFileURL
+        guard file.path.hasPrefix(root) else {
+            throw AgentFailure("UI evidence must be inside the candidate worktree: \(path)")
+        }
+        return file
     }
 
     // MARK: Tests
@@ -620,13 +630,19 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
     /// Fast-forwards the landing branch to the leaf's branch by moving the ref only (compare-and-swap), so no
     /// checkout is involved. Refuses if a checkout has the landing branch checked out: it would fall out of step.
     public func landOnMain(_ id: NodeID) async throws -> String {
+        try await landOnMain(id, checkedCommit: revision(branch(for: id)))
+    }
+
+    public func landOnMain(_ id: NodeID, checkedCommit: String) async throws -> String {
+        guard try await revision(branch(for: id)) == checkedCommit else {
+            throw AgentFailure("The landing candidate changed after it was checked. Add harness:retry to check it again.")
+        }
         let landingBranch = try landingBranch(for: id)
-        let reviewed = try await revision(branch(for: id))
         let old = try await revision(landingBranch)
-        let ancestor = try await ProcessRunner.run("/usr/bin/env", ["git", "merge-base", "--is-ancestor", old, reviewed], in: root)
+        let ancestor = try await ProcessRunner.run("/usr/bin/env", ["git", "merge-base", "--is-ancestor", old, checkedCommit], in: root)
         guard ancestor.status == 0 else { throw AgentFailure("\(branch(for: id)) is not a fast-forward of \(landingBranch)") }
         if let reason = try await whyLandingMustWait(for: id) { throw AgentFailure(reason) }
-        let tip = try await withoutUIEvidence(reviewed, id: id)
+        let tip = try await withoutUIEvidence(checkedCommit, id: id)
         try await git(["update-ref", "-m", "agentos: land \(id)", "refs/heads/\(landingBranch)", tip, old], in: root)
         return tip
     }

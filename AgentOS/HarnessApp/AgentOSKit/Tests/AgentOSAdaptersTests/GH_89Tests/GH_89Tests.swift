@@ -343,8 +343,9 @@ struct GH_89Tests {
                 if case .runStarted(_, .implementer) = $0.event.kind { return $0.event.node == "b-ready" }
                 return false
             })
-            let prefix = try Ledger()
-            try await prefix.append(records.filter { $0.position < started.position }.map(\.event))
+            let store = InMemoryLedgerStore()
+            store.append(records.filter { $0.position < started.position })
+            let prefix = try Ledger(store: store)
             let whenStarted = await prefix.workingState()
             #expect(whenStarted.status(of: try #require(whenStarted.nodes["a"])) == "Done",
                     "The dependency must already be Done when the dependent claims its implementer")

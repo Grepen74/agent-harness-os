@@ -52,6 +52,7 @@ extension GH_254Tests {
 
     actor Runtime: AgentRuntime {
         static let rule = "Wait for an explicit test signal instead of a delay."
+        static let logLine = "Fixture lesson writer started."
         private let failure: String?
         private(set) var requests: [AgentRuntimeRequest] = []
         private(set) var groupKeys: Set<String> = []
@@ -62,6 +63,7 @@ extension GH_254Tests {
 
         func run(_ request: AgentRuntimeRequest) async throws -> AgentRuntimeResult {
             requests.append(request)
+            AgentLog.append(Self.logLine, to: request.log)
             if let failure {
                 return AgentRuntimeResult(outcome: .failed(failure), output: "", usage: nil, model: nil, effort: nil,
                                           runtimeName: "fixture", runtimeVersion: "1")
@@ -178,24 +180,52 @@ extension GH_254Tests {
             return try String(contentsOf: file, encoding: .utf8)
         }
 
-        func snapshot(excludingReportIn directory: URL? = nil) throws -> [String: Entry] {
+        func expectClaimedLessonRun(runtime: Runtime) async throws {
+            let records = try await ledger(in: repo).allRecords()
+            let runs = records.compactMap { record -> (job: AgentOSCore.Job, claim: JobClaim)? in
+                guard case .jobIssued(let job, let claim) = record.event.kind,
+                      job.kind == .lessonWriter else { return nil }
+                return (job, claim)
+            }
+            let run = try #require(runs.first, "The command must persist the lesson writer's job and claim")
+            #expect(records.contains {
+                guard case .runStarted(let runID, _) = $0.event.kind else { return false }
+                return runID == run.job.run
+            })
+            #expect(records.contains {
+                guard case .jobResultAccepted(let job, let result) = $0.event.kind else { return false }
+                return job.id == run.job.id && result.claimID == run.claim.id
+            })
+            #expect(records.contains {
+                guard case .runFinished(let runID, _) = $0.event.kind else { return false }
+                return runID == run.job.run
+            })
+            let log = try #require(await runtime.requests.first?.log, "The lesson writer must have a live log")
+            let storagePath = storage.resolvingSymlinksInPath().pathComponents
+            #expect(log.resolvingSymlinksInPath().pathComponents.starts(with: storagePath))
+            #expect(try String(contentsOf: log, encoding: .utf8).contains(Runtime.logLine))
+        }
+
+        func snapshot(excludingReportIn directory: URL? = nil, excludingHarnessStorage: Bool = false) throws -> [String: Entry] {
             let report = try directory.map { directory in
                 let rootComponents = root.pathComponents
                 let components = directory.pathComponents
                 try #require(components.starts(with: rootComponents), "The report must be inside the fixture")
                 return (Array(components.dropFirst(rootComponents.count)) + [Self.reportName]).joined(separator: "/")
             }
-            return try Self.tree(root, relativePath: "", excluding: report)
+            var excluded = Set([report].compactMap { $0 })
+            if excludingHarnessStorage { excluded.insert(storage.lastPathComponent) }
+            return try Self.tree(root, relativePath: "", excluding: excluded)
         }
 
-        private static func tree(_ directory: URL, relativePath: String, excluding report: String?) throws -> [String: Entry] {
+        private static func tree(_ directory: URL, relativePath: String, excluding excluded: Set<String>) throws -> [String: Entry] {
             var entries: [String: Entry] = [relativePath: .directory]
             for file in try FileManager.default.contentsOfDirectory(at: directory,
                                                                     includingPropertiesForKeys: [.isDirectoryKey]) {
                 let path = relativePath.isEmpty ? file.lastPathComponent : "\(relativePath)/\(file.lastPathComponent)"
-                guard path != report else { continue }
+                guard !excluded.contains(path) else { continue }
                 if try file.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
-                    entries.merge(try tree(file, relativePath: path, excluding: report), uniquingKeysWith: { first, _ in first })
+                    entries.merge(try tree(file, relativePath: path, excluding: excluded), uniquingKeysWith: { first, _ in first })
                 } else {
                     entries[path] = .file(try Data(contentsOf: file))
                 }

@@ -134,7 +134,7 @@ public struct LedgerPane: View {
 private extension EventKind {
     var showsFullLedgerSummary: Bool {
         switch self {
-        case .leafTierRecorded, .settingsChanged: true
+        case .leafTierRecorded, .settingsChanged, .jobIssued, .jobResultAccepted: true
         default: false
         }
     }

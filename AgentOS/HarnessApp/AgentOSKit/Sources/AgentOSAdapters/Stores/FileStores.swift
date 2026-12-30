@@ -113,4 +113,9 @@ public struct FileArtifactStore: ArtifactStore {
         FileManager.default.createFile(atPath: url.path, contents: nil)
         return url
     }
+
+    public func linkLiveFile(named name: String, to source: URL) throws -> Bool {
+        try FileManager.default.linkItem(at: source, to: directory.appending(path: name))
+        return true
+    }
 }

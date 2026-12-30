@@ -26,25 +26,33 @@ extension Reconciler {
         let run = Self.newRunID()
         let author = Participant.agent(run: run, role: .owner)
         let layout: [EventKind] = node.needsLeafTestLayoutChoice ? [.leafTestLayoutChosen(layout: workflow.leafTestLayout)] : []
-        try await write(node.id, by: .reconciler, layout + agentRunStarted(run, .owner, node: node) + [.phaseChanged(to: .building)],
-                        expecting: node.version)
+        if let runBudget { try await ledger.checkRunBudget(runBudget) }
+        let directory: URL
+        let startingCommit: String?
+        let phase: [EventKind] = [.phaseChanged(to: .building)]
+        let reusesCheckout = node.testsDigest != nil || node.recordedTests != nil
+        do {
+            directory = reusesCheckout ? workspace.worktree(for: node.id) : try await workspace.createWorktree(for: node.id)
+            startingCommit = try await workspace.agentCheckoutHead(in: directory)
+        } catch {
+            try await startFailedAgentSetup(run, .owner, node: node, before: layout, after: phase)
+            throw error
+        }
+        let job = try await startAgentJob(run, .owner, node: node, startingCommit: startingCommit, before: layout, after: phase)
         let current = await ledger.workingState().nodes[node.id] ?? node
         let locked = current.testsDigest != nil
         let folder = workspace.testFolder(for: node.spec)
         let feature = current.leafTestLayout == .feature
         let testArea = workspace.testArea.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        var directory = workspace.worktree(for: node.id)
-        if locked || current.recordedTests != nil {
+        if reusesCheckout {
             try await workspace.discardChanges(keeping: [], in: directory)
-        } else {
-            directory = try await workspace.createWorktree(for: node.id)
         }
         let existingTests = feature && !locked ? Set(try committedTestFiles(in: directory, folder: testArea)) : []
         try await workspace.prepareBuild(in: directory)
         let task = await makeTask(current, run: run, in: directory, log: agentLog(node, run), for: .owner)
         let report = try await withScratchDirectory(task.scratchDirectory) {
-            try await recordingFallback(node.id, run: run) {
-                try await watchingUserGitState(node, run: run) { try await owner.own(task) }
+            try await watchingUserGitState(node, run: run) {
+                try await invokeAgent(job, node: node.id, in: task.directory, log: task.log) { try await owner.own(task) }
             }
         }
         try Task.checkCancellation()

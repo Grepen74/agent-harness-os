@@ -133,6 +133,9 @@ public enum EventKind: Codable, Sendable {
     case expectedAPIReported([String])
     case brokenTestReported(BrokenTestReport)
     case brokenTestRouted(testName: String, outcome: BrokenTestRoutingOutcome)
+    case jobIssued(job: Job, claim: JobClaim)
+    case jobClaimClosed(jobID: String, claimID: String)
+    case jobResultAccepted(job: Job, result: JobResult)
     /// Claim + intent: written BEFORE the agent starts, so a crash can't run it twice unnoticed (doc 07 §3).
     case runStarted(run: RunID, role: AgentRole)
     /// The model and reasoning effort an agent run starts with; written with its `runStarted`. Written again with
@@ -388,6 +391,10 @@ extension EventKind {
             outcome == .sentBackToTestAuthor
                 ? "broken test \(testName) sent back to the test author"
                 : "broken test \(testName) waiting for a person"
+        case .jobIssued(let job, let claim): "Issued \(job.ledgerSummary) · runner \(claim.runnerID)"
+        case .jobClaimClosed(let jobID, let claimID): "Closed claim \(claimID) for job \(jobID) without a result"
+        case .jobResultAccepted(let job, let result):
+            "Accepted \(job.ledgerSummary) · runner \(result.runnerID) · \(result.outcome)\(result.ledgerVersionSummary)"
         case .runStarted(let run, let role): "\(role.rawValue) run \(run) started"
         case .runConfigurationRecorded(let run, let fingerprint, let parts):
             "\(run) configuration \(fingerprint.prefix(8)): harness \(parts.harnessBuild.summary), \(parts.agentRuntimeName) \(parts.agentRuntimeVersion), \(parts.pipelineVariant)"

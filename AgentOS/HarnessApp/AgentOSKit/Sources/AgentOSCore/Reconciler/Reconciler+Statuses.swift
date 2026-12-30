@@ -44,7 +44,7 @@ extension Reconciler {
     }
 
     func write(_ node: NodeID?, by who: Participant, _ kinds: [EventKind], expecting version: Int? = nil,
-               continuingRun: Bool = false) async throws {
+               continuingRun: Bool = false, issuing job: AgentJobClaim? = nil) async throws {
         try Task.checkCancellation()
         let at = now()
         var checkConfiguration: [EventKind] = []
@@ -69,11 +69,16 @@ extension Reconciler {
         }.first
         let isPreviewStart = kinds.contains { if case .previewStarted = $0 { return true }; return false }
         let budget = !continuingRun && (starting != nil || isPreviewStart) ? runBudget : nil
-        if let node, let starting { ownedRuns[node] = starting }
+        if let node, let starting, !continuingRun { ownedRuns[node] = starting }
         do {
-            try await ledger.append(events, expecting: expecting, runBudget: budget)
+            if let job {
+                try await ledger.appendIssuingJob(events, job: job.job, claim: job.claim, expecting: expecting,
+                                                 runBudget: budget)
+            } else {
+                try await ledger.append(events, expecting: expecting, runBudget: budget)
+            }
         } catch {
-            if let node, starting != nil { ownedRuns[node] = nil }
+            if let node, starting != nil, !continuingRun { ownedRuns[node] = nil }
             throw error
         }
         if let node { await projectStatus(of: node) }

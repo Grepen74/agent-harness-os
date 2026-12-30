@@ -78,6 +78,7 @@ public final class AgentRunRecording: @unchecked Sendable {
     private var totalUsage: RunUsage?
     private var hits: [AgentGuardHit] = []
     private var activities: [String] = []
+    private var runtimeResult: AgentRuntimeResult?
     public let runID: RunID?
     public let runtimeVersion: String?
     public let pinnedSettings: AgentRunSettings?
@@ -89,6 +90,12 @@ public final class AgentRunRecording: @unchecked Sendable {
     }
 
     public var activity: [String] { lock.withLock { activities } }
+
+    var finalRuntimeResult: AgentRuntimeResult? { lock.withLock { runtimeResult } }
+
+    public func record(runtimeResult: AgentRuntimeResult) {
+        lock.withLock { self.runtimeResult = runtimeResult }
+    }
 
     public func record(activity message: String) {
         lock.withLock {

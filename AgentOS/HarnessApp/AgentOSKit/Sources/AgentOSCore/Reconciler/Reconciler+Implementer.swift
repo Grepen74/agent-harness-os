@@ -32,11 +32,16 @@ extension Reconciler {
         let workflow = await effectivePolicy(for: node.id)
         let run = Self.newRunID()
         let author = Participant.agent(run: run, role: .implementer)
-        // Record the claim and intent first; only then start the agent.
-        try await write(node.id, by: .reconciler,
-                        agentRunStarted(run, .implementer, node: node) + [.phaseChanged(to: .building)],
-                        expecting: node.version)
         let directory = workspace.worktree(for: node.id)
+        let startingCommit: String?
+        do {
+            startingCommit = try await workspace.agentCheckoutHead(in: directory)
+        } catch {
+            try await startFailedAgentSetup(run, .implementer, node: node)
+            throw error
+        }
+        let job = try await startAgentJob(run, .implementer, node: node, startingCommit: startingCommit,
+                                          after: [.phaseChanged(to: .building)])
         // What the run started from, so a run that runs out of time can tell whether it got any further.
         var carriedOver: String?
         var restoredAny = false
@@ -56,11 +61,10 @@ extension Reconciler {
             try await workspace.prepareBuild(in: directory)
             let task = await makeTask(node, run: run, in: directory, log: agentLog(node, run), for: .implementer,
                                       unfinishedWork: unfinished)
+            let implementer = team.implementer
             let implementationResult = try await withScratchDirectory(task.scratchDirectory) {
-                try await recordingFallback(node.id, run: run) {
-                    try await watchingUserGitState(node, run: run) {
-                        try await team.implementer.implement(task)
-                    }
+                try await watchingUserGitState(node, run: run) {
+                    try await invokeAgent(job, node: node.id, in: directory, log: task.log) { try await implementer.implement(task) }
                 }
             }
             try Task.checkCancellation()

@@ -45,8 +45,15 @@ public enum LessonsCommand {
             var failure: String?
             if !groups.isEmpty {
                 do {
+                    let lock = try RepositoryStorage.lock(for: location.identity, in: storageRoot)
+                    defer { lock.release() }
+                    let ledger = try Ledger(store: store)
+                    _ = try await ledger.recoverAuxiliaryAgentRuns()
                     suggestions = try await suggest(evidence, runtime: runtime, repo: location.root,
-                                                    storageRoot: storageRoot, decode: decodeSuggestions)
+                                                    storageRoot: storageRoot, ledger: ledger,
+                                                    artifacts: FileArtifactStore(directory: store.fileURL
+                                                        .deletingLastPathComponent().appending(path: "artifacts")),
+                                                    decode: decodeSuggestions)
                 } catch {
                     failure = String(describing: error)
                 }
@@ -66,6 +73,7 @@ public enum LessonsCommand {
 
     private static func suggest(
         _ groups: [LessonGroupEvidence], runtime: any AgentRuntime, repo: URL, storageRoot: URL,
+        ledger: Ledger, artifacts: any ArtifactStore,
         decode: (@Sendable (String, [String]) async -> [String: (rule: String, placement: String)])?
     ) async throws -> [String: (rule: String, placement: String)] {
         let files = FileManager.default
@@ -83,22 +91,30 @@ public enum LessonsCommand {
         do {
             let workspace = scratch.appending(path: "workspace", directoryHint: .isDirectory)
             try files.createDirectory(at: workspace, withIntermediateDirectories: false)
-            if let decode {
-                let keys = groups.map(\.key)
-                let output = try await writer.suggestionOutput(for: groups, in: workspace)
-                let decoded = await decode(output, keys)
-                guard Set(decoded.keys) == Set(keys), decoded.values.allSatisfy({
-                    !$0.rule.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        && !$0.placement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                }) else {
-                    throw AgentFailure("The agent did not return usable suggestions.")
+            let parts = RunConfigurationParts(
+                harnessBuild: HarnessBuildStamp.current, effectivePolicyJSON: #"{"agentGuard":"enforce"}"#,
+                role: .diagnoser, model: "default", effort: "default", agentRuntimeName: runtime.name,
+                agentRuntimeVersion: runtime.version(in: workspace) ?? "unknown", pipelineVariant: "lessons")
+            result = .success(try await Reconciler.runLessonWriter(
+                in: workspace, ledger: ledger, runner: LocalRunner(id: "local"), artifacts: artifacts,
+                configuration: parts
+            ) { log in
+                if let decode {
+                    let keys = groups.map(\.key)
+                    let output = try await writer.suggestionOutput(for: groups, in: workspace, log: log)
+                    let decoded = await decode(output, keys)
+                    guard Set(decoded.keys) == Set(keys), decoded.values.allSatisfy({
+                        !$0.rule.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            && !$0.placement.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    }) else {
+                        throw AgentFailure("The agent did not return usable suggestions.")
+                    }
+                    return decoded
                 }
-                result = .success(decoded)
-            } else {
-                result = .success(try await writer.suggestRules(for: groups, in: workspace).mapValues {
+                return try await writer.suggestRules(for: groups, in: workspace, log: log).mapValues {
                     (rule: $0.rule, placement: placementLabel($0.placement))
-                })
-            }
+                }
+            })
         } catch {
             result = .failure(error)
         }

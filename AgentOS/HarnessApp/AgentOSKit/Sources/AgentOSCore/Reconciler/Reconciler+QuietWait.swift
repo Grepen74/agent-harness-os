@@ -2,7 +2,7 @@ import Foundation
 import Synchronization
 
 extension Reconciler {
-    /// Waits until every step but `id`'s (and its landing batch's), and every preview, has finished. Used with
+    /// Waits until every step but `id`'s (and its landing batch's), and every standalone agent, has finished. Used with
     /// `quietLandings`, so none starts meanwhile. Returns early when the caller is cancelled, so Stop doesn't wait
     /// for unrelated work.
     func waitForOtherWork(than id: NodeID) async {
@@ -17,6 +17,8 @@ extension Reconciler {
             } else if let preview = previewRuns.values.first(where: { !awaitedPreviews.contains($0.run) }) {
                 awaitedPreviews.insert(preview.run)
                 await Self.untilFinishedOrCancelled { await preview.task.value }
+            } else if let lesson = lessonRuns.values.first {
+                await Self.untilFinishedOrCancelled(lesson.wait)
             } else {
                 return
             }

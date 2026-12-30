@@ -202,32 +202,61 @@ public struct BaselineRunner: Sendable {
     public init(storage: URL) { self.storage = storage }
 
     public func run(config: RepoConfig, commit: String, repo root: URL) async -> Baseline {
-        await run(commit: commit, repo: root) { source in
-            await CommandCheckRunner(config: config).runChecks(in: source, only: nil)
+        do {
+            return try await run(config: config, commit: commit, repo: root, ledger: Ledger())
+        } catch {
+            return Baseline(commit: commit, passed: false, summary: "Could not finish the baseline: \(error)",
+                            seconds: 0, log: nil)
         }
     }
 
-    public func run(commit: String, repo root: URL,
-                    check: @Sendable (URL) async throws -> CheckOutput) async -> Baseline {
+    public func run(config: RepoConfig, commit: String, repo root: URL, ledger: Ledger) async throws -> Baseline {
+        try await run(commit: commit, repo: root, ledger: ledger, checks: CommandCheckRunner(config: config))
+    }
+
+    public func run(commit: String, repo root: URL, ledger: Ledger, checks: any CheckRunner,
+                    prepare: @Sendable (URL) async throws -> Void = { _ in }) async throws -> Baseline {
+        try await ledger.recoverRepositoryBaselines()
         let started = ContinuousClock.now
         func seconds() -> Int { Int((ContinuousClock.now - started).components.seconds) }
         let source = storage.appending(path: "baseline/src", directoryHint: .isDirectory)
         let archive = storage.appending(path: "baseline/src.tar")
-        var output: CheckOutput
         do {
             try? FileManager.default.removeItem(at: source)
             try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
             try await Self.succeed("/usr/bin/env", ["git", "archive", "--format=tar", "-o", archive.path, commit], in: root)
             try await Self.succeed("/usr/bin/tar", ["-xf", archive.path, "-C", source.path], in: root)
             try? FileManager.default.removeItem(at: archive)
-            do { output = try await check(source) }
-            catch { output = CheckOutput(passed: false, summary: "could not run baseline checks: \(error)", log: "\(error)") }
         } catch {
-            output = CheckOutput(passed: false, summary: "could not export \(commit.prefix(8)): \(error)", log: "\(error)")
+            try Task.checkCancellation()
+            let output = CheckOutput(passed: false, summary: "could not export \(commit.prefix(8)): \(error)", log: "\(error)")
+            return baseline(commit: commit, output: output, seconds: seconds())
         }
+        do {
+            try await prepare(source)
+        } catch {
+            try Task.checkCancellation()
+            let output = CheckOutput(passed: false, summary: "could not run baseline checks: \(error)", log: "\(error)")
+            return baseline(commit: commit, output: output, seconds: seconds())
+        }
+        let runner = LocalRunner(id: "local")
+        let run = "run-\(UUID().uuidString.lowercased())"
+        let check = ClaimedCheck(kind: .baseline, node: nil, run: run, commit: commit, suite: nil, runner: runner)
+        try await ledger.issueJob(check.job, claim: check.claim)
+        let output: CheckOutput
+        do {
+            output = try await check.execute(on: runner, ledger: ledger, checks: checks, in: source, log: nil)
+        } catch {
+            try await ledger.closeJobClaim(jobID: check.job.id, claimID: check.claim.id)
+            throw error
+        }
+        return baseline(commit: commit, output: output, seconds: seconds())
+    }
+
+    private func baseline(commit: String, output: CheckOutput, seconds: Int) -> Baseline {
         let store = FileArtifactStore(directory: storage.appending(path: "artifacts", directoryHint: .isDirectory))
         let log = try? store.put(named: "baseline-\(commit.prefix(8)).log", contents: Data(output.log.utf8))
-        return Baseline(commit: commit, passed: output.passed, summary: output.summary, seconds: seconds(), log: log)
+        return Baseline(commit: commit, passed: output.passed, summary: output.summary, seconds: seconds, log: log)
     }
 
     struct CommandFailed: Error, CustomStringConvertible {

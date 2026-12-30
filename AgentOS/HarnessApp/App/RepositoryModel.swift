@@ -321,7 +321,8 @@ final class RepositoryModel: HarnessActions {
         view.isRunningBaseline = true
         defer { view.isRunningBaseline = false }
         log("Running the baseline on \(location.branch) at \(location.commit.prefix(8))…")
-        let baseline = await BaselineRunner(storage: storage).run(config: config, commit: location.commit, repo: location.root)
+        let baseline = try await BaselineRunner(storage: storage)
+            .run(config: config, commit: location.commit, repo: location.root, ledger: ledger)
         guard !isClosed else { throw RequestUnavailable("The repository window is closing.") }
         try await ledger.record(baseline, by: actor)
         log("Baseline \(baseline.passed ? "passed" : "FAILED") in \(baseline.seconds)s: \(baseline.summary)")

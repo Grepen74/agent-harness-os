@@ -17,9 +17,10 @@ public struct RuntimeLessonWriter: Sendable, RuntimeRole {
         )
     }
 
-    public func suggestRules(for groups: [LessonGroupEvidence], in directory: URL) async throws -> [String: LessonSuggestion] {
+    public func suggestRules(for groups: [LessonGroupEvidence], in directory: URL, log: URL? = nil) async throws
+        -> [String: LessonSuggestion] {
         guard !groups.isEmpty else { return [:] }
-        let output = try await suggestionOutput(for: groups, in: directory)
+        let output = try await suggestionOutput(for: groups, in: directory, log: log)
         guard let suggestions = try? JSONDecoder().decode([String: LessonSuggestion].self, from: Data(output.utf8)),
               Set(suggestions.keys) == Set(groups.map(\.key)),
               suggestions.values.allSatisfy({ !$0.rule.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
@@ -28,7 +29,7 @@ public struct RuntimeLessonWriter: Sendable, RuntimeRole {
         return suggestions
     }
 
-    func suggestionOutput(for groups: [LessonGroupEvidence], in directory: URL) async throws -> String {
+    func suggestionOutput(for groups: [LessonGroupEvidence], in directory: URL, log: URL? = nil) async throws -> String {
         // JSON escapes newlines in evidence strings, so none can introduce a closing delimiter line.
         let evidence = String(decoding: try JSONEncoder().encode(groups), as: UTF8.self)
         let prompt = """
@@ -44,6 +45,6 @@ public struct RuntimeLessonWriter: Sendable, RuntimeRole {
         \(evidence)
         GROUPED EVIDENCE>>>
         """
-        return try await run(prompt, as: .diagnoser, in: directory, log: nil, includeComments: false).output
+        return try await run(prompt, as: .diagnoser, in: directory, log: log, includeComments: false).output
     }
 }

@@ -14,6 +14,17 @@ public enum ProcessRunner {
         /// Ended by its `StallWatch`: how long it had been quiet since the marker line.
         public var stalledFor: Duration?
         public var stalled: Bool { stalledFor != nil }
+
+        init(status: Int32, output: String, outputBytes: Data? = nil, crashSignal: Int32?,
+             idleTimedOut: Bool, timedOut: Bool, stalledFor: Duration? = nil) {
+            self.status = status
+            self.output = output
+            self.outputBytes = outputBytes ?? Data(output.utf8)
+            self.crashSignal = crashSignal
+            self.idleTimedOut = idleTimedOut
+            self.timedOut = timedOut
+            self.stalledFor = stalledFor
+        }
     }
 
     /// Ends a command that has gone quiet right after a line starting with `marker` (leading spaces aside), e.g. a

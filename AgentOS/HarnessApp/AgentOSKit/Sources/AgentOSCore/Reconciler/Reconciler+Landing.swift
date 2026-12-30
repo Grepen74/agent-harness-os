@@ -19,19 +19,19 @@ extension Reconciler {
         }
 
         // 2. Re-check everything on top of the latest main.
+        let candidate: String
+        let check = CheckRun(node: node, run: run, log: agentLog(node, run))
         var output: CheckOutput
         // The rebase may have moved the lock on other work's tests.
         let rebased = await ledger.workingState().nodes[node.id] ?? node
         if let tampered = try await protectedTestsViolation(rebased, in: directory) {
+            candidate = try await workspace.head(of: directory)
             output = CheckOutput(passed: false, summary: tampered, log: tampered)
         } else {
             try await workspace.prepareBuild(in: directory)
-            output = await checks.runChecks(in: directory, only: nil)
-            if case .runnerCrash = output.failureKind {
-                output = await checks.runChecks(in: directory, only: nil)
-            }
+            candidate = try await workspace.head(of: directory)
+            output = try await retryingLandingCheck(.landingCheck, check, commit: candidate, in: directory)
         }
-        let candidate = try await workspace.head(of: directory)
         if case .runnerCrash = output.failureKind {
             return try await recordRepeatedRunnerCrash(
                 node,
@@ -67,10 +67,7 @@ extension Reconciler {
             await waitForOtherWork(than: node.id)
             try Task.checkCancellation()
             // First the whole check again, unchanged: passing it is as good as passing the first time.
-            var again = await checks.runChecks(in: directory, only: nil)
-            if case .runnerCrash = again.failureKind {
-                again = await checks.runChecks(in: directory, only: nil)
-            }
+            let again = try await retryingLandingCheck(.landingCheck, check, commit: candidate, in: directory)
             var report = """
                 Initial landing failure: \(initial.summary)
                 Failing tests:
@@ -101,8 +98,9 @@ extension Reconciler {
                 let suites = Set(Self.failureSuites(of: initial, among: attributionNodes, sources: sources)
                     + Self.failureSuites(of: again, among: attributionNodes, sources: sources)).sorted()
                 let how = checks.selectsSuites ? "alone" : "again (the repo's checks can't run one suite, so all tests)"
-                let (alone, aloneRanNothing) = await runChecks(only: suites, in: directory)
-                let (onMain, mainRanNothing) = await checkLatestMain(for: node.id, only: suites)
+                let (alone, aloneRanNothing) = try await runLandingSelections(
+                    .landingCheck, check, commit: candidate, only: suites, in: directory)
+                let (onMain, mainRanNothing) = try await checkLandingBaseline(check, only: suites)
                 report += """
 
                     \(suites.joined(separator: ", ")) rerun \(how):
@@ -126,7 +124,7 @@ extension Reconciler {
                     problem = "These tests fail on latest \(landingBranch) without the change too."
                 } else if alone.passed && checks.selectsSuites {
                     // Passing alone both ways: does the whole check fail without the change too?
-                    let mainFull = await checkLatestMainFully(for: node.id)
+                    let (mainFull, _) = try await checkLandingBaseline(check, only: nil)
                     report += "\nThe whole check without the change on latest \(landingBranch): \(mainFull.summary)"
                     log += "\nThe whole check without the change on latest \(landingBranch):\n\(mainFull.log)"
                     if mainFull.passed {
@@ -228,7 +226,7 @@ extension Reconciler {
                 ])
                 return await waitToLand(node, because: reason)
             }
-            let main = try await workspace.landOnMain(node.id)
+            let main = try await workspace.landOnMain(node.id, checkedCommit: candidate)
             var kinds: [EventKind] = [.evidenceRecorded(evidence)]
             if diagnosis != nil {
                 kinds.append(.unreliableTestDiagnosed(suites: initialSuites, landing: candidate))
@@ -339,15 +337,13 @@ extension Reconciler {
     /// Runs each suite on its own (retrying a crashed runner once) and combines the results. Without a way to
     /// select a suite, that's one run of all tests.
     /// `ranNothing` names the selections whose output says they ran no test.
-    private func runChecks(only suites: [String], in directory: URL) async -> (output: CheckOutput, ranNothing: [String]) {
+    private func runLandingSelections(_ kind: JobCheckKind, _ check: CheckRun, commit: String, only suites: [String],
+                                      in directory: URL) async throws -> (output: CheckOutput, ranNothing: [String]) {
         let selections: [String?] = checks.selectsSuites ? suites : [nil]
         var outputs: [CheckOutput] = []
         var ranNothing: [String] = []
         for suite in selections {
-            var output = await checks.runChecks(in: directory, only: suite)
-            if case .runnerCrash = output.failureKind {
-                output = await checks.runChecks(in: directory, only: suite)
-            }
+            let output = try await retryingLandingCheck(kind, check, commit: commit, in: directory, only: suite)
             if output.passed && Self.ranNoTests(output) { ranNothing.append(suite ?? "all tests") }
             outputs.append(output)
         }
@@ -383,50 +379,51 @@ extension Reconciler {
         return log.contains("Test run with 0 tests") || log.contains("Executed 0 tests")
     }
 
-    /// All checks on the latest requirement branch, without the change. A main it can't check counts as a runner problem.
-    private func checkLatestMainFully(for id: NodeID) async -> CheckOutput {
-        let branch = await requirementBranch(for: id)
-        do {
-            guard let snapshot = try await workspace.createSnapshot(for: id) else {
-                throw AgentFailure("Workspace cannot create a latest \(branch) snapshot")
-            }
-            do {
-                try await workspace.prepareBuild(in: snapshot)
-            } catch {
-                await workspace.removeSnapshot(snapshot)
-                throw error
-            }
-            var output = await checks.runChecks(in: snapshot, only: nil)
-            if case .runnerCrash = output.failureKind {
-                output = await checks.runChecks(in: snapshot, only: nil)
-            }
-            await workspace.removeSnapshot(snapshot)
-            return output
-        } catch {
-            return CheckOutput(passed: false, summary: "Could not check latest \(branch): \(error)", log: "\(error)",
-                               failureKind: .runnerCrash(signal: nil))
+    private func retryingLandingCheck(_ kind: JobCheckKind, _ check: CheckRun, commit: String, in directory: URL,
+                                      only suite: String? = nil) async throws -> CheckOutput {
+        let output = try await runClaimedCheck(kind, check, commit: commit, in: directory, only: suite)
+        if case .runnerCrash = output.failureKind {
+            return try await runClaimedCheck(kind, check, commit: commit, in: directory, only: suite)
         }
+        return output
     }
 
-    private func checkLatestMain(for id: NodeID, only suites: [String]) async -> (output: CheckOutput, ranNothing: [String]) {
+    /// Check the latest requirement branch without the change.
+    private func checkLandingBaseline(_ check: CheckRun, only suites: [String]?) async throws
+        -> (output: CheckOutput, ranNothing: [String]) {
+        let id = check.node.id
         let branch = await requirementBranch(for: id)
+        let snapshot: URL
+        let commit: String
         do {
-            guard let snapshot = try await workspace.createSnapshot(for: id) else {
+            guard let created = try await workspace.createSnapshot(for: id) else {
                 throw AgentFailure("Workspace cannot create a latest \(branch) snapshot")
             }
+            snapshot = created
             do {
                 try await workspace.prepareBuild(in: snapshot)
+                commit = try await workspace.head(of: snapshot)
             } catch {
                 await workspace.removeSnapshot(snapshot)
                 throw error
             }
-            let output = await runChecks(only: suites, in: snapshot)
-            await workspace.removeSnapshot(snapshot)
-            return output
         } catch {
-            return (CheckOutput(
-                passed: false, summary: "Could not check latest \(branch): \(error)", log: "\(error)"
-            ), [])
+            try Task.checkCancellation()
+            return (CheckOutput(passed: false, summary: "Could not check latest \(branch): \(error)", log: "\(error)",
+                                failureKind: suites == nil ? .runnerCrash(signal: nil) : .reportedFailure), [])
+        }
+        do {
+            let result: (CheckOutput, [String])
+            if let suites {
+                result = try await runLandingSelections(.baseline, check, commit: commit, only: suites, in: snapshot)
+            } else {
+                result = (try await retryingLandingCheck(.baseline, check, commit: commit, in: snapshot), [])
+            }
+            await workspace.removeSnapshot(snapshot)
+            return result
+        } catch {
+            await workspace.removeSnapshot(snapshot)
+            throw error
         }
     }
 }

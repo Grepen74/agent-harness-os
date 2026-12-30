@@ -107,15 +107,16 @@ import Testing
         try await fixture.record(grouped + [unrelated])
         let storageSentinel = "Existing harness artifact exclusive to the fixture"
         try Data(storageSentinel.utf8).write(to: fixture.storage.appending(path: "existing-agent.log"))
-        let before = try fixture.snapshot()
+        let before = try fixture.snapshot(excludingHarnessStorage: true)
         let runtime = Runtime()
 
         let result = try await fixture.run(["--out", "../\(Fixture.reportName)"], runtime: runtime)
 
         #expect(result.status == 0, "\(result.output)")
         #expect(try fixture.report(in: fixture.root).contains(Runtime.rule))
-        #expect(try fixture.snapshot(excludingReportIn: fixture.root) == before,
-                "The command must leave the fixture checkout, Git metadata, ledger and harness storage unchanged")
+        #expect(try fixture.snapshot(excludingReportIn: fixture.root, excludingHarnessStorage: true) == before,
+                "Only the report may change outside harness storage, including in the checkout and Git metadata")
+        #expect(try String(contentsOf: fixture.storage.appending(path: "existing-agent.log"), encoding: .utf8) == storageSentinel)
         let requests = await runtime.requests
         try #require(!requests.isEmpty, "A qualifying group needs an agent suggestion")
         #expect(requests.contains { $0.prompt.contains(groupedMarker) },
@@ -133,6 +134,7 @@ import Testing
             #expect(!request.prompt.contains(unrelated.name))
             #expect(!request.prompt.contains(storageSentinel))
         }
+        try await fixture.expectClaimedLessonRun(runtime: runtime)
     }
 
     @Test func failedAgentStillWritesEveryGroupWithTheFailureReasonAndExitsOne() async throws {
@@ -141,7 +143,7 @@ import Testing
         try await fixture.record(
             Self.recurrence("ClockTests.waits", marker: "Clock lesson evidence") +
             Self.recurrence("CacheTests.flushes", marker: "Cache lesson evidence"))
-        let before = try fixture.snapshot()
+        let before = try fixture.snapshot(excludingHarnessStorage: true)
         let runtime = Runtime(failure: "Fixture runtime lost its connection")
 
         let result = try await fixture.run(["--out", Fixture.reportName], runtime: runtime)
@@ -154,7 +156,8 @@ import Testing
         let failure = "No suggestion: the agent run failed (Fixture runtime lost its connection). Run agentos lessons again."
         #expect(report.replacingOccurrences(of: "`", with: "").components(separatedBy: failure).count - 1 == 2)
         #expect(!report.contains(Runtime.rule))
-        #expect(try fixture.snapshot(excludingReportIn: fixture.repo) == before)
+        #expect(try fixture.snapshot(excludingReportIn: fixture.repo, excludingHarnessStorage: true) == before)
+        try await fixture.expectClaimedLessonRun(runtime: runtime)
     }
 
     @Test(arguments: InvalidInput.allCases)

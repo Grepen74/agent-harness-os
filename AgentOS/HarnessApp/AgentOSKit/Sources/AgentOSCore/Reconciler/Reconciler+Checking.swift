@@ -10,15 +10,17 @@ extension Reconciler {
         try await write(node.id, by: .reconciler, [.runStarted(run: run, role: .verifier)], expecting: node.version)
 
         var output: CheckOutput
+        var commit = submission.commit
         if let tampered = try await protectedTestsViolation(node, in: directory) {
             output = CheckOutput(passed: false, summary: tampered, log: tampered)
         } else {
             try await workspace.prepareBuild(in: directory)
-            let log = agentLog(node, run)
-            output = await checks.runChecks(in: directory, only: suite, log: log)
+            commit = try await workspace.head(of: directory)
+            let check = CheckRun(node: node, run: run, log: agentLog(node, run))
+            output = try await runClaimedCheck(.leafCheck, check, commit: commit, in: directory, only: suite)
             if case .runnerCrash = output.failureKind {
-                AgentLog.append("The test runner crashed; checking again.", to: log)
-                output = await checks.runChecks(in: directory, only: suite, log: log)
+                AgentLog.append("The test runner crashed; checking again.", to: check.log)
+                output = try await runClaimedCheck(.leafCheck, check, commit: commit, in: directory, only: suite)
             }
             if Self.ranNoTests(output) {
                 output = CheckOutput(
@@ -34,12 +36,12 @@ extension Reconciler {
                 check: "own acceptance tests on branch",
                 builtBy: submission.run,
                 checkedBy: run,
-                commit: submission.commit
+                commit: commit
             )
         }
         try Task.checkCancellation()
         let evidence = try makeEvidence(node, check: "own acceptance tests on branch", output: output,
-                                        builtBy: submission.run, checkedBy: run, commit: submission.commit,
+                                        builtBy: submission.run, checkedBy: run, commit: commit,
                                         failureClassification: output.passed ? nil : .ownMistake)
         let verifier = Participant.agent(run: run, role: .verifier)
         var kinds: [EventKind] = [.evidenceRecorded(evidence)]

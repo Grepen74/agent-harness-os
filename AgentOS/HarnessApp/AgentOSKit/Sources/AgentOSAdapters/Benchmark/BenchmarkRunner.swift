@@ -196,7 +196,8 @@ public struct BenchmarkRunner: Sendable {
             return await result(.setupFailed(reason: error.localizedDescription))
         }
 
-        let baseline = await BaselineRunner(storage: runStorage).run(config: config, commit: location.commit, repo: location.root)
+        let baseline = try await BaselineRunner(storage: runStorage)
+            .run(config: config, commit: location.commit, repo: location.root, ledger: runLedger)
         try Task.checkCancellation()
         try await runLedger.record(baseline)
         guard baseline.passed else { return await result(.failed) }
