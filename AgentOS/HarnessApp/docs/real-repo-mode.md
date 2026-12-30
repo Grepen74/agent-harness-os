@@ -1684,6 +1684,10 @@ Each phase is usable on its own.
      closed as *not planned* with a comment (with the local tracker, status *Superseded*), and signals on them
      are refused. The ticket's status is *Replanned* and its children's *Paused* until then. The work tree
      shows the same statuses as the tickets; the ledger's phase is in the node's details.
+   - **`harness:repin`** moves an adopted requirement to the current workflow settings and committed review
+     instructions for steps that start afterward. Add it to the requirement's root ticket, not a child.
+     The harness refuses it if no gate is open or if an agent is running anywhere in the requirement.
+     Landed work, locked acceptance tests, open gates and approvals already given stay unchanged.
    - **Dependencies between tickets.** `Blocked by: #12` on a ticket waits until `GH-12` is proven here. On
      a ticket that's broken down, it holds every leaf unless the breakdown gave that dependency to particular
      leaves. When `GH-12` belongs to another requirement, being proven isn't enough: its work landed on

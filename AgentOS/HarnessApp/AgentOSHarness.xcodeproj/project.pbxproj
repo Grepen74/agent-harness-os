@@ -70,6 +70,7 @@
 		CDCBA8A671A55442565047E1 /* WelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeView.swift; sourceTree = "<group>"; };
 		CF459F8315CC9DCCADFD42D8 /* project.yml */ = {isa = PBXFileReference; lastKnownFileType = text.yaml; path = project.yml; sourceTree = "<group>"; };
 		D4ADCC1A3D6173BE48BC902E /* real-repo-mode.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "real-repo-mode.md"; sourceTree = "<group>"; };
+		E18EFA50479A43AFC35D0397 /* agentos-config.schema.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "agentos-config.schema.json"; sourceTree = "<group>"; };
 		EA00C04A15E9FB73A6076D00 /* SimulatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulatorView.swift; sourceTree = "<group>"; };
 		FA9718ACE196DA8E32EE3BEA /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -128,6 +129,7 @@
 		8417C1DC214F91D338A261AD /* docs */ = {
 			isa = PBXGroup;
 			children = (
+				E18EFA50479A43AFC35D0397 /* agentos-config.schema.json */,
 				D4ADCC1A3D6173BE48BC902E /* real-repo-mode.md */,
 			);
 			path = docs;
