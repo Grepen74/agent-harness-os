@@ -114,7 +114,7 @@ extension Reconciler {
     private func checkRequirement(_ root: NodeState, run: RunID) async throws {
         var directory: URL?
         var commit = root.requirementBranchObservation?.tip ?? root.landedCommit ?? "unavailable"
-        let output: CheckOutput
+        var setupFailure: CheckOutput?
         do {
             let checkout = try await workspace.requirementWorktree(for: root.identity)
             directory = checkout
@@ -123,16 +123,28 @@ extension Reconciler {
                 try await publisher?.verificationStarted(requirement: root.identity, commit: commit)
             }
             try await workspace.prepareBuild(in: checkout)
-            let log = agentLog(root, run)
-            output = try await recheckedQuietly(root, after: await checks.runChecks(in: checkout, only: nil, log: log),
-                                                in: checkout, log: log)
         } catch is CancellationError {
             // Stopped while waiting to check again: no result, so it shows as interrupted.
             if let directory { await workspace.removeSnapshot(directory) }
             throw CancellationError()
         } catch {
             let message = "Final verification could not run: \(error)"
-            output = CheckOutput(passed: false, summary: message, log: message)
+            setupFailure = CheckOutput(passed: false, summary: message, log: message)
+        }
+        let output: CheckOutput
+        if let setupFailure {
+            output = setupFailure
+        } else if let checkout = directory {
+            let check = CheckRun(node: root, run: run, log: agentLog(root, run))
+            do {
+                let initial = try await runClaimedCheck(.finalVerification, check, commit: commit, in: checkout)
+                output = try await recheckedQuietly(check, after: initial, commit: commit, in: checkout)
+            } catch {
+                await workspace.removeSnapshot(checkout)
+                throw error
+            }
+        } else {
+            throw AgentFailure("Final verification has no requirement checkout.")
         }
         if let directory { await workspace.removeSnapshot(directory) }
         let evidence = try makeEvidence(
@@ -164,15 +176,15 @@ extension Reconciler {
 
     /// A failed check runs once more in full, like a landing's, with no other work on the machine: other agents' builds
     /// and tests may be what failed it. Only a second failure waits for a person.
-    private func recheckedQuietly(_ root: NodeState, after initial: CheckOutput, in checkout: URL, log: URL?) async throws
+    private func recheckedQuietly(_ check: CheckRun, after initial: CheckOutput, commit: String, in checkout: URL) async throws
         -> CheckOutput {
         guard !initial.passed else { return initial }
         quietLandings += 1
         defer { quietLandings -= 1 }
-        AgentLog.append("Failed: \(initial.summary)\nWaiting for other work to finish, then checking again.", to: log)
-        await waitForOtherWork(than: root.id)
+        AgentLog.append("Failed: \(initial.summary)\nWaiting for other work to finish, then checking again.", to: check.log)
+        await waitForOtherWork(than: check.node.id)
         try Task.checkCancellation()
-        let again = await checks.runChecks(in: checkout, only: nil, log: log)
+        let again = try await runClaimedCheck(.finalVerification, check, commit: commit, in: checkout)
         let summary = again.passed
             ? "passed when checked again with no other work running (the first check failed: \(initial.summary))"
             : again.summary
@@ -184,7 +196,8 @@ extension Reconciler {
                 The whole check again with no other work running:
                 \(again.log)
                 """,
-            failingTargets: again.failingTargets, failureKind: again.failureKind, checks: again.checks)
+            failingTargets: again.failingTargets, failureKind: again.failureKind, checks: again.checks,
+            failureLocations: again.failureLocations)
     }
 
     private func publishRequirements() async throws {

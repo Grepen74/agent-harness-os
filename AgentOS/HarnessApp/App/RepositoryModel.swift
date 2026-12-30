@@ -318,16 +318,18 @@ final class RepositoryModel: HarnessActions {
     private func recordBaseline() async -> Bool {
         guard !view.isRunningBaseline, let location, let config = view.config, let storage, let ledger else { return false }
         view.isRunningBaseline = true
+        defer { view.isRunningBaseline = false }
         log("Running the baseline on \(location.branch) at \(location.commit.prefix(8))…")
-        let baseline = await BaselineRunner(storage: storage).run(config: config, commit: location.commit, repo: location.root)
-        guard !isClosed else { return false }
         do {
+            let baseline = try await BaselineRunner(storage: storage)
+                .run(config: config, commit: location.commit, repo: location.root, ledger: ledger)
+            guard !isClosed else { return false }
             try await ledger.record(baseline)
             log("Baseline \(baseline.passed ? "passed" : "FAILED") in \(baseline.seconds)s: \(baseline.summary)")
         } catch {
-            log("⛔️ Couldn't record the baseline: \(error)")
+            log("⛔️ Couldn't run or record the baseline: \(error)")
+            return false
         }
-        view.isRunningBaseline = false
         return true
     }
 

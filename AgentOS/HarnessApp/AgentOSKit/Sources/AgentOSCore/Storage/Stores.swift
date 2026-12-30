@@ -32,10 +32,13 @@ public protocol ArtifactStore: Sendable {
     func put(named name: String, contents: Data) throws -> StoredArtifact
     /// Where to write a file that grows over time, such as an agent's log while it runs. Nil: not kept.
     func liveFile(named name: String) throws -> URL?
+    /// Lets another node follow the same live output, without running the check twice.
+    func linkLiveFile(named name: String, to source: URL) throws -> Bool
 }
 
 extension ArtifactStore {
     public func liveFile(named name: String) throws -> URL? { nil }
+    public func linkLiveFile(named name: String, to source: URL) throws -> Bool { false }
 }
 
 public struct StoredArtifact: Codable, Sendable, Hashable {

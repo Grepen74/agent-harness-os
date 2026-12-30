@@ -5,28 +5,51 @@ import Foundation
 /// Production: the repo's CI pipeline, with lint, static analysis, coverage, HIL/SIL… per policy profile,
 /// and only the tests affected by the change (doc 08 §6).
 public struct SwiftPMCheckRunner: CheckRunner {
-    private let runCommand: @Sendable (String, [String], URL) async throws -> ProcessRunner.Result
+    private let runCommand: @Sendable (String, [String], URL, Duration, URL?) async throws -> ProcessRunner.Result
 
     public init() {
-        self.init(runCommand: { executable, arguments, directory in
-            try await ProcessRunner.run(executable, arguments, in: directory)
-        })
+        runCommand = { executable, arguments, directory, timeout, log in
+            try await ProcessRunner.run(executable, arguments, in: directory, timeout: timeout,
+                                        log: log, appendToLog: true)
+        }
     }
 
     public init(runCommand: @escaping @Sendable (String, [String], URL) async throws -> ProcessRunner.Result) {
-        self.runCommand = runCommand
+        self.runCommand = { executable, arguments, directory, _, log in
+            let result = try await runCommand(executable, arguments, directory)
+            if !result.output.isEmpty { AgentLog.append(result.output, to: log) }
+            return result
+        }
     }
 
     public func runChecks(in directory: URL, only testTarget: String?) async -> CheckOutput {
+        await runChecks(in: directory, only: testTarget, log: nil)
+    }
+
+    public func toolVersions(in directory: URL, log: URL?) async -> [String: String] {
+        do {
+            let result = try await runCommand("/usr/bin/env", ["swift", "--version"], directory, .seconds(30), nil)
+            if result.status == 0, let first = result.output.split(whereSeparator: \.isNewline).first {
+                return ["swift": String(first)]
+            }
+            AgentLog.append("Could not identify the Swift version (status \(result.status)): \(result.output)", to: log)
+        } catch {
+            AgentLog.append("Could not identify the Swift version: \(error)", to: log)
+        }
+        return ["swift": "unknown"]
+    }
+
+    public func runChecks(in directory: URL, only testTarget: String?, log: URL?) async -> CheckOutput {
         let filter = testTarget.map { ["--filter", SwiftTestSuiteSelector.pattern(for: $0)] } ?? []
         do {
-            let result = try await runCommand("/usr/bin/env", ["swift", "test"] + filter, directory)
+            let result = try await runCommand("/usr/bin/env", ["swift", "test"] + filter, directory, .seconds(1200), log)
             let passed = result.status == 0
             return CheckOutput(passed: passed, summary: passed ? "swift test passed" : Self.summarize(result.output),
                                log: result.output, failingTargets: passed ? [] : Self.failingTargets(in: result.output),
                                failureKind: result.crashSignal.map { .runnerCrash(signal: $0) } ?? .reportedFailure,
                                failureLocations: passed ? [] : Self.failureLocations(in: result.output, checkout: directory))
         } catch {
+            AgentLog.append("Could not run swift test: \(error)", to: log)
             return CheckOutput(passed: false, summary: "could not run swift test: \(error)", log: "\(error)")
         }
     }

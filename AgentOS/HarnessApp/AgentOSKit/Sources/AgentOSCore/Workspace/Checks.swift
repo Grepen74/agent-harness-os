@@ -1,12 +1,12 @@
 import Foundation
 
-public enum CheckFailureKind: Sendable, Equatable {
+public enum CheckFailureKind: Codable, Sendable, Equatable {
     case reportedFailure
     case runnerCrash(signal: Int32?)
 }
 
 /// The reported source file and suite of a failure; either may be unknown.
-public struct CheckFailureLocation: Sendable, Equatable {
+public struct CheckFailureLocation: Codable, Sendable, Equatable {
     public let file: String?
     public let suite: String?
 
@@ -16,7 +16,7 @@ public struct CheckFailureLocation: Sendable, Equatable {
     }
 }
 
-public struct CheckOutput: Sendable {
+public struct CheckOutput: Codable, Sendable, Equatable {
     public let passed: Bool
     /// One line, stable for the same failure (used for no-progress detection).
     public let summary: String
@@ -45,6 +45,18 @@ public struct CheckOutput: Sendable {
         self.checks = checks
     }
 
+    // Ledger hashes must not depend on the iteration order of the failing targets.
+    public func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(passed, forKey: .passed)
+        try values.encode(summary, forKey: .summary)
+        try values.encode(log, forKey: .log)
+        try values.encode(failingTargets.sorted(), forKey: .failingTargets)
+        try values.encode(failureLocations, forKey: .failureLocations)
+        try values.encode(failureKind, forKey: .failureKind)
+        try values.encode(checks, forKey: .checks)
+    }
+
     /// The tests the log names as failing, as `Suite.test`: Swift Testing's "Test name(…) recorded an issue … at
     /// Suite.swift:line" and XCTest's "Test Case '-[Module.Suite test]' failed". Empty when it names none.
     public var failingTests: Set<String> {
@@ -68,13 +80,17 @@ public protocol CheckRunner: Sendable {
     func runChecks(in directory: URL, only testTarget: String?, log: URL?) async -> CheckOutput
     /// Whether `only` really runs just that suite. If not, it runs all tests.
     var selectsSuites: Bool { get }
+    func toolVersions(in directory: URL, log: URL?) async -> [String: String]
 }
 
 public extension CheckRunner {
     var selectsSuites: Bool { true }
+    func toolVersions(in directory: URL, log: URL?) async -> [String: String] { ["check": "unknown"] }
 
-    /// Runners that can't stream their output write no live log; the output is still in the result.
+    /// Runners that can't stream their output append it when the check returns.
     func runChecks(in directory: URL, only testTarget: String?, log: URL?) async -> CheckOutput {
-        await runChecks(in: directory, only: testTarget)
+        let output = await runChecks(in: directory, only: testTarget)
+        if !output.log.isEmpty { AgentLog.append(output.log, to: log) }
+        return output
     }
 }

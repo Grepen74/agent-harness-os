@@ -108,6 +108,8 @@ public protocol Workspace: Sendable {
     func forgetTestDraft(for id: NodeID) async throws
     /// Moves `main` to the leaf's (already rebased and checked) branch. Returns the new `main`.
     func landOnMain(_ id: NodeID) async throws -> String
+    /// Publishes the accepted candidate, refusing to land a different leaf tip.
+    func landOnMain(_ id: NodeID, checkedCommit: String) async throws -> String
     /// Why the leaf's landing (requirement) branch can't move right now and what a person does about it (e.g. a
     /// checkout has it checked out); nil when it can. Nothing lands meanwhile, and nothing fails: landing goes on
     /// once this is nil.
@@ -136,6 +138,13 @@ public protocol Workspace: Sendable {
 }
 
 public extension Workspace {
+    func landOnMain(_ id: NodeID, checkedCommit: String) async throws -> String {
+        guard try await head(of: worktree(for: id)) == checkedCommit else {
+            throw AgentFailure("The landing candidate changed after it was checked. Add harness:retry to check it again.")
+        }
+        return try await landOnMain(id)
+    }
+
     func agentCheckoutHead(in directory: URL) async throws -> String? {
         guard FileManager.default.fileExists(atPath: directory.path) else { return nil }
         return try await head(of: directory)

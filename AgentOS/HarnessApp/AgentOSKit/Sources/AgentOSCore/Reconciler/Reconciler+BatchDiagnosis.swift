@@ -11,12 +11,18 @@ extension Reconciler {
 
     /// Diagnosis checks the unchanged candidate before permitting attribution or splitting.
     func checkLandingBatch(_ batch: LandingBatch, nodes: [NodeState], run: RunID) async throws -> BatchCheckResult {
-        var initial = await checks.runChecks(in: batch.directory, only: nil)
+        let logFile = agentLog(nodes[0], run)
+        let check = CheckRun(node: nodes[0], run: run, log: logFile, additionalLogs: nodes.dropFirst().compactMap { node in
+            if let logFile, (try? artifacts.linkLiveFile(named: AgentLog.fileName(node: node.id, run: run), to: logFile))
+                == true { return nil }
+            return agentLog(node, run)
+        })
+        var initial = try await runClaimedCheck(.landingCheck, check, commit: batch.candidateCommit, in: batch.directory)
         var stage = "Initial full check"
         if case .runnerCrash = initial.failureKind {
             try await recordBatchResult(batch, run: run, passed: false, detail: "\(stage): \(initial.summary)")
             try Task.checkCancellation()
-            initial = await checks.runChecks(in: batch.directory, only: nil)
+            initial = try await runClaimedCheck(.landingCheck, check, commit: batch.candidateCommit, in: batch.directory)
             stage += " runner retry"
         }
         let needsDiagnosis = !initial.passed && initial.failureKind == .reportedFailure
@@ -37,7 +43,7 @@ extension Reconciler {
         await waitForOtherWork(than: nodes[0].id)
         try Task.checkCancellation()
         let again = try await batchCheck(batch, in: batch.directory, only: nil, stage: "Quiet full rerun",
-                                        run: run, recordFullCheck: true)
+                                        check: check, recordFullCheck: true)
         var log = "Initial full check:\n\(initial.log)\nQuiet full rerun:\n\(again.log)"
         var diagnosis = "Initial full check failed: \(initial.summary)\n"
             + "Quiet full rerun \(again.passed ? "passed" : "failed"): \(again.summary)"
@@ -72,14 +78,14 @@ extension Reconciler {
             }
             return .needsSplit("Batch diagnosis: \(batch.id) has unattributed failures.\n\(diagnosis)", owners: nil)
         }
-        let candidate = try await batchSelections(batch, suites: suites, in: batch.directory, stage: "Batch alone", run: run)
+        let candidate = try await batchSelections(batch, suites: suites, in: batch.directory, stage: "Batch alone", check: check)
         log += "\nBatch alone:\n\(candidate.output.log)"
         diagnosis += "\nBatch alone: \(candidate.output.summary)"
         if let problem = candidate.problem {
             return try await escalateBatchInfrastructure(batch, nodes: nodes, run: run,
                 problem: problem, diagnosis: diagnosis, log: log)
         }
-        let baseline = try await batchBaseline(batch, for: nodes[0].id, suites: suites, run: run)
+        let baseline = try await batchBaseline(batch, check: check, suites: suites)
         log += "\nWithout the batch on latest \(batch.branch):\n\(baseline.output.log)"
         diagnosis += "\nWithout the batch on latest \(batch.branch): \(baseline.output.summary)"
         if let problem = baseline.problem {
@@ -103,17 +109,20 @@ extension Reconciler {
     }
 
     private func batchCheck(_ batch: LandingBatch, in directory: URL, only selection: String?,
-                            stage: String, run: RunID, recordFullCheck: Bool = false) async throws -> CheckOutput {
-        var output = await checks.runChecks(in: directory, only: selection)
+                            stage: String, check: CheckRun, baselineCommit: String? = nil,
+                            recordFullCheck: Bool = false) async throws -> CheckOutput {
+        let kind: JobCheckKind = baselineCommit == nil ? .landingCheck : .baseline
+        let commit = baselineCommit ?? batch.candidateCommit
+        var output = try await runClaimedCheck(kind, check, commit: commit, in: directory, only: selection)
         if recordFullCheck {
-            try await recordBatchResult(batch, run: run, passed: output.passed,
+            try await recordBatchResult(batch, run: check.run, passed: output.passed,
                                         detail: "\(stage): \(output.summary)")
         }
         if case .runnerCrash = output.failureKind {
             try Task.checkCancellation()
-            let retry = await checks.runChecks(in: directory, only: selection)
+            let retry = try await runClaimedCheck(kind, check, commit: commit, in: directory, only: selection)
             if recordFullCheck {
-                try await recordBatchResult(batch, run: run, passed: retry.passed,
+                try await recordBatchResult(batch, run: check.run, passed: retry.passed,
                                             detail: "\(stage) runner retry: \(retry.summary)")
             }
             output = CheckOutput(passed: retry.passed,
@@ -127,12 +136,14 @@ extension Reconciler {
     }
 
     private func batchSelections(_ batch: LandingBatch, suites: [String], in directory: URL,
-                                 stage: String, run: RunID) async throws -> (output: CheckOutput, problem: String?) {
+                                 stage: String, check: CheckRun, baselineCommit: String? = nil) async throws
+        -> (output: CheckOutput, problem: String?) {
         let selections: [String?] = checks.selectsSuites ? suites : [nil]
         var outputs: [CheckOutput] = []
         var problem: String?
         for selection in selections {
-            let output = try await batchCheck(batch, in: directory, only: selection, stage: stage, run: run)
+            let output = try await batchCheck(batch, in: directory, only: selection, stage: stage, check: check,
+                                              baselineCommit: baselineCommit)
             outputs.append(output)
             if output.failureKind != .reportedFailure {
                 problem = "The test runner didn't finish \(stage) (\(selection ?? "all tests"))."
@@ -151,11 +162,11 @@ extension Reconciler {
         ), problem)
     }
 
-    private func batchBaseline(_ batch: LandingBatch, for node: NodeID, suites: [String],
-                               run: RunID) async throws -> (output: CheckOutput, problem: String?) {
+    private func batchBaseline(_ batch: LandingBatch, check: CheckRun, suites: [String]) async throws
+        -> (output: CheckOutput, problem: String?) {
         let snapshot: URL
         do {
-            guard let created = try await workspace.createSnapshot(for: node) else {
+            guard let created = try await workspace.createSnapshot(for: check.node.id) else {
                 throw AgentFailure("Workspace cannot create a latest \(batch.branch) snapshot.")
             }
             snapshot = created
@@ -164,15 +175,19 @@ extension Reconciler {
             let reason = "The test runner could not check latest \(batch.branch) without the batch: \(error)"
             return (CheckOutput(passed: false, summary: reason, log: reason), reason)
         }
-        do { try await workspace.prepareBuild(in: snapshot) }
-        catch {
+        let commit: String
+        do {
+            try await workspace.prepareBuild(in: snapshot)
+            commit = try await workspace.head(of: snapshot)
+        } catch {
             await workspace.removeSnapshot(snapshot)
             try Task.checkCancellation()
             let reason = "The test runner could not prepare latest \(batch.branch) without the batch: \(error)"
             return (CheckOutput(passed: false, summary: reason, log: reason), reason)
         }
         do {
-            let result = try await batchSelections(batch, suites: suites, in: snapshot, stage: "Without batch alone", run: run)
+            let result = try await batchSelections(batch, suites: suites, in: snapshot, stage: "Without batch alone",
+                                                   check: check, baselineCommit: commit)
             await workspace.removeSnapshot(snapshot)
             return result
         } catch {

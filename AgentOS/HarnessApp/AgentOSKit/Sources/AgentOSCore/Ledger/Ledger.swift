@@ -51,6 +51,7 @@ public actor Ledger: HarnessLedgerRefreshSource {
     private var state = WorkingState()
     private var subscribers: [UUID: AsyncStream<RecordedEvent>.Continuation] = [:]
     private var verification = LedgerVerification()
+    var interruptedRepositoryBaselines: [String] = []
 
     public init(store: any LedgerStore = InMemoryLedgerStore()) throws {
         self.store = store
@@ -65,6 +66,11 @@ public actor Ledger: HarnessLedgerRefreshSource {
             state.apply(record)
         }
         _ = verification.check(stored, expectedCount: records.count)
+        interruptedRepositoryBaselines = state.jobHistory.byID.values.compactMap { execution in
+            guard execution.job.node == nil, execution.job.kind == .check(.baseline),
+                  case .open = execution.status else { return nil }
+            return execution.job.id
+        }.sorted()
     }
 
     // MARK: Reading

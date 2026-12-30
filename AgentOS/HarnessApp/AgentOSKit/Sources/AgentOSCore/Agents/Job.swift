@@ -37,10 +37,11 @@ public struct Job: Codable, Sendable, Equatable {
     public let requirements: [String: String]
     public let policyFingerprint: String
     public let parentRun: RunID?
+    public let checkSuite: String?
 
     public init(contractVersion: Int = JobResult.currentContractVersion, id: String, node: NodeID?, run: RunID,
                 kind: JobKind, startingCommit: String?, requirements: [String: String] = [:],
-                policyFingerprint: String = "", parentRun: RunID? = nil) {
+                policyFingerprint: String = "", parentRun: RunID? = nil, checkSuite: String? = nil) {
         self.contractVersion = contractVersion
         self.id = id
         self.node = node
@@ -50,6 +51,7 @@ public struct Job: Codable, Sendable, Equatable {
         self.requirements = requirements
         self.policyFingerprint = policyFingerprint
         self.parentRun = parentRun
+        self.checkSuite = checkSuite
     }
 
     var ledgerSummary: String {
@@ -85,10 +87,12 @@ public struct JobResult: Codable, Sendable, Equatable {
     public let evidenceFiles: [StoredArtifact]
     public let toolVersions: [String: String]
     public let runtimeVersions: [String: String]
+    public let checkOutput: CheckOutput?
 
     public init(contractVersion: Int, jobID: String, claimID: String, runnerID: String, outcome: String,
                 output: String, commitReferences: [String], evidenceFiles: [StoredArtifact],
-                toolVersions: [String: String], runtimeVersions: [String: String], model: String? = nil) {
+                toolVersions: [String: String], runtimeVersions: [String: String], model: String? = nil,
+                checkOutput: CheckOutput? = nil) {
         self.contractVersion = contractVersion
         self.jobID = jobID
         self.claimID = claimID
@@ -100,6 +104,7 @@ public struct JobResult: Codable, Sendable, Equatable {
         self.evidenceFiles = evidenceFiles
         self.toolVersions = toolVersions
         self.runtimeVersions = runtimeVersions
+        self.checkOutput = checkOutput
     }
 
     var ledgerVersionSummary: String {

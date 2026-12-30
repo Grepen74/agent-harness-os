@@ -630,13 +630,19 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
     /// Fast-forwards the landing branch to the leaf's branch by moving the ref only (compare-and-swap), so no
     /// checkout is involved. Refuses if a checkout has the landing branch checked out: it would fall out of step.
     public func landOnMain(_ id: NodeID) async throws -> String {
+        try await landOnMain(id, checkedCommit: revision(branch(for: id)))
+    }
+
+    public func landOnMain(_ id: NodeID, checkedCommit: String) async throws -> String {
+        guard try await revision(branch(for: id)) == checkedCommit else {
+            throw AgentFailure("The landing candidate changed after it was checked. Add harness:retry to check it again.")
+        }
         let landingBranch = try landingBranch(for: id)
-        let reviewed = try await revision(branch(for: id))
         let old = try await revision(landingBranch)
-        let ancestor = try await ProcessRunner.run("/usr/bin/env", ["git", "merge-base", "--is-ancestor", old, reviewed], in: root)
+        let ancestor = try await ProcessRunner.run("/usr/bin/env", ["git", "merge-base", "--is-ancestor", old, checkedCommit], in: root)
         guard ancestor.status == 0 else { throw AgentFailure("\(branch(for: id)) is not a fast-forward of \(landingBranch)") }
         if let reason = try await whyLandingMustWait(for: id) { throw AgentFailure(reason) }
-        let tip = try await withoutUIEvidence(reviewed, id: id)
+        let tip = try await withoutUIEvidence(checkedCommit, id: id)
         try await git(["update-ref", "-m", "agentos: land \(id)", "refs/heads/\(landingBranch)", tip, old], in: root)
         return tip
     }

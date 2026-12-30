@@ -5,6 +5,31 @@ public protocol Runner: Sendable {
 
     func runAgent<Value: Sendable>(_ job: Job, claim: JobClaim, in directory: URL?, log: URL?,
                                    operation: @Sendable () async throws -> Value) async throws -> AgentJobExecution<Value>
+
+    func runCheck(_ job: Job, claim: JobClaim, in directory: URL, log: URL?,
+                  checks: any CheckRunner) async throws -> JobResult
+}
+
+public extension Runner {
+    func runCheck(_ job: Job, claim: JobClaim, in directory: URL, log: URL?,
+                  checks: any CheckRunner) async throws -> JobResult {
+        guard case .check = job.kind, let commit = job.startingCommit,
+              claim.jobID == job.id, claim.runnerID == id else {
+            throw AgentFailure("The claim does not authorize runner \(id) to check job \(job.id).")
+        }
+        try Task.checkCancellation()
+        let versions = await checks.toolVersions(in: directory, log: log)
+        try Task.checkCancellation()
+        let output = await checks.runChecks(in: directory, only: job.checkSuite, log: log)
+        try Task.checkCancellation()
+        let outcome: String
+        if output.passed { outcome = "passed" }
+        else if case .runnerCrash = output.failureKind { outcome = "runner crash" }
+        else { outcome = "failed" }
+        return JobResult(contractVersion: JobResult.currentContractVersion, jobID: job.id, claimID: claim.id,
+                         runnerID: id, outcome: outcome, output: output.log, commitReferences: [commit],
+                         evidenceFiles: [], toolVersions: versions, runtimeVersions: [:], checkOutput: output)
+    }
 }
 
 public struct AgentJobExecution<Value: Sendable>: Sendable {

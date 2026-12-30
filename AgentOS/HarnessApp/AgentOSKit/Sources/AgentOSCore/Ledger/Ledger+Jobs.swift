@@ -22,6 +22,7 @@ extension Ledger {
 
     package func recoverAuxiliaryAgentRuns(excluding liveRuns: Set<RunID> = [],
                                            includingPreviews: Bool = false) throws -> [RunID] {
+        try recoverRepositoryBaselines()
         let state = workingState()
         let primary = Set(state.running.compactMap { $0.activeRun?.run })
         let previews = Set(state.runningPreviews.values.map(\.run))
@@ -37,6 +38,15 @@ extension Ledger {
             reclaimed.append(run)
         }
         return reclaimed
+    }
+
+    package func recoverRepositoryBaselines() throws {
+        while let id = interruptedRepositoryBaselines.first {
+            if let execution = workingState().jobHistory.byID[id], case .open = execution.status {
+                try closeJobClaim(jobID: id, claimID: execution.claim.id)
+            }
+            interruptedRepositoryBaselines.removeFirst()
+        }
     }
 
     /// Gives a new job ID one exclusive claim. A new execution attempt uses a new job ID.

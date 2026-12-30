@@ -206,11 +206,21 @@ case "baseline":
     let storage = RepositoryStorage.directory(for: location.identity)
     say("Baseline of \(location.branch) at \(location.commit.prefix(8))")
     for step in CommandCheckRunner(config: config).steps() { print("  $ \(step.command)") }
-    let baseline = await BaselineRunner(storage: storage).run(config: config, commit: location.commit, repo: location.root)
+    let baseline: Baseline
+    do {
+        let lock = try trial == nil ? RepositoryStorage.lock(for: location.identity) : nil
+        defer { withExtendedLifetime(lock) {} }
+        let ledger = try trial == nil ? Ledger(store: RepositoryStorage.ledgerStore(for: location.identity)) : Ledger()
+        baseline = try await BaselineRunner(storage: storage)
+            .run(config: config, commit: location.commit, repo: location.root, ledger: ledger)
+        if trial == nil { try await ledger.record(baseline) }
+    } catch {
+        print("Could not run or record the baseline: \(error)")
+        exit(1)
+    }
     print("\n\(baseline.passed ? "✅ Passed" : "❌ Failed") in \(baseline.seconds)s: \(baseline.summary)")
     if let log = baseline.log { print("Log: \(log.path)") }
     if trial == nil {
-        try await Ledger(store: RepositoryStorage.ledgerStore(for: location.identity)).record(baseline)
         print("Recorded in the repo's ledger.")
     } else {
         print("Trial config: not recorded.")
