@@ -133,7 +133,9 @@ final class RepositoryModel: HarnessActions {
             let result = await scanner.scan(location, harness: harness, baseline: baseline)
             view.isScanning = false
             show(result)
-            useTracker(result.tracker)
+            if useTracker(result.tracker), let connection = clientConnection {
+                ledgerSession?.updateSource(connection)
+            }
             guard !isClosed else { return }
             if chainProblem == nil {
                 let recorded = try await ledger.record(result.scan)
@@ -362,8 +364,7 @@ final class RepositoryModel: HarnessActions {
             tracker = nil
             trackerMadeFor = nil
             recovered = false
-            adopt(reopened, identity: location.identity)
-            await ledgerSession?.restore(from: reopened)
+            await adopt(reopened)
             view.chain = await reopened.verifyChain()
             log("🧑‍🔧 Ledger cut back to its \(cut.keptRecords) intact records; \(cut.movedRecords) moved to "
                 + "\(cut.movedTo.lastPathComponent).")
@@ -439,9 +440,7 @@ final class RepositoryModel: HarnessActions {
         do { result = .success(try await work(location)) } catch { result = .failure(error) }
         isMoving = false
         view.unrecordedSafeStop = nil
-        if !isClosed, let reopened = try? await openLedger(location.identity) {
-            await ledgerSession?.restore(from: reopened)
-        }
+        if !isClosed { _ = try? await openLedger(location.identity) }
         await rescan()
         return try result.get()
     }
@@ -499,7 +498,7 @@ final class RepositoryModel: HarnessActions {
             view.unrecordedSafeStop = "The ledger can't be read (\(error)). Cut it back in the Ledger pane."
             throw error
         }
-        adopt(ledger, identity: identity)
+        await adopt(ledger)
         storagePaths = await ledger.workingState().storagePaths
         if let report = await ledger.chainProblem(), let problem = report.problem {
             view.chain = report
@@ -510,21 +509,34 @@ final class RepositoryModel: HarnessActions {
     }
 
     /// Makes `ledger` this window's ledger: history, the local tracker until a scan picks one, following its appends.
-    private func adopt(_ ledger: Ledger, identity: String) {
+    private func adopt(_ ledger: Ledger) async {
         self.ledger = ledger
-        if ledgerSession == nil { ledgerSession = HarnessLedgerSession(view: view, source: ledger) }
-        useTracker(.local)
+        _ = useTracker(.local)
         follower.follow(ledger) { [weak self] in await self?.refresh() }
+        if let connection = clientConnection {
+            if let ledgerSession {
+                await ledgerSession.restore(from: connection)
+            } else {
+                ledgerSession = HarnessLedgerSession(view: view, source: connection)
+            }
+        }
+    }
+
+    private var clientConnection: InProcessHarnessClientConnection? {
+        guard let ledger, let tracker, let storage else { return nil }
+        return InProcessHarnessClientConnection(ledger: ledger, tracker: tracker.adapter, storage: storage)
     }
 
     /// The same tracker across scans (a session per scan), replaced only when the config or account changes.
-    private func useTracker(_ choice: TrackerChoice) {
-        guard let storage else { return }
+    private func useTracker(_ choice: TrackerChoice) -> Bool {
+        guard let storage else { return false }
         let account = harness.githubAccount
-        if let made = trackerMadeFor, made.choice == choice, made.account == account { return }
-        tracker = RepositorySession.tracker(choice, storage: storage, githubAccount: account)
+        if let made = trackerMadeFor, made.choice == choice, made.account == account { return false }
+        let board = RepositorySession.tracker(choice, storage: storage, githubAccount: account)
+        tracker = board
         trackerMadeFor = (choice, account)
-        if let tracker { log("Tickets: \(tracker.name)") }
+        log("Tickets: \(board.name)")
+        return true
     }
 
     private func show(_ result: ScannedRepository) {

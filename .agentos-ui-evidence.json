@@ -1,0 +1,9 @@
+{
+  "afterScreenshot" : ".agentos-ui-evidence/after.png",
+  "beforeScreenshot" : ".agentos-ui-evidence/before.png",
+  "snapshotPaths" : [
+    ".agentos-ui-evidence/append-snapshot.png"
+  ],
+  "windowsClosed" : true,
+  "windowsOpened" : true
+}

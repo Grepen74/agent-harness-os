@@ -14,6 +14,11 @@ import Foundation
         self.source = source
     }
 
+    /// Updates the connection to the same ledger without clearing the window's history.
+    public func updateSource(_ source: any HarnessLedgerRefreshSource) {
+        self.source = source
+    }
+
     public func refresh() async {
         let request = UUID()
         refreshID = request
