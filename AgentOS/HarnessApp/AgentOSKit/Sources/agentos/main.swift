@@ -259,8 +259,13 @@ case "work":
     }
     // Like an app window: one harness per repo storage, so the app and this command never share a ledger or lease.
     let storageLock: StorageLock
-    do { storageLock = try RepositoryStorage.lock(for: location.identity) } catch let busy as StorageLock.Busy {
+    do {
+        storageLock = try RepositoryStorage.lock(for: location.identity, kind: .work)
+    } catch let busy as StorageLock.Busy {
         print(busy.description)
+        exit(1)
+    } catch {
+        print("Couldn't lock the repo's storage: \(error)")
         exit(1)
     }
     if let unfinished = HarnessMove.importBlocker(storage: RepositoryStorage.directory(for: location.identity)) {

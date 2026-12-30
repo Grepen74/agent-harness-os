@@ -354,12 +354,13 @@ stopping. A broken ledger chain is the exception: no more records can be added t
 for this session only, and **Run** and **Run baseline, then Run** stay blocked until the chain is repaired. The
 latest stop of this session is shown before an older recorded one.
 
-A repo can be open in only one AgentOS window at a time: the first window takes a lock on the repo's storage
-(`harness.lock`). Another window or app instance opening the same repo shows "This repo is open in another
-AgentOS window or app" under the scan findings and can't run; close the repo there, then rescan. `agentos work`
-takes the same lock and exits while a window has the repo open. (Two
-harnesses writing to one ledger fork its chain.) The lock is released when the window closes or the app quits,
-also after a crash.
+Only one harness on this Mac can write to a repo's ledger at a time. The AgentOS app and `agentos work` take
+the same exclusive lock on the repo's storage (`harness.lock`). If it's busy, the app blocks startup and
+shows why in **Harness activity**. `agentos work` prints the same message and exits with status 1. The
+message names the holder (the AgentOS app or `agentos work`), its PID, and when it took the lock (an abbreviated
+date and short time). Close the repo in the other window or stop `agentos work`, then rescan or retry. If the
+holder crashes or is killed, the OS releases the lock. The next harness takes it and updates the file; there's
+nothing to clean up.
 
 **One harness per repo.** The same holds across Macs: with GitHub Issues as the tracker, only one harness runs
 a repo at a time, even when several Macs have it open with the same GitHub account. Each Mac keeps its own
@@ -1175,7 +1176,7 @@ The harness's state for a repo is private and lives outside the repo:
 ~/Library/Application Support/AgentOS/repos/<repo-id>/
   ledger.jsonl     events, hash-chained
   ledger.removed-<date>.jsonl  lines moved out of the ledger when you cut it back to its intact part
-  harness.lock     held by the one window that has this repo open (names its app and pid)
+  harness.lock     single-writer lock; records the holder kind, PID, and acquisition time
   harness-id       this harness's id, named in the repo's lease on origin (refs/agentos/lease) and in moves
   ledger.before-move-<id>.jsonl, tracker.before-move-<id>.json  this Mac's earlier ledger and tickets for the
                    clone (with no work in them), kept when a move from another Mac was brought in

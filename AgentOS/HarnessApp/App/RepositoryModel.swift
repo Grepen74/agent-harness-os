@@ -488,7 +488,7 @@ final class RepositoryModel: HarnessActions {
 
     private func openLedger(_ identity: String) async throws -> Ledger {
         if let ledger { return ledger }
-        if storageLock == nil { storageLock = try RepositoryStorage.lock(for: identity) }
+        if storageLock == nil { storageLock = try RepositoryStorage.lock(for: identity, kind: .app) }
         storage = RepositoryStorage.directory(for: identity)
         let ledger: Ledger
         do {
