@@ -101,6 +101,7 @@ public enum EventKind: Codable, Sendable {
     case requirementPublicationStarted
     case requirementPullRequestOpened(number: Int, url: String)
     case requirementPullRequestMerged(number: Int, url: String)
+    case requirementPullRequestMergeCommitRecorded(number: Int, commit: String)
     case requirementPullRequestClosed(number: Int, url: String)
     case requirementPullRequestReopened(number: Int, url: String)
     case requirementPublicationFinished(commit: String)
@@ -335,6 +336,8 @@ extension EventKind {
         case .requirementPublicationStarted: "requirement publication started"
         case .requirementPullRequestOpened(let number, let url): "opened pull request #\(number): \(url)"
         case .requirementPullRequestMerged(let number, let url): "merged pull request #\(number): \(url)"
+        case .requirementPullRequestMergeCommitRecorded(let number, let commit):
+            "pull request #\(number) merged into the default branch at \(commit)"
         case .requirementPullRequestClosed(let number, let url): "closed pull request #\(number) without merging: \(url)"
         case .requirementPullRequestReopened(let number, let url): "reopened pull request #\(number): \(url)"
         case .requirementPublicationFinished(let commit): "pull request updated at \(commit)"

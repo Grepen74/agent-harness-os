@@ -194,6 +194,8 @@ and the local default branch is used.
 
 The requirement follows its pull request: open is **In review**, merged is **Done**, and closed without
 merging is **Needs input**, on ticket labels and comments and the configured board's mapped status.
+Dependent requirements unblock when their starting branch contains the actual GitHub PR merge commit,
+including when the pull request was squash-merged after conflicts were resolved.
 After a close, `harness:retry` pushes again and reopens the same pull request. After a merge, build signals
 are refused with a link to the merged pull request and a request to open a follow-up ticket.
 

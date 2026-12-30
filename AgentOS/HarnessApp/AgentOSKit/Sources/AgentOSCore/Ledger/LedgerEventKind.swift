@@ -16,6 +16,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
     case requirementPushed, requirementPullRequestOpened, requirementPublicationFinished
     case requirementVerificationStatusPosted, requirementVerificationStatusPostFailed
     case requirementPullRequestMerged, requirementPullRequestClosed, requirementPullRequestReopened
+    case requirementPullRequestMergeCommitRecorded
     case requirementPublicationStarted
     case requirementPublicationFailed, requirementPublicationRetryRequested, acceptanceCriterionProofsRecorded
     case expectedAPIReported, brokenTestReported, brokenTestRouted, runStarted, agentConfigured, runFinished
@@ -77,6 +78,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
         case .requirementPublicationStarted: self = .requirementPublicationStarted
         case .requirementPullRequestOpened: self = .requirementPullRequestOpened
         case .requirementPullRequestMerged: self = .requirementPullRequestMerged
+        case .requirementPullRequestMergeCommitRecorded: self = .requirementPullRequestMergeCommitRecorded
         case .requirementPullRequestClosed: self = .requirementPullRequestClosed
         case .requirementPullRequestReopened: self = .requirementPullRequestReopened
         case .requirementPublicationFinished: self = .requirementPublicationFinished

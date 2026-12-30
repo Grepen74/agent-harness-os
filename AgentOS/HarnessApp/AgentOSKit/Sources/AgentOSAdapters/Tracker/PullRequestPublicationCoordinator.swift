@@ -189,10 +189,12 @@ public actor PullRequestPublicationCoordinator: RequirementPublisher, Requiremen
         let html_url: String
         let state: String
         let merged_at: String?
+        let merge_commit_sha: String?
 
         var snapshot: RequirementPullRequest {
             RequirementPullRequest(number: number, url: html_url,
-                state: merged_at != nil ? .merged : state == "closed" ? .closed : .open)
+                state: merged_at != nil ? .merged : state == "closed" ? .closed : .open,
+                mergeCommit: merge_commit_sha)
         }
     }
 

@@ -115,6 +115,7 @@ public struct NodeState: Sendable, Identifiable {
     public var pullRequestNumber: Int?
     public var pullRequestURL: String?
     public var pullRequestState: RequirementPullRequest.State?
+    var pullRequestMergeCommit: String?
     public var publishedCommit: String?
     public var lastPushedCommit: String?
     public var verificationCommitStatuses: [String: VerificationCommitStatus] = [:]
@@ -363,6 +364,7 @@ public struct WorkingState: Sendable {
             node.pullRequestNumber = old.pullRequestNumber
             node.pullRequestURL = old.pullRequestURL
             node.pullRequestState = old.pullRequestState
+            node.pullRequestMergeCommit = old.pullRequestMergeCommit
             node.publishedCommit = old.publishedCommit
             node.recordedCosts = old.recordedCosts
             node.startedAgentRuns = old.startedAgentRuns
@@ -511,6 +513,7 @@ public struct WorkingState: Sendable {
             node.pullRequestNumber = number
             node.pullRequestURL = url
             node.pullRequestState = .open
+            node.pullRequestMergeCommit = nil
             node.flags[.needsInput] = nil
         case .requirementPullRequestMerged(let number, let url):
             node.pullRequestNumber = number
@@ -520,10 +523,15 @@ public struct WorkingState: Sendable {
             node.flags[.needsInput] = nil
             node.publicationFailure = nil
             node.publicationRetryPending = false
+        case .requirementPullRequestMergeCommitRecorded(let number, let commit):
+            if node.pullRequestNumber == number, node.pullRequestState == .merged {
+                node.pullRequestMergeCommit = commit
+            }
         case .requirementPullRequestClosed(let number, let url):
             node.pullRequestNumber = number
             node.pullRequestURL = url
             node.pullRequestState = .closed
+            node.pullRequestMergeCommit = nil
             node.flags[.needsInput] = "Pull request \(url) was closed without merging. Add harness:retry to push and reopen the same pull request."
         case .requirementPublicationStarted:
             node.publicationFailure = "Publication was interrupted. Check origin and the pull request, then add harness:retry to push and update the same pull request."
