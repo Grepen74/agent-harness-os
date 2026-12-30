@@ -96,8 +96,7 @@ public struct CopilotCLI: Sendable {
         for tool in tools {
             switch tool {
             case "network installs":
-                patterns += ["npm install", "npm i", "yarn add", "pnpm add", "pip install", "pip3 install", "gem install",
-                             "brew install", "curl", "wget"].map { "shell(\($0))" }
+                patterns += AgentToolDenials.networkInstallCommands.map { "shell(\($0))" }
             case let pattern where pattern.contains("("):
                 patterns.append(pattern)
             case "write", "shell":
