@@ -91,8 +91,7 @@ public struct ClaudeCodeRuntime: AgentRuntime {
 
     private func configureGuard(for request: AgentRuntimeRequest, version: String?) throws -> ClaudeCodeHookAdapter.Launch? {
         guard request.guardRules.mode != .off else { return nil }
-        // Claude Code 1.0.38 introduced hooks.
-        if let version, let numbers = Self.versionNumbers(version), numbers.lexicographicallyPrecedes([1, 0, 38]) {
+        if let version, Self.lacksPreToolUse(version) {
             let notice = "Agent guard is off: Claude Code \(version) does not support PreToolUse hooks. "
                 + "Update Claude Code to enable the guard."
             AgentRunRecording.current?.record(activity: notice)
@@ -201,7 +200,7 @@ public struct ClaudeCodeRuntime: AgentRuntime {
         preconditionFailure("The requested model or default is always tried first.")
     }
 
-    private static func version(from probe: ProcessRunner.Result) -> String? {
+    static func version(from probe: ProcessRunner.Result) -> String? {
         guard probe.status == 0,
               let range = probe.output.range(of: #"\b[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?\b"#,
                                              options: .regularExpression) else { return nil }
@@ -235,6 +234,11 @@ public struct ClaudeCodeRuntime: AgentRuntime {
                 return false
             }
         }
+    }
+
+    static func lacksPreToolUse(_ version: String) -> Bool {
+        // Claude Code 1.0.38 introduced hooks.
+        versionNumbers(version)?.lexicographicallyPrecedes([1, 0, 38]) == true
     }
 
     private static func versionNumbers(_ version: String) -> [Int]? {
