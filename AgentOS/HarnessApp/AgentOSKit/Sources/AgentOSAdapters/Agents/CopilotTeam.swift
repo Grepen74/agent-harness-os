@@ -73,8 +73,8 @@ extension AgentTeam {
             configured.model = models[role] ?? cli.model
             configured.effort = efforts[role] ?? cli.effort
             if let seconds = timeouts[role.rawValue] { configured.timeout = .seconds(seconds) }
-            // A configured model your account has lost: work on with the CLI's default rather than stop.
-            if configured.model != nil, configured.fallbackModels.isEmpty { configured.fallbackModels = [nil] }
+            // A pinned model may need the CLI's default even when the current configuration starts with it.
+            if configured.fallbackModels.isEmpty { configured.fallbackModels = [nil] }
             return configured
         }
         let roles = Dictionary(uniqueKeysWithValues: AgentModels.roles.map { ($0, forRole($0)) })

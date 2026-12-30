@@ -2,21 +2,41 @@ import Foundation
 
 extension Reconciler {
     func agentConfiguration(_ run: RunID, role: AgentRole, settings: AgentRunSettings?,
-                            node: NodeState? = nil) throws -> [EventKind] {
+                            node: NodeState? = nil, effective: Policy? = nil,
+                            pinnedWorkflowFingerprint: String? = nil) throws -> [EventKind] {
+        let applied = effective ?? policy
         let tier = node?.spec.kind == .leaf ? node?.effectiveLeafTier : nil
         let policyJSON: String
         if let supplied = effectivePolicyJSON {
-            let object = try JSONSerialization.jsonObject(with: Data(supplied.utf8))
+            var object = try JSONSerialization.jsonObject(with: Data(supplied.utf8))
+            let reviewChanged = applied.review.level != policy.review.level || applied.review.areas != policy.review.areas
+                || applied.review.maxRounds != policy.review.maxRounds
+            let guessworkChanged = applied.guesswork != policy.guesswork
+            if reviewChanged || guessworkChanged {
+                guard var fields = object as? [String: Any] else {
+                    throw AgentFailure("The effective run policy must be a JSON object to record pinned settings.")
+                }
+                if reviewChanged {
+                    var review = fields["review"] as? [String: Any] ?? [:]
+                    review["level"] = applied.review.level.rawValue
+                    review["areas"] = applied.review.areas.mapValues(\.rawValue)
+                    review["maxRounds"] = applied.review.maxRounds
+                    fields["review"] = review
+                }
+                if guessworkChanged { fields["guesswork"] = applied.guesswork.rawValue }
+                object = fields
+            }
             let data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
             policyJSON = String(decoding: data, as: UTF8.self)
         } else {
-            policyJSON = String(decoding: Hashing.canonicalJSON(AgentWorkPolicy(policy)), as: UTF8.self)
+            policyJSON = String(decoding: Hashing.canonicalJSON(AgentWorkPolicy(applied)), as: UTF8.self)
         }
         let parts = RunConfigurationParts(
             harnessBuild: harnessBuild, effectivePolicyJSON: policyJSON, role: role,
             model: settings?.model ?? "unknown", effort: settings?.effort ?? "unknown",
             agentRuntimeName: agentRuntimeName, agentRuntimeVersion: agentRuntimeVersion,
-            pipelineVariant: pipeline(for: node).rawValue, tier: tier)
+            pipelineVariant: pipeline(for: node, using: applied).rawValue, tier: tier,
+            pinnedWorkflowFingerprint: pinnedWorkflowFingerprint)
         return [.runConfigurationRecorded(run: run, fingerprint: Hashing.sha256(Hashing.canonicalJSON(parts)), parts: parts)]
     }
 }

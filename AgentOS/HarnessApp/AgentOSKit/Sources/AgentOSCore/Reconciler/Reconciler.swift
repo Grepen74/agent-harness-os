@@ -234,6 +234,12 @@ public actor Reconciler {
             report.safeStop = "Couldn't record ignored comments: \(error). Check the tracker and ledger, then run again."
             return finish(report)
         }
+        do {
+            try await tightenRunningWorkflows(&report)
+        } catch {
+            report.safeStop = "Couldn't record stricter workflow settings: \(error). Check the ledger, then run again."
+            return finish(report)
+        }
         await intakeSignals(&report, waitingForPreviews: waitForAgents, signals: signals)
         await refreshDependenciesThere()
         await intakeExternal(&report)
@@ -242,6 +248,7 @@ public actor Reconciler {
             guard !isCatchingUpRequirements else { return finish(report) }
             isCatchingUpRequirements = true
             do {
+                try await pinStartedRequirements(&report)
                 try await restoreRequirementBranches()
                 try await reconcileRequirementBranches(&report)
             } catch {
@@ -464,18 +471,23 @@ public actor Reconciler {
         return result
     }
 
-    func pipeline(for node: NodeState?) -> LeafPipeline {
-        pipeline(forTier: node?.spec.kind == .leaf ? node?.effectiveLeafTier : nil)
+    func pipeline(for node: NodeState?, in state: WorkingState) -> LeafPipeline {
+        let effective = node.map { effectivePolicy(for: $0.id, in: state) } ?? policy
+        return pipeline(for: node, using: effective)
     }
 
-    func pipeline(forTier tier: LeafTier?) -> LeafPipeline {
+    func pipeline(for node: NodeState?, using effective: Policy) -> LeafPipeline {
+        pipeline(forTier: node?.spec.kind == .leaf ? node?.effectiveLeafTier : nil, using: effective)
+    }
+
+    func pipeline(forTier tier: LeafTier?, using effective: Policy) -> LeafPipeline {
         // A benchmark deliberately selects a single pipeline variant for the whole session.
-        policy.pipeline(for: benchmarkPerson == nil ? tier : nil)
+        effective.pipeline(for: benchmarkPerson == nil ? tier : nil)
     }
 
     func canAdvance(_ node: NodeState, in state: WorkingState) -> Bool {
         guard !requirementIsHeld(node, in: state) else { return false }
-        if node.spec.kind == .leaf, pipeline(for: node) == .singleOwner, !state.hasGate(.build, at: node.id) {
+        if node.spec.kind == .leaf, pipeline(for: node, in: state) == .singleOwner, !state.hasGate(.build, at: node.id) {
             return false
         }
         if wantsDiagnosis(node) { return true }
@@ -491,7 +503,7 @@ public actor Reconciler {
             let children = node.children.compactMap { state.nodes[$0] }
             return !children.isEmpty && children.allSatisfy { $0.phase == .proven }
         case (.leaf, .specified):
-            if pipeline(for: node) == .singleOwner {
+            if pipeline(for: node, in: state) == .singleOwner {
                 return canBuildLeaf(node, in: state)
             }
             return !state.isWaitingForIntegrationSiblings(node) &&
@@ -521,7 +533,7 @@ public actor Reconciler {
         case (.composite, .split): return true
         case (.leaf, .ready): return !unresolvedDependencies(of: node, in: state).isEmpty
         // A single-owner leaf builds straight from `specified`, so it is blocked there without a run.
-        case (.leaf, .specified) where pipeline(for: node) == .singleOwner:
+        case (.leaf, .specified) where pipeline(for: node, in: state) == .singleOwner:
             return !unresolvedDependencies(of: node, in: state).isEmpty
         default: return false
         }
@@ -542,7 +554,7 @@ public actor Reconciler {
             await tracker.comment(on: node.ticket, costComment(for: node, in: state))
             return "\(node.displayName) proven (all children proven)"
 
-        case (.leaf, .specified) where pipeline(for: node) == .relay:
+        case (.leaf, .specified) where pipeline(for: node, in: state) == .relay:
             if let stopped = try await stopForRunBudget(node) { return stopped }
             return try await authorTests(node)
 
@@ -556,7 +568,7 @@ public actor Reconciler {
                 return "\(node.displayName) blocked"
             }
             if let stopped = try await stopForRunBudget(node) { return stopped }
-            if pipeline(for: node) == .singleOwner { return try await buildAsOwner(node) }
+            if pipeline(for: node, in: state) == .singleOwner { return try await buildAsOwner(node) }
             return try await build(node)
 
         case (.leaf, .checking):

@@ -806,6 +806,39 @@ Commit the completed config on the repo's **default branch** (`main` in these ex
 already under way finishes before agents use the new config. Editing or creating the checkout file alone
 does not activate it. Run the baseline for the default branch's new commit before starting agents.
 
+### Pinned workflow settings
+
+A requirement and all its children keep the workflow settings in effect when the root's first gate
+opens (`harness:breakdown`, `harness:go` or `harness:build`). Requirements already started before the
+upgrade are pinned on their first round after upgrading. The ledger records the pin and its fingerprint.
+
+- **Pinned:** review level, area rules, max rounds, reviewer model, and the review instructions' path
+  and committed contents; guesswork; model and effort for each agent role; the leaf pipeline (including
+  tier overrides) and leaf test layout. Review instructions are kept as an artifact with a recorded
+  Git blob ID and SHA-256, so changes to the worktree copy don't change reviews.
+- **Not pinned:** denied tools and other guard rules, protected paths, allowed signals, limits on
+  attempts, reworks, runs and parallel agents, overlap avoidance, pushing and opening pull requests,
+  timeouts and check commands. Running requirements use the current policy for these settings without
+  a repin. Check commands continue to follow the default branch.
+
+On the next round the harness applies and records stricter review and guesswork settings:
+
+| Setting | Loosest to strictest |
+|---|---|
+| `review.level` | `none` < `agent` < `agent+human` |
+| `review.areas` | The same order per area; adding an area rule is stricter |
+| `agents.guesswork` | `autonomous` < `assume-and-report` < `ask` |
+
+A loosening doesn't undo a recorded tightening. Other pinned settings have no stricter order and
+only change with a repin. Work details show the values in effect and mark differences from the
+current settings. The Policy pane counts started, unfinished requirements using older settings.
+
+To move to the current settings and committed instructions, rescan if the repo config changed,
+then add `harness:repin` to the requirement's **root ticket**. The requirement must have started
+and no step may be running anywhere in it. The ledger records who requested the repin. Landed work,
+approved tests, open gates and existing approvals stay unchanged; the new settings apply to steps
+that start afterward.
+
 ### Review before implementation and landing
 
 Harness settings save review as `{"level":"agent","reviewer":{"type":"default"},"offeredModels":[]}`.
@@ -1684,6 +1717,10 @@ Each phase is usable on its own.
      closed as *not planned* with a comment (with the local tracker, status *Superseded*), and signals on them
      are refused. The ticket's status is *Replanned* and its children's *Paused* until then. The work tree
      shows the same statuses as the tickets; the ledger's phase is in the node's details.
+   - **`harness:repin`** moves an adopted requirement to the current workflow settings and committed review
+     instructions for steps that start afterward. Add it to the requirement's root ticket, not a child.
+     The harness refuses it if no gate is open or if an agent is running anywhere in the requirement.
+     Landed work, locked acceptance tests, open gates and approvals already given stay unchanged.
    - **Dependencies between tickets.** `Blocked by: #12` on a ticket waits until `GH-12` is proven here. On
      a ticket that's broken down, it holds every leaf unless the breakdown gave that dependency to particular
      leaves. When `GH-12` belongs to another requirement, being proven isn't enough: its work landed on

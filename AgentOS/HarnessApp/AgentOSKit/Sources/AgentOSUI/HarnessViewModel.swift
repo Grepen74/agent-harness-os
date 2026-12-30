@@ -107,6 +107,7 @@ public final class HarnessViewModel {
     public var isScanning = false
     /// What applies to the repo, the config the checks come from, and a draft if it has none (policy pane).
     public var policy: EffectivePolicy?
+    public var currentWorkflowSettings: RequirementWorkflowSettings?
     public var config: RepoConfig?
     public var configDraft: String?
     public private(set) var repoConfigOverrideSnippet: String?
