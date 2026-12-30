@@ -198,6 +198,7 @@ public enum EventKind: Codable, Sendable {
     case safeStopChanged(reason: String?)
     /// A person cut a broken ledger back to its intact first records; the rest were moved, unchanged, to `movedTo`.
     case ledgerCutBack(keptRecords: Int, movedRecords: Int, movedTo: String)
+    case requestRecorded(id: UUID, command: HarnessRequest.Command, result: Data)
     /// A person moved this repo's harness to another Mac: the ledger was copied into a move folder with this record
     /// last, and nothing more is written here. `storageRoot` is where this Mac kept the repo's harness state; the
     /// move is `refs/agentos/moves/<moveID>` on the repo's remote.
@@ -438,6 +439,7 @@ extension EventKind {
             reason.map { "harness stopped: \($0)" } ?? "harness ran a round without stopping"
         case .ledgerCutBack(let kept, let moved, let file):
             "ledger cut back to its \(kept) intact records; \(moved) moved to \(file)"
+        case .requestRecorded(_, let command, _): "requested \(command.auditSummary)"
         case .harnessMoveSealed(let move, let root):
             "harness moved to another Mac (move \(move)); this ledger at \(root) is sealed"
         case .harnessMoveImported(let move, let root, _):

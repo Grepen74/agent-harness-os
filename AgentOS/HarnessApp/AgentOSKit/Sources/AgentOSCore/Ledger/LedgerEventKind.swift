@@ -33,6 +33,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
     case benchmarkSessionStarted
     case mainFetchWarningChanged, safeStopChanged, ledgerCutBack, harnessMoveSealed, harnessMoveImported
     case catchUpConflicted, catchUpSucceeded, caughtUp
+    case requestRecorded
 
     public init(_ kind: EventKind) {
         switch kind {
@@ -132,6 +133,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
         case .mainFetchWarningChanged: self = .mainFetchWarningChanged
         case .safeStopChanged: self = .safeStopChanged
         case .ledgerCutBack: self = .ledgerCutBack
+        case .requestRecorded: self = .requestRecorded
         case .harnessMoveSealed: self = .harnessMoveSealed
         case .harnessMoveImported: self = .harnessMoveImported
         case .catchUpConflicted: self = .catchUpConflicted
