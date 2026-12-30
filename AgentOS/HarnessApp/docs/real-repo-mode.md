@@ -261,6 +261,24 @@ changes rather than guess what differed. Matching fingerprints identify matching
 unknown builds or versions, and modified builds without an exact saved working copy, do not establish
 identical harnesses. Runs in older ledgers have no configuration record.
 
+### Jobs, claims and results
+
+A **job** describes one agent role or check (leaf check, baseline, landing check or final verification).
+It identifies the run and, when applicable, its work node, and records the starting commit, runner
+requirements and effective-policy fingerprint. When the harness issues a job, it records the job and its
+exclusive **claim** together in one ledger event. The claim names the runner authorized to report back.
+
+A **result** reports the outcome, output, commit references, and evidence file references with checksums.
+The harness accepts it only if the contract version is supported and the job, claim and runner match
+an open claim. Closing a claim without a result prevents a late report from being accepted. If the
+runner resends an identical accepted result, the harness returns the original acknowledgement without
+adding another ledger event.
+
+The ledger pane shows the job, run, role or check, runner identity and short starting commit on the
+issued and accepted rows. The accepted row also shows the actual tool and runtime versions the runner
+reported, which may differ from the job's requirements. Runs recorded without job events have no job
+or runner metadata from this contract.
+
 ### Final requirement verification
 
 Whenever a composite becomes proven, the harness posts one cost comment on its ticket after

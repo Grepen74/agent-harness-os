@@ -150,6 +150,19 @@ public actor Ledger: HarnessLedgerRefreshSource {
 
     @discardableResult
     func append(_ events: [LedgerEvent], expecting: [NodeID: Int], runBudget: RunBudget?) throws -> [RecordedEvent] {
+        try append(events, expecting: expecting, runBudget: runBudget, jobIntake: false)
+    }
+
+    @discardableResult
+    func appendJobEvent(node: NodeID?, kind: EventKind) throws -> UUID {
+        let event = LedgerEvent(node: node, by: .reconciler, kind: kind)
+        try append([event], expecting: [:], runBudget: nil, jobIntake: true)
+        return event.id
+    }
+
+    @discardableResult
+    private func append(_ events: [LedgerEvent], expecting: [NodeID: Int], runBudget: RunBudget?,
+                        jobIntake: Bool) throws -> [RecordedEvent] {
         var seen: Set<UUID> = []
         var ignored = ignoredCommentIDs
         let fresh = events.filter { event in
@@ -178,7 +191,7 @@ public actor Ledger: HarnessLedgerRefreshSource {
             let current = state.nodes[node]?.version ?? -1
             guard current == expected else { throw LedgerError.conflict(node: node, expected: expected, current: current) }
         }
-        for event in fresh { try validate(event) }
+        for event in fresh { try validate(event, jobIntake: jobIntake) }
 
         var new: [RecordedEvent] = []
         var previousHash = records.last?.hash ?? RecordedEvent.genesisHash
@@ -201,8 +214,10 @@ public actor Ledger: HarnessLedgerRefreshSource {
     }
 
     /// Rules the ledger enforces itself, so a bug elsewhere can't break them.
-    private func validate(_ event: LedgerEvent) throws {
+    private func validate(_ event: LedgerEvent, jobIntake: Bool) throws {
         switch event.kind {
+        case .jobIssued, .jobClaimClosed, .jobResultAccepted:
+            guard jobIntake else { throw LedgerError.notAllowed("job events must use the ledger's job intake") }
         case .gateOpened:
             guard event.by.canApproveDesignedGates else {
                 throw LedgerError.notAllowed("only humans or benchmarks acting on their behalf can open gates")

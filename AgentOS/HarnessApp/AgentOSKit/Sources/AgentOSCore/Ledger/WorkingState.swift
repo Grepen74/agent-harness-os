@@ -195,6 +195,7 @@ public struct NodeState: Sendable, Identifiable {
 /// It is never stored on its own: it can always be rebuilt by replaying the events.
 /// Production: kept as indexed database tables next to the event log.
 public struct WorkingState: Sendable {
+    private(set) var jobHistory = JobHistory()
     public private(set) var asOf = -1
     public private(set) var nodes: [NodeID: NodeState] = [:]
     public private(set) var totalRecordedCosts: [RunCostUnit: Double] = [:]
@@ -336,6 +337,7 @@ public struct WorkingState: Sendable {
     mutating func apply(_ record: RecordedEvent) {
         asOf = record.position
         let event = record.event
+        jobHistory.apply(event)
         if let recorded = event.kind.recordedRunCosts {
             totalRecordedCosts.merge(recorded.costs, uniquingKeysWith: +)
         }
