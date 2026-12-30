@@ -4,7 +4,12 @@ import SwiftUI
 
 /// The simulator: a harness on a generated sample repo, with scripted or real agents.
 struct SimulatorView: View {
+    private enum Inspector: String, CaseIterable {
+        case ledger = "Ledger", readiness = "Readiness", baseline = "Baseline"
+    }
+
     @Environment(SimulatorModel.self) private var model
+    @State private var inspector = Inspector.ledger
 
     var body: some View {
         HSplitView {
@@ -14,8 +19,22 @@ struct SimulatorView: View {
                 ExternalSystemView().frame(minHeight: 120)
             }
             .frame(minWidth: 380, idealWidth: 460)
-            LedgerPane().frame(minWidth: 340, idealWidth: 420)
+            VStack(spacing: 0) {
+                Picker("Simulator inspector", selection: $inspector) {
+                    ForEach(Inspector.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(8)
+                switch inspector {
+                case .ledger: LedgerPane()
+                case .readiness: FindingsPane()
+                case .baseline: PolicyPane(showsRepoConfig: false)
+                }
+            }
+            .frame(minWidth: 340, idealWidth: 420)
         }
+        .showsHarnessRejections(model.view)
         .toolbar { SimulatorToolbar() }
     }
 }
@@ -28,7 +47,9 @@ struct SimulatorToolbar: ToolbarContent {
         @Bindable var view = model.view
         ToolbarItemGroup(placement: .navigation) {
             HStack(spacing: 16) {
-                Toggle(isOn: Binding(get: { model.isRunning }, set: { model.setRunning($0) })) {
+                Toggle(isOn: Binding(get: { model.isRunning }, set: { running in
+                    Task { await view.setRunning(running) }
+                })) {
                     Label(model.isRunning ? "Running" : "Stopped", systemImage: model.isRunning ? "pause.fill" : "play.fill")
                 }
                 .help("Run the reconciler continuously (one round per second)")

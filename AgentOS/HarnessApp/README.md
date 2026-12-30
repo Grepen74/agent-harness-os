@@ -7,6 +7,13 @@ A Mac app for the agent harness. It has two kinds of window:
   on tickets from a local tracker, landing proven work on local requirement branches `agentos/<ticket key>`
   ([design](docs/real-repo-mode.md)).
 
+In both windows, **Stop**, **Run/Pause**, **Rescan**, **Run baseline**, **Verify chain**, and Settings
+send versioned requests in-process, without a network transport. Each action gets a new request ID,
+and the harness records accepted requests in the window's ledger under the person named in **You**.
+Settings records include old and new values, with secrets redacted. A ledger that cannot be written can
+still be verified. Ticket changes go straight to the tracker under your tracker identity and permissions.
+The local socket in #132 will bind its commands to the same handler.
+
 ## The simulator
 
 A small, working model of the agent harness described in docs [00](../../00-overview.md)–[08](../../08-leaves-and-parallel-work.md).

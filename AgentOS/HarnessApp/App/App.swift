@@ -77,5 +77,5 @@ final class HarnessLifecycle: NSObject, NSApplicationDelegate {
 /// Creates the simulator the first time its window opens, so working on a repo doesn't start a simulation.
 @MainActor
 final class Simulator {
-    lazy var model = SimulatorModel()
+    lazy var model = SimulatorModel(settings: SettingsModel().settings)
 }

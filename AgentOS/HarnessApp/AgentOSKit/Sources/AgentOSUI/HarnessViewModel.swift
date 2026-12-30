@@ -2,8 +2,7 @@ import AgentOSCore
 import Foundation
 import Observation
 
-/// What the panes can ask for. Implemented by whatever runs the harness behind the window: the simulator
-/// today, a session on a real repo later.
+/// Window-local operations, plus compatibility for panes hosted without a client connection.
 @MainActor
 public protocol HarnessActions: AnyObject {
     func stopRun(node: NodeID, run: RunID, by person: String) async
@@ -42,6 +41,13 @@ public protocol HarnessActions: AnyObject {
 }
 
 extension HarnessActions {
+    public func stopRun(node: NodeID, run: RunID, by person: String) async {}
+    public func addLabel(_ name: String, to key: String) async {}
+    public func removeLabel(_ name: String, from key: String) async {}
+    public func comment(_ text: String, on key: String) async {}
+    public func createTicket(title: String, description: String, criteria: [String], blockedBy: [String]) async {}
+    public func edit(_ key: String, title: String, description: String, criteria: [String], blockedBy: [String]) async {}
+    public func verifyChain() async {}
     public func stopPreview(run: RunID, by person: String) async {}
     public func tamperWithLedger() async {}
     public func restoreLedger() async {}
@@ -57,8 +63,7 @@ extension HarnessActions {
     public func openInXcode(_ url: URL) {}
 }
 
-/// Snapshots of the harness for SwiftUI. The backend copies data in after every change; the panes only
-/// read it and send requests back through `actions`.
+/// SwiftUI state for the harness client, including window-local display state and tracker actions.
 @Observable @MainActor
 public final class HarnessViewModel {
     public var tickets: [Ticket] = []
@@ -85,6 +90,7 @@ public final class HarnessViewModel {
     }
     public var chain: ChainReport?
     public var activity: [String] = []
+    public var requestRejection: String?
     /// The human using the app, as shown in the tracker.
     public var you = "Alice"
     /// Signals the policy offers; the label menu shows only these.
@@ -137,6 +143,11 @@ public final class HarnessViewModel {
 
     public var isRunningBaseline = false
     public weak var actions: (any HarnessActions)?
+    public var isRunning: Bool { state.isRunning }
+    public internal(set) var settings: HarnessSettings?
+    @ObservationIgnored var connection: (any HarnessClientConnection)?
+    @ObservationIgnored var ticketActions: (any HarnessTicketActions)?
+    @ObservationIgnored var connectionID = UUID()
 
     public init() {}
 
@@ -190,6 +201,10 @@ public final class HarnessViewModel {
     }
 
     public func stopRun(node: NodeID, run: RunID) async {
+        if connection != nil {
+            await send(.stopRun(node: node, run: run))
+            return
+        }
         guard canStopRun(node: node, run: run) else { return }
         await actions?.stopRun(node: node, run: run, by: you)
     }
@@ -199,26 +214,55 @@ public final class HarnessViewModel {
     }
 
     public func stopPreview(run: RunID) async {
+        if connection != nil {
+            await send(.stopPreview(run: run))
+            return
+        }
         guard canStopPreview(run: run) else { return }
         await actions?.stopPreview(run: run, by: you)
     }
 
-    func addLabel(_ name: String, to key: String) async { await actions?.addLabel(name, to: key) }
-    func removeLabel(_ name: String, from key: String) async { await actions?.removeLabel(name, from: key) }
-    func comment(_ text: String, on key: String) async { await actions?.comment(text, on: key) }
-    func createTicket(title: String, description: String, criteria: [String], blockedBy: [String]) async {
+    public func addLabel(_ name: String, to key: String) async {
+        if await mutateTicket({ await $0.addLabel(name, to: key, by: .human(self.you)) }) { return }
+        await actions?.addLabel(name, to: key)
+    }
+    public func removeLabel(_ name: String, from key: String) async {
+        if await mutateTicket({ await $0.removeLabel(name, from: key) }) { return }
+        await actions?.removeLabel(name, from: key)
+    }
+    public func comment(_ text: String, on key: String) async {
+        if await mutateTicket({ await $0.addComment(text, to: key, by: .human(self.you)) }) { return }
+        await actions?.comment(text, on: key)
+    }
+    public func createTicket(title: String, description: String, criteria: [String], blockedBy: [String]) async {
+        if await mutateTicket({
+            _ = await $0.newTicket(title: title, description: description, acceptanceCriteria: criteria,
+                                   blockedBy: blockedBy, by: .human(self.you))
+        }) { return }
         await actions?.createTicket(title: title, description: description, criteria: criteria, blockedBy: blockedBy)
     }
-    func edit(_ key: String, title: String, description: String, criteria: [String], blockedBy: [String]) async {
+    public func edit(_ key: String, title: String, description: String, criteria: [String], blockedBy: [String]) async {
+        if await mutateTicket({
+            await $0.edit(key, title: title, description: description, acceptanceCriteria: criteria, blockedBy: blockedBy)
+        }) { return }
         await actions?.edit(key, title: title, description: description, criteria: criteria, blockedBy: blockedBy)
     }
-    func verifyChain() async { await actions?.verifyChain() }
+    public func verifyChain() async {
+        if connection != nil { await send(.verifyChain) }
+        else { await actions?.verifyChain() }
+    }
     func tamper() async { await actions?.tamperWithLedger() }
     func restoreLedger() async { await actions?.restoreLedger() }
     func cutBackLedger() async { await actions?.cutBackLedger() }
     func takeOverRun() async { await actions?.takeOverRun() }
-    public func rescan() async { await actions?.rescan() }
-    func runBaseline() async { await actions?.runBaseline() }
+    public func rescan() async {
+        if connection != nil { await send(.rescan) }
+        else { await actions?.rescan() }
+    }
+    public func runBaseline() async {
+        if connection != nil { await send(.baseline) }
+        else { await actions?.runBaseline() }
+    }
     func open(_ path: String) { actions?.open(path) }
     public func openRepoConfig() { actions?.openRepoConfig() }
 

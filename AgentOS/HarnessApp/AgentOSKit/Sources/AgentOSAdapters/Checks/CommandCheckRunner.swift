@@ -202,18 +202,26 @@ public struct BaselineRunner: Sendable {
     public init(storage: URL) { self.storage = storage }
 
     public func run(config: RepoConfig, commit: String, repo root: URL) async -> Baseline {
+        await run(commit: commit, repo: root) { source in
+            await CommandCheckRunner(config: config).runChecks(in: source, only: nil)
+        }
+    }
+
+    public func run(commit: String, repo root: URL,
+                    check: @Sendable (URL) async throws -> CheckOutput) async -> Baseline {
         let started = ContinuousClock.now
         func seconds() -> Int { Int((ContinuousClock.now - started).components.seconds) }
         let source = storage.appending(path: "baseline/src", directoryHint: .isDirectory)
         let archive = storage.appending(path: "baseline/src.tar")
-        let output: CheckOutput
+        var output: CheckOutput
         do {
             try? FileManager.default.removeItem(at: source)
             try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
             try await Self.succeed("/usr/bin/env", ["git", "archive", "--format=tar", "-o", archive.path, commit], in: root)
             try await Self.succeed("/usr/bin/tar", ["-xf", archive.path, "-C", source.path], in: root)
             try? FileManager.default.removeItem(at: archive)
-            output = await CommandCheckRunner(config: config).runChecks(in: source, only: nil)
+            do { output = try await check(source) }
+            catch { output = CheckOutput(passed: false, summary: "could not run baseline checks: \(error)", log: "\(error)") }
         } catch {
             output = CheckOutput(passed: false, summary: "could not export \(commit.prefix(8)): \(error)", log: "\(error)")
         }
