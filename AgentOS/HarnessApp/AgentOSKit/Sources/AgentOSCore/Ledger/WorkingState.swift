@@ -90,6 +90,8 @@ public struct NodeState: Sendable, Identifiable {
     /// A person closed the ticket: no more work, and its flags don't ask for attention.
     public var ticketClosed = false
     public var gates: Set<Gate> = []
+    public fileprivate(set) var requirementWorkflowPin: RequirementWorkflowPin?
+    fileprivate(set) var workflowTightenings: [String: String] = [:]
     public var links: [TypedLink] = []
     public var children: [NodeID] = []
     public var recordedTests: AcceptanceTestRecord?
@@ -357,6 +359,8 @@ public struct WorkingState: Sendable {
             node.chosenLeafTestLayout = old.chosenLeafTestLayout
             node.hasStartedTestAuthor = old.hasStartedTestAuthor
             node.children = old.children
+            node.requirementWorkflowPin = old.requirementWorkflowPin
+            node.workflowTightenings = old.workflowTightenings
             node.overlapHold = old.overlapHold
             node.requirementBranch = old.requirementBranch
             node.requirementBranchObservation = old.requirementBranchObservation
@@ -473,6 +477,11 @@ public struct WorkingState: Sendable {
             node.leafTier = LeafTierRecord(tier: tier, signals: signals, source: source)
             if source != .person || !node.hasStartedLeafWriter { node.effectiveLeafTier = tier }
         case .gateOpened(let gate): node.gates.insert(gate)
+        case .requirementWorkflowPinned(let settings, let fingerprint, let artifact):
+            node.requirementWorkflowPin = RequirementWorkflowPin(settings: settings, fingerprint: fingerprint, artifact: artifact)
+            node.workflowTightenings.removeAll()
+        case .workflowSettingTightened(let setting, _, let applied):
+            node.workflowTightenings[setting] = applied
         case .phaseChanged(let phase):
             node.phase = phase
             node.queuedAt = phase == .landing ? record.position : nil

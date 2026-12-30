@@ -7,7 +7,7 @@ public struct BenchmarkCommandResult: Sendable {
 }
 
 public enum BenchmarkCommand {
-    public static let usage = "usage: agentos bench <set.json> --out <folder> [--variant <name>] [--runs <n>] [--allow-modified]"
+    public static let usage = "usage: agentos bench <set.json> --out <folder> [--runtime copilot|claude-code] [--variant <name>] [--runs <n>] [--allow-modified]"
     private static let defaultVariant = AgentPipeline.relay.rawValue
     private static let knownVariants = AgentPipeline.allCases.map(\.rawValue)
 
@@ -41,7 +41,7 @@ public enum BenchmarkCommand {
         let output = fileURL(options.outputPath, in: workingDirectory)
         try validateOutput(output)
         return BenchmarkPlan(set: set, outputDirectory: output, variant: options.variant, runs: options.runs,
-                             harnessBuild: harnessBuild, allowModified: options.allowModified)
+                             runtime: options.runtime, harnessBuild: harnessBuild, allowModified: options.allowModified)
     }
 
     static func fileURL(_ path: String, in directory: URL) -> URL {
@@ -94,6 +94,7 @@ public enum BenchmarkCommand {
         let outputPath: String
         var variant = defaultVariant
         var runs = 1
+        var runtime = BenchmarkRuntime.copilot
         var allowModified = false
 
         init(_ arguments: [String]) throws {
@@ -103,7 +104,7 @@ public enum BenchmarkCommand {
             var args = arguments.dropFirst().makeIterator()
             while let argument = args.next() {
                 switch argument {
-                case "--out", "--variant", "--runs":
+                case "--out", "--variant", "--runs", "--runtime":
                     guard values[argument] == nil else { throw UsageError("Give \(argument) only once.") }
                     guard let value = args.next(), !value.hasPrefix("--"), argument != "--out" || !value.isEmpty else {
                         if argument == "--runs" { throw UsageError("--runs requires a positive whole number.") }
@@ -124,6 +125,12 @@ public enum BenchmarkCommand {
             }
             setPath = set
             outputPath = output
+            if let value = values["--runtime"] {
+                guard let runtime = BenchmarkRuntime(rawValue: value) else {
+                    throw UsageError("Unknown benchmark runtime '\(value)'.")
+                }
+                self.runtime = runtime
+            }
             if let name = values["--variant"] {
                 guard knownVariants.contains(name) else {
                     throw BenchmarkInputError("Unknown variant '\(name)'. Known variants: \(knownVariants.joined(separator: ", ")).")

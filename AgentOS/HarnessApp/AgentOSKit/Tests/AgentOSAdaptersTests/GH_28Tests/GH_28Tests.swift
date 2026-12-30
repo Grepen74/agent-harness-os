@@ -6,6 +6,7 @@
 // The complete signatures, policy JSON and unresolved product choices are in .agentos-report.json.
 
 import AgentOSCore
+import CryptoKit
 import Foundation
 import Testing
 @testable import AgentOSAdapters
@@ -1069,7 +1070,8 @@ private extension GH_28Tests {
             team.reviewer = reviewer
             reconciler = Reconciler(
                 ledger: ledger, tracker: tracker, external: Services(), workspace: workspace,
-                artifacts: Services(), checks: checks, team: team, policy: policy,
+                artifacts: FileArtifactStore(directory: directory.appending(path: "artifacts")),
+                checks: checks, team: team, policy: policy,
                 acceptanceTestPreflight: preflight
             )
             try await ledger.append([
@@ -1216,6 +1218,13 @@ private extension GH_28Tests {
         nonisolated func testFolder(for spec: NodeSpec) -> String { Fixture.folder }
         nonisolated func existingComponents() -> [String] { ["Engine", "AgentOSUI"] }
         func prepare() async throws {}
+        func committedWorkflowFile(at path: String) async throws -> CommittedWorkflowFile? {
+            guard path == ".agentos/review.md" else { return nil }
+            let contents = Data(Fixture.repoRules.utf8)
+            let blob = Data("blob \(contents.count)\u{0}".utf8) + contents
+            let blobID = Insecure.SHA1.hash(data: blob).map { String(format: "%02x", $0) }.joined()
+            return CommittedWorkflowFile(blobID: blobID, contents: contents)
+        }
         /// Per worktree created: the folder kept from the leaf's earlier branch, if any.
         private(set) var keptFolders: [String?] = []
         func createWorktree(for id: NodeID) async throws -> URL { keptFolders.append(nil); return directory }

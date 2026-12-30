@@ -71,7 +71,7 @@ extension BenchmarkReport {
                                 overBudget: overBudget, wallTime: run.wallTime, leaves: leaves,
                                 repository: run.repository, storage: run.storage, baselinePassed: baselinePassed,
                                 reason: run.reason ?? (baselinePassed == true ? (overBudget ? "over budget" : nil) : baseline),
-                                setEntry: run.entry.setEntry)
+                                setEntry: run.entry.setEntry, runtime: run.runtime)
         return ScoredRun(entry: entry, agentRuns: history.agentRuns)
     }
 

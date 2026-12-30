@@ -227,18 +227,26 @@ create a ticket in the **tracker** pane, add `harness:breakdown`, `harness:build
 says `"tracker": { "type": "github-issues" }`: then tickets are the repo's GitHub issues, read and written
 with your `gh` login (Settings → *GitHub account* picks another). Add `"project": { "owner": …, "number": … }`
 and a Projects board's Status field follows the work too. Each leaf is built by
-Copilot CLI in its own git worktree outside the repo; its acceptance tests go in the config's `leafTests`
-folder. Proven work lands on `agentos/<ticket key>`; review, merge and push it yourself. **Settings** picks the
-models offered to agents and a default per role; a repo may choose among them in `agents.models`.
-`agents.runtime` defaults to `copilot`, the only supported value. Other values block readiness and are
-shown as refused in **Policy**. From the terminal:
+the selected agent runtime in its own git worktree outside the repo; its acceptance tests go in the config's
+`leafTests` folder. Proven work lands on `agentos/<ticket key>`; review, merge and push it yourself.
+`agents.runtime` defaults to `copilot`. To use Claude Code, install and sign in to `claude`, then set
+`"agents": { "runtime": "claude-code" }` in `.agentos/config.json`, commit it to the default branch and rescan.
+Other runtime names block readiness; **Policy** shows the effective value and its source.
+From the terminal:
 `swift run agentos work <path> --ticket "<title>" --criterion "<criterion>" --go`.
 
-Copilot runs use a per-run tool guard by default. It blocks forbidden edits and destructive commands
+**Settings** offers Copilot models and defaults. Claude Code uses its own defaults and fallbacks; for
+`agents.models`, choose `sonnet`, `opus`, `haiku` or a full Claude model ID such as `claude-sonnet-4-6`.
+Claude runs pass `--effort` only for levels the CLI supports; otherwise the run records default effort.
+Their reported usage is input/output tokens and USD, not AI credits. Only a USD cost budget counts
+that spend; an AI-credit budget lists those runs as not covered. See [runtime settings](docs/real-repo-mode.md#agent-runtime).
+
+Both runtimes use a per-run tool guard by default. It blocks forbidden edits and destructive commands
 before they run and records denials and warnings in the live run log. After the run, each hit also
 appears in **Ledger** and in the node's **Guard history**. The app bundles the `agentos` guard helper;
-it does not change your Copilot settings. Older CLIs without the required hooks run unguarded, with
-a readiness warning and the same after-run checks. See [guard modes and rules](docs/real-repo-mode.md#copilot-run-guard).
+it does not change your Copilot or Claude settings. Claude Code receives a per-run `PreToolUse` hook
+via `--settings`; old versions without hooks run unguarded and still undergo the same after-run checks.
+See [guard modes and rules](docs/real-repo-mode.md#copilot-run-guard).
 
 Breakdown previews list each leaf's predicted files or directory prefixes after its touch set when
 provided. The work pane shows them in **Paths**, or **–** when there are no predictions. Replanning
@@ -532,6 +540,10 @@ More things to try:
 - Changed your mind after a breakdown? Edit the ticket and add `harness:replan` (before `harness:build`).
   The ticket waits for preview, breakdown or go again. That breakdown keeps the child tickets it still
   contains unchanged (with their tests) and marks the others *Superseded*.
+- To use the current workflow settings and committed review instructions for future steps, add
+  `harness:repin` to the requirement's root ticket. The harness refuses it before the first gate opens
+  or while an agent is running anywhere in the requirement. Landed work, locked acceptance tests,
+  open gates and approvals already given stay unchanged.
 - `Blocked by` another ticket's key (e.g. `APP-1`) makes a ticket wait until that one is proven.
 - Choose **⚙︎ → Restart harness** while it is running. State reloads from the ledger and unfinished runs
   are reclaimed.

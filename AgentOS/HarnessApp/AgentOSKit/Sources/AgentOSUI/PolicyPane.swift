@@ -15,6 +15,10 @@ public struct PolicyPane: View {
         VStack(spacing: 0) {
             PaneHeader(title: "Policy", subtitle: "Harness settings are the limits; \(RepoConfig.path) may only tighten them.")
             List {
+                let olderWorkflows = model.olderWorkflowCount
+                if olderWorkflows > 0 {
+                    Text("\(olderWorkflows) running requirements use older workflow settings. Add harness:repin to a requirement to move it to the current ones.")
+                }
                 if let budget = model.state.benchmarkSession?.budget {
                     PolicyBudgetSection(budget: budget, used: model.state.totalRecordedCosts[budget.unit, default: 0],
                                         history: model.records)

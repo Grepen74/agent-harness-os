@@ -75,9 +75,12 @@ import Testing
                                                        repo: nil, expected: "single-owner")
         let anotherRelay = try await Self.configuration(for: .decomposer, harness: .singleOwner,
                                                         repo: .relay, expected: "relay")
+        let relayPin = try #require(relay.parts.pinnedWorkflowFingerprint)
+        let singleOwnerPin = try #require(singleOwner.parts.pinnedWorkflowFingerprint)
+        #expect(relayPin != singleOwnerPin, "The effective pipeline changes the pinned workflow fingerprint.")
         let relayFields = try Self.partsWithoutPipeline(relay.parts)
         let singleOwnerFields = try Self.partsWithoutPipeline(singleOwner.parts)
-        try #require(relayFields == singleOwnerFields, "Only the pipeline may differ in this comparison.")
+        try #require(relayFields == singleOwnerFields, "Only the pipeline and its effect on the workflow pin may differ.")
         #expect(relay.fingerprint == anotherRelay.fingerprint, "Equivalent run configurations must match.")
         #expect(relay.fingerprint != singleOwner.fingerprint)
     }
@@ -158,6 +161,7 @@ import Testing
         let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(parts))
         var fields = try #require(json as? [String: Any])
         fields.removeValue(forKey: "pipelineVariant")
+        fields.removeValue(forKey: "pinnedWorkflowFingerprint")
         fields["effectivePolicyJSON"] = try JSONSerialization.jsonObject(with: Data(parts.effectivePolicyJSON.utf8))
         return NSDictionary(dictionary: fields)
     }

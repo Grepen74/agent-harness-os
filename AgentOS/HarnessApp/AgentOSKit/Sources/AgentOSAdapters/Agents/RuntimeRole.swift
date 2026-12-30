@@ -40,9 +40,15 @@ extension RuntimeRole {
         let directories = readableDirectories ?? configuration.extraReadableDirectories
         let scope = AgentWriteScope(directory: directory, task: task,
             extraReadableDirectories: directories, protectedPaths: configuration.protectedPaths)
+        var model = configuration.model
+        var effort = configuration.effort
+        if let pin = AgentRunRecording.current?.pinnedSettings {
+            model = pin.model.hasPrefix("the CLI's default") ? nil : pin.model
+            effort = ReasoningEffort(rawValue: pin.effort)
+        }
         let result = try await runtime.run(.init(
             prompt: prompt, workingDirectory: directory, extraReadableDirectories: directories,
-            model: configuration.model, fallbackModels: configuration.fallbackModels, effort: configuration.effort,
+            model: model, fallbackModels: configuration.fallbackModels, effort: effort,
             fallbackEfforts: configuration.fallbackEfforts, deniedTools: configuration.deniedTools,
             protectedPaths: configuration.protectedPaths,
             guardRules: .init(mode: configuration.guardMode, role: role, scope: scope), timeout: configuration.timeout,

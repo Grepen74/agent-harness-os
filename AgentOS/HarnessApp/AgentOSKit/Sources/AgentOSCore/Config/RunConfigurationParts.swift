@@ -1,6 +1,6 @@
 import Foundation
 
-/// The configuration at the start of a run, before any agent fallbacks.
+/// The run configuration, refined with actual runtime settings when reported.
 public struct RunConfigurationParts: Codable, Sendable, Equatable {
     public let harnessBuild: HarnessBuild
     public let effectivePolicyJSON: String
@@ -11,11 +11,12 @@ public struct RunConfigurationParts: Codable, Sendable, Equatable {
     public let agentRuntimeVersion: String
     public let pipelineVariant: String
     public let tier: LeafTier?
+    public let pinnedWorkflowFingerprint: String?
     private var legacyHarnessBuild: String?
 
     public init(harnessBuild: HarnessBuild, effectivePolicyJSON: String, role: AgentRole, model: String,
                 effort: String, agentRuntimeName: String, agentRuntimeVersion: String,
-                pipelineVariant: String, tier: LeafTier? = nil) {
+                pipelineVariant: String, tier: LeafTier? = nil, pinnedWorkflowFingerprint: String? = nil) {
         self.harnessBuild = harnessBuild
         self.effectivePolicyJSON = effectivePolicyJSON
         self.role = role
@@ -25,11 +26,13 @@ public struct RunConfigurationParts: Codable, Sendable, Equatable {
         self.agentRuntimeVersion = agentRuntimeVersion
         self.pipelineVariant = pipelineVariant
         self.tier = tier
+        self.pinnedWorkflowFingerprint = pinnedWorkflowFingerprint
     }
 
     private enum CodingKeys: String, CodingKey {
         case harnessBuild, effectivePolicyJSON, role, model, effort
         case agentRuntimeName, agentRuntimeVersion, pipelineVariant, tier
+        case pinnedWorkflowFingerprint
     }
 
     public init(from decoder: any Decoder) throws {
@@ -52,7 +55,8 @@ public struct RunConfigurationParts: Codable, Sendable, Equatable {
             agentRuntimeName: try container.decode(String.self, forKey: .agentRuntimeName),
             agentRuntimeVersion: try container.decode(String.self, forKey: .agentRuntimeVersion),
             pipelineVariant: try container.decode(String.self, forKey: .pipelineVariant),
-            tier: try container.decodeIfPresent(LeafTier.self, forKey: .tier)
+            tier: try container.decodeIfPresent(LeafTier.self, forKey: .tier),
+            pinnedWorkflowFingerprint: try container.decodeIfPresent(String.self, forKey: .pinnedWorkflowFingerprint)
         )
         legacyHarnessBuild = legacyBuild
     }
@@ -73,6 +77,7 @@ public struct RunConfigurationParts: Codable, Sendable, Equatable {
         try container.encode(agentRuntimeVersion, forKey: .agentRuntimeVersion)
         try container.encode(pipelineVariant, forKey: .pipelineVariant)
         try container.encodeIfPresent(tier, forKey: .tier)
+        try container.encodeIfPresent(pinnedWorkflowFingerprint, forKey: .pinnedWorkflowFingerprint)
     }
 
     public static func == (lhs: Self, rhs: Self) -> Bool {
@@ -81,5 +86,6 @@ public struct RunConfigurationParts: Codable, Sendable, Equatable {
             && lhs.role == rhs.role && lhs.model == rhs.model && lhs.effort == rhs.effort
             && lhs.agentRuntimeName == rhs.agentRuntimeName && lhs.agentRuntimeVersion == rhs.agentRuntimeVersion
             && lhs.pipelineVariant == rhs.pipelineVariant && lhs.tier == rhs.tier
+            && lhs.pinnedWorkflowFingerprint == rhs.pinnedWorkflowFingerprint
     }
 }

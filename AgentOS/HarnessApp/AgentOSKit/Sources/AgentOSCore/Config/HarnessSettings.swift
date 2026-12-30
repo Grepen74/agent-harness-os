@@ -124,7 +124,7 @@ public struct EffectivePolicy: Sendable, Equatable {
     public var deniedTools: [String]
     public var protectedPaths: [String]
     /// The effective runtime, even when the repo's requested runtime was refused.
-    public let agentRuntime = "copilot"
+    public internal(set) var agentRuntime = "copilot"
     /// The model per agent role.
     public var agentModels = AgentModels()
     /// The reasoning effort per agent role.
@@ -335,20 +335,28 @@ public struct EffectivePolicy: Sendable, Equatable {
         result.protectedPaths = extend("Protected paths", HarnessSettings.protectedPaths, with: repo?.protectedPaths)
         result.policy.protectedPaths = result.protectedPaths
 
-        let catalog = harness.modelCatalog
-        result.settings.append(EffectiveSetting(
-            name: "Models detected", value: catalog?.detectedDescription ?? "never", source: .harness,
-            note: catalog == nil ? "Settings › Detect models lists your account's models and their efforts" : nil))
+        let usesClaudeCode = result.usesClaudeCode
+        let catalog = usesClaudeCode ? nil : harness.modelCatalog
+        if !usesClaudeCode {
+            result.settings.append(EffectiveSetting(
+                name: "Models detected", value: catalog?.detectedDescription ?? "never", source: .harness,
+                note: catalog == nil ? "Settings › Detect models lists your account's models and their efforts" : nil))
+        }
 
         // Agents: the harness's model per role, unless the repo picks another one the harness offers.
         for role in AgentModels.roles {
-            var model = harness.models[role]
+            var model = usesClaudeCode ? ClaudeCodeModels.defaultModel(for: role) : harness.models[role]
             var source = EffectiveSetting.Source.harness
             var note: String?
             if let wanted = repo?.agents?.models?[role] {
-                if RepoOverrideDefinitions.modelChoices(for: role, harness: harness).contains(wanted) {
+                if usesClaudeCode ? ClaudeCodeModels.accepts(wanted)
+                    : RepoOverrideDefinitions.modelChoices(for: role, harness: harness).contains(wanted) {
                     model = wanted
                     source = .repo
+                } else if usesClaudeCode {
+                    refuse("Repo config picks model \(wanted) for \(role.job.lowercased())",
+                           "Claude Code only accepts \(ClaudeCodeModels.allowedDescription).")
+                    note = "repo asked for \(wanted): not a Claude Code model"
                 } else {
                     let offered = harness.offeredModels.isEmpty ? "none (only the default model)" : harness.offeredModels.joined(separator: ", ")
                     refuse("Repo config picks model \(wanted) for \(role.job.lowercased())",
@@ -362,7 +370,7 @@ public struct EffectivePolicy: Sendable, Equatable {
                     .compactMap { $0 }.joined(separator: "; ")
             }
             result.settings.append(EffectiveSetting(
-                name: "\(role.job) agent", value: "\(HarnessSettings.agentProvider) · \(model ?? "default model")",
+                name: "\(role.job) agent", value: "\(result.agentProvider) · \(model ?? "default model")",
                 source: source, note: note))
         }
 
@@ -428,24 +436,24 @@ public struct EffectivePolicy: Sendable, Equatable {
             if rounds > 0 { review.maxRounds = rounds }
             else { refuse("Invalid review maxRounds: \(rounds)", "Use at least one review round.") }
         }
-        review.reviewer = harness.review.reviewer
+        let reviewerModels = usesClaudeCode ? ClaudeCodeModels.aliases : harness.review.offeredModels
+        review.reviewer = usesClaudeCode && harness.review.reviewer.command == nil ? ReviewerSelection() : harness.review.reviewer
         var reviewerSource = EffectiveSetting.Source.harness
         var reviewerNote: String?
         if let wanted = repo?.review?.model {
-            if harness.review.offeredModels.contains(wanted) {
+            if usesClaudeCode ? ClaudeCodeModels.accepts(wanted) : reviewerModels.contains(wanted) {
                 review.reviewer = ReviewerSelection(type: "specific", model: wanted)
                 reviewerSource = .repo
             } else {
                 refuse("Repo config picks unoffered reviewer \(wanted)",
-                       "Offered reviewer models: \(harness.review.offeredModels.joined(separator: ", ")).")
+                       "Offered reviewer models: \(usesClaudeCode ? ClaudeCodeModels.allowedDescription : reviewerModels.joined(separator: ", ")).")
                 reviewerNote = "repo asked for \(wanted): not offered"
             }
         }
         let selection = review.reviewer
         if selection.type == "default" {
-            // Only models you listed: which ones exist depends on your Copilot account and changes over time.
             let implementer = result.agentModels[.implementer]
-            review.reviewer.model = harness.review.offeredModels.first { $0 != implementer }
+            review.reviewer.model = reviewerModels.first { $0 != implementer }
             review.reviewer.command = nil
             if review.reviewer.model == nil, reviewerNote == nil {
                 reviewerNote = "the agent CLI's default model; list offered reviewer models to review with a "
@@ -457,7 +465,8 @@ public struct EffectivePolicy: Sendable, Equatable {
         }
         if review.reviewer.command == nil, let chosen = review.reviewer.model {
             let implementer = result.agentModels[.implementer]
-            review.reviewerFallbacks = harness.review.offeredModels.filter { $0 != chosen && $0 != implementer } + [nil]
+            review.reviewerFallbacks = reviewerModels.filter { $0 != chosen && $0 != implementer }
+            if !usesClaudeCode { review.reviewerFallbacks.append(nil) }
         }
         result.policy.review = review
         result.settings.append(EffectiveSetting(name: "Review level", value: review.level.rawValue,

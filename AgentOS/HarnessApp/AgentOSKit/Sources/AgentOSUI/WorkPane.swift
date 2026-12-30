@@ -242,6 +242,9 @@ struct NodeDetail: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("\(node.spec.id) · \(node.spec.kind.rawValue)").font(.headline)
                 grid
+                if let workflow = model.workflowComparison(for: node) {
+                    PinnedWorkflowDetails(comparison: workflow)
+                }
                 if model.state.isWaitingForIntegrationSiblings(node) {
                     Label("waiting for all other children", systemImage: "pause.circle")
                         .font(.caption)

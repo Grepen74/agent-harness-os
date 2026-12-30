@@ -46,26 +46,11 @@ extension CopilotCLI {
 }
 
 extension CopilotGuardConfiguration {
-    /// The CLI calls itself; the app embeds the helper and SwiftPM builds it alongside the test bundle.
     public static func forHarness(mode: AgentGuardMode, storage: URL) -> Self? {
         guard mode != .off else { return nil }
-        let bundle = Bundle.main
-        let command: URL
-        if let executable = bundle.executableURL, executable.lastPathComponent == "agentos" {
-            command = executable
-        } else if bundle.bundleURL.pathExtension == "app" {
-            command = bundle.url(forAuxiliaryExecutable: "agentos")
-                ?? bundle.bundleURL.appending(path: "Contents/MacOS/agentos")
-        } else {
-            // Swift Testing loads the package test bundle into a separate host executable.
-            command = Bundle(for: CopilotGuardBundleMarker.self).bundleURL.deletingLastPathComponent()
-                .appending(path: "agentos")
-        }
-        return Self(mode: mode, storage: storage, command: command)
+        return Self(mode: mode, storage: storage, command: AgentGuardCommand.harnessExecutable)
     }
 }
-
-private final class CopilotGuardBundleMarker: NSObject {}
 
 extension AgentTeam {
     func withCopilotGuard(_ configuration: CopilotGuardConfiguration) -> Self {

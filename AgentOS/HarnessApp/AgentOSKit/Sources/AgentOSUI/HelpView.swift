@@ -8,9 +8,10 @@ public struct HelpTopic: Identifiable, Hashable, Sendable {
 
     public static let benchmarks = HelpTopic(id: "benchmarks", title: "Running benchmarks")
     public static let lessons = HelpTopic(id: "lessons", title: "Finding recurring problems")
+    public static let pinnedWorkflow = HelpTopic(id: "pinned-workflow", title: "Pinned workflow settings")
 
     /// Every help page, in the order the help window lists them.
-    public static let all = [benchmarks, lessons]
+    public static let all = [benchmarks, lessons, pinnedWorkflow]
 
     /// The page's Markdown, bundled with this module.
     public var markdown: String {
