@@ -100,6 +100,12 @@ public final class StorageLock: Sendable {
     /// Publishes the endpoint only while this lock is held. A reopened ledger can supply a new handler.
     public func startRequests(using handler: HarnessRequestHandler, holderKind: RequestHolderKind,
                               harnessVersion: String) async throws {
+        try await startRequests(using: handler, holderKind: holderKind, harnessVersion: harnessVersion,
+                                peerUID: HarnessRequestSocket.effectivePeerUID)
+    }
+
+    public func startRequests(using handler: HarnessRequestHandler, holderKind: RequestHolderKind,
+                              harnessVersion: String, peerUID: @escaping @Sendable (Int32) throws -> uid_t) async throws {
         struct Status: Encodable {
             let holderKind: String
             let pid: Int32
@@ -114,9 +120,9 @@ public final class StorageLock: Sendable {
         try held.withLock { held in
             guard let current = held else { throw POSIXError(.EBADF) }
             if let requests = current.requests {
-                requests.use(handler)
+                requests.use(handler, peerUID: peerUID)
             } else {
-                held?.requests = try HarnessRequestSocket(directory: directory, handler: handler)
+                held?.requests = try HarnessRequestSocket(directory: directory, handler: handler, peerUID: peerUID)
             }
         }
     }

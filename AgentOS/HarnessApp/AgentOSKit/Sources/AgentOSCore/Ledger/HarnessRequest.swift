@@ -60,13 +60,18 @@ public struct HarnessReply: Sendable, Equatable {
 public actor HarnessRequestHandler {
     private typealias Answer = (actor: Participant, outcome: HarnessReply.Outcome)
 
+    private struct NamedCommand {
+        let recorded: Bool
+        let perform: @Sendable (Data, String) async -> HarnessReply.Outcome
+    }
+
     private let ledger: Ledger
     private let perform: @Sendable (HarnessRequest.Command, String) async -> HarnessReply.Outcome
     private let didRecordRunState: @Sendable (Bool) async -> Void
     private var settings: HarnessSettings
     private var pendingSettingsChange: Task<HarnessReply.Outcome, Never>?
     private var pendingRunChange: Task<HarnessReply.Outcome, Never>?
-    private var readOnly: [String: @Sendable (Data, String) async -> HarnessReply.Outcome] = [:]
+    private var namedCommands: [String: NamedCommand] = [:]
     private var replies: [UUID: Task<Answer, Never>] = [:]
     private var acceptsRequests = true
 
@@ -102,7 +107,12 @@ public actor HarnessRequestHandler {
 
     public func registerReadOnly(_ name: String,
                                  perform: @escaping @Sendable (Data, String) async -> HarnessReply.Outcome) {
-        readOnly[name] = perform
+        namedCommands[name] = NamedCommand(recorded: false, perform: perform)
+    }
+
+    public func registerRecorded(_ name: String,
+                                 perform: @escaping @Sendable (Data, String) async -> HarnessReply.Outcome) {
+        namedCommands[name] = NamedCommand(recorded: true, perform: perform)
     }
 
     public func handle(_ request: HarnessRequest) async -> HarnessReply {
@@ -147,8 +157,11 @@ public actor HarnessRequestHandler {
     private func execute(_ request: HarnessRequest, person: String) async -> HarnessReply.Outcome {
         switch request.command {
         case .named(let name, let arguments):
-            guard let operation = readOnly[name] else { return .rejected("Unknown request command '\(name)'.") }
-            return await operation(arguments, person)
+            guard let command = namedCommands[name] else { return .rejected("Unknown request command '\(name)'.") }
+            if command.recorded {
+                return await executeRecorded(request) { await command.perform(arguments, person) }
+            }
+            return await command.perform(arguments, person)
         case .changeSettings(let edits):
             // A ledger write suspends the actor; queue edits so none validate against an uncommitted basis.
             let previous = pendingSettingsChange
@@ -162,21 +175,22 @@ public actor HarnessRequestHandler {
             let previous = pendingRunChange
             let task = Task {
                 if let previous { _ = await previous.value }
-                return await executeRecorded(request, person: person)
+                return await executeRecorded(request) { await perform(request.command, person) }
             }
             pendingRunChange = task
             return await task.value
         case .stopRun, .stopPreview, .rescan, .baseline, .verifyChain:
-            return await executeRecorded(request, person: person)
+            return await executeRecorded(request) { await perform(request.command, person) }
         }
     }
 
-    private func executeRecorded(_ request: HarnessRequest, person: String) async -> HarnessReply.Outcome {
+    private func executeRecorded(_ request: HarnessRequest,
+                                 operation: () async -> HarnessReply.Outcome) async -> HarnessReply.Outcome {
         if request.command != .verifyChain {
             do { try await ledger.checkWritable() }
             catch { return .rejected("The command was not run: \(error).") }
         }
-        let outcome = await perform(request.command, person)
+        let outcome = await operation()
         guard case .result(let result) = outcome else { return outcome }
         if request.command == .verifyChain {
             // Verification can discover a new break; report it even though it prevents an audit write.

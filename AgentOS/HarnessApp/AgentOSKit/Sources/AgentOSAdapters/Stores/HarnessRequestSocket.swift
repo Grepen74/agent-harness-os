@@ -9,6 +9,7 @@ import Synchronization
 final class HarnessRequestSocket: Sendable {
     private struct State {
         var handler: HarnessRequestHandler
+        var peerUID: @Sendable (Int32) throws -> uid_t
         var peers: Set<Int32> = []
         var stopped = false
     }
@@ -21,7 +22,7 @@ final class HarnessRequestSocket: Sendable {
     private let source: any DispatchSourceRead
     private let path: String
 
-    init(directory: URL, handler: HarnessRequestHandler) throws {
+    init(directory: URL, handler: HarnessRequestHandler, peerUID: @escaping @Sendable (Int32) throws -> uid_t) throws {
         let folder = directory.appending(path: "requests")
         try Self.makePrivate(folder)
         path = folder.appending(path: "harness.sock").path
@@ -40,15 +41,18 @@ final class HarnessRequestSocket: Sendable {
             if bound { Self.unlinkSocket(at: path) }
             throw error
         }
-        state = Mutex(State(handler: handler))
+        state = Mutex(State(handler: handler, peerUID: peerUID))
         source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .global())
         source.setEventHandler { [weak self] in self?.acceptPeer(on: fd) }
         source.setCancelHandler { Darwin.close(fd) }
         source.activate()
     }
 
-    func use(_ handler: HarnessRequestHandler) {
-        state.withLock { $0.handler = handler }
+    func use(_ handler: HarnessRequestHandler, peerUID: @escaping @Sendable (Int32) throws -> uid_t) {
+        state.withLock {
+            $0.handler = handler
+            $0.peerUID = peerUID
+        }
     }
 
     func stop() {
@@ -86,11 +90,12 @@ final class HarnessRequestSocket: Sendable {
                 return
             }
             state.peers.insert(peer)
-            Task { await self.serve(peer) }
+            let peerUID = state.peerUID
+            Task { await self.serve(peer, peerUID: peerUID) }
         }
     }
 
-    private func serve(_ peer: Int32) async {
+    private func serve(_ peer: Int32, peerUID: @escaping @Sendable (Int32) throws -> uid_t) async {
         defer {
             state.withLock { state in
                 state.peers.remove(peer)
@@ -99,6 +104,7 @@ final class HarnessRequestSocket: Sendable {
         }
         var pending = Data()
         do {
+            let identity = try await Self.onIO { Self.identify(peer, peerUID: peerUID) }
             while state.withLock({ !$0.stopped }) {
                 let input = pending
                 let (line, remainder) = try await Self.onIO { try Self.readLine(peer, pending: input) }
@@ -106,15 +112,47 @@ final class HarnessRequestSocket: Sendable {
                 let oversized = line.count > Self.maxLineBytes
                 let reply = oversized
                     ? try HarnessRequestLine.reject("Request line exceeds 1 MiB.")
-                    : try await HarnessRequestLine.reply(to: line, using: current)
+                    : try await HarnessRequestLine.reply(to: line, from: identity, using: current)
                 try await Self.onIO { try Self.write(reply, to: peer) }
                 if oversized { return }
+                if case .rejected = identity { return }
                 pending = remainder
             }
         } catch let error as POSIXError where [.EAGAIN, .EPIPE, .ECONNRESET].contains(error.code) {
             // Idle or disconnected peer.
         } catch {
             Self.log.error("Couldn't serve harness request: \(error.localizedDescription)")
+        }
+    }
+
+    static func effectivePeerUID(_ peer: Int32) throws -> uid_t {
+        var uid: uid_t = 0
+        var gid: gid_t = 0
+        guard getpeereid(peer, &uid, &gid) == 0 else { throw error() }
+        return uid
+    }
+
+    private static func identify(_ peer: Int32,
+                                 peerUID: @Sendable (Int32) throws -> uid_t) -> HarnessRequestLine.PeerIdentity {
+        let uid: uid_t
+        do {
+            uid = try peerUID(peer)
+        } catch {
+            log.error("Couldn't verify harness request peer credentials: \(error.localizedDescription)")
+            return .rejected("Couldn't verify the peer's credentials.")
+        }
+        guard uid == geteuid() else {
+            return .rejected("The peer UID does not match the harness owner.")
+        }
+        var entry = passwd()
+        var found: UnsafeMutablePointer<passwd>?
+        var buffer = [CChar](repeating: 0, count: 16_384)
+        return buffer.withUnsafeMutableBufferPointer { buffer in
+            let code = getpwuid_r(uid, &entry, buffer.baseAddress, buffer.count, &found)
+            guard code == 0, found != nil, let name = entry.pw_name else {
+                return .rejected("Couldn't resolve the peer's UID to a login name.")
+            }
+            return .verified(String(cString: name))
         }
     }
 
