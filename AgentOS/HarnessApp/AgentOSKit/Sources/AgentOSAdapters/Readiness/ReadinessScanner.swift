@@ -120,7 +120,8 @@ public struct ReadinessScanner: Sendable {
     }
 
     func scan(_ location: RepositoryLocation, harness: HarnessSettings, baseline: Baseline? = nil,
-              benchmark: Bool, trialConfig: TrialScanConfig? = nil, inspectWorkingCopy: Bool = true) async -> ScannedRepository {
+              benchmark: Bool, trialConfig: TrialScanConfig? = nil, inspectWorkingCopy: Bool = true,
+              benchmarkAgent: (runtime: BenchmarkRuntime, executable: String?)? = nil) async -> ScannedRepository {
         let (root, branch) = (location.root, location.branch)
         var snapshot = RepositorySnapshot(branch: branch, commit: location.commit, files: await trackedFiles(on: branch, in: root))
         snapshot.trialConfig = trialConfig
@@ -132,7 +133,16 @@ public struct ReadinessScanner: Sendable {
             if case .success(let text) = trialConfig.contents { snapshot.contents[RepoConfig.path] = text }
         }
         let config = ReadinessRules.RepoConfigFile(snapshot)
-        if config.config?.agents?.runtime == "claude-code" {
+        if let benchmarkAgent {
+            if let executable = benchmarkAgent.executable {
+                switch benchmarkAgent.runtime {
+                case .claudeCode:
+                    snapshot.claudeCode = await ClaudeCodeRuntime.readinessStatus(executable: executable, in: root)
+                case .copilot:
+                    snapshot.copilotVersion = await CopilotRuntimeVersion.detect(executable: executable, in: root)
+                }
+            }
+        } else if config.config?.agents?.runtime == "claude-code" {
             snapshot.claudeCode = await ClaudeCodeRuntime.readinessStatus(in: root)
         } else if let executable = CopilotCLI.locate() {
             snapshot.copilotVersion = await CopilotRuntimeVersion.detect(executable: executable, in: root)
@@ -162,7 +172,8 @@ public struct ReadinessScanner: Sendable {
             || snapshot.contents.values.contains { $0.contains("iphoneos") || $0.contains("platform: iOS") }
         if mentionsSimulator { snapshot.simulators = await Self.installedSimulators() }
 
-        let assessment = ReadinessRules.assess(snapshot, config: config, harness: harness, baseline: baseline, benchmark: benchmark)
+        let assessment = ReadinessRules.assess(snapshot, config: config, harness: harness, baseline: baseline,
+                                               benchmark: benchmark, benchmarkRuntime: benchmarkAgent?.runtime)
         if benchmark {
             return ScannedRepository(root: root, identity: location.identity,
                                      scan: ReadinessScan(branch: branch, commit: location.commit, findings: assessment.findings),

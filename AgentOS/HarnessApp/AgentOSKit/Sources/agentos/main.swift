@@ -232,7 +232,7 @@ case "bench":
     }
     let keepingAwake = ProcessInfo.processInfo.beginActivity(
         options: [.userInitiated, .idleSystemSleepDisabled], reason: "agentos bench is running")
-    let result = await BenchmarkRunner.runCopilot(
+    let result = await BenchmarkRunner.run(
         arguments: arguments, workingDirectory: .currentDirectory(), harnessBuild: try recordedAgentOSBuild(),
         login: NSUserName())
     ProcessInfo.processInfo.endActivity(keepingAwake)

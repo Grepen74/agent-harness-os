@@ -3,6 +3,10 @@ import Foundation
 extension ClaudeCodeRuntime {
     static func readinessStatus(in directory: URL) async -> RepositorySnapshot.ClaudeCodeStatus {
         guard let executable = locate() else { return .missing }
+        return await readinessStatus(executable: executable, in: directory)
+    }
+
+    static func readinessStatus(executable: String, in directory: URL) async -> RepositorySnapshot.ClaudeCodeStatus {
         async let version = readinessVersion(executable: executable, in: directory)
         async let signedIn = signInStatus(executable: executable, in: directory)
         return await .installed(version: version, signedIn: signedIn)

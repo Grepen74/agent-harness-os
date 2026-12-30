@@ -67,9 +67,11 @@ public struct BenchmarkReport: Codable, Sendable {
         public let repository: URL?
         public let storage: URL?
         public let reason: String?
+        public let runtime: String?
 
         public init(entry: Entry, runNumber: Int, baseline: BaselineResult, ledger: [RecordedEvent],
-                    wallTime: TimeInterval, repository: URL? = nil, storage: URL? = nil, reason: String? = nil) {
+                    wallTime: TimeInterval, repository: URL? = nil, storage: URL? = nil, reason: String? = nil,
+                    runtime: String? = nil) {
             self.entry = entry
             self.runNumber = runNumber
             self.baseline = baseline
@@ -78,6 +80,7 @@ public struct BenchmarkReport: Codable, Sendable {
             self.repository = repository
             self.storage = storage
             self.reason = reason
+            self.runtime = runtime
         }
     }
 
@@ -99,6 +102,7 @@ public struct BenchmarkReport: Codable, Sendable {
         public let baselinePassed: Bool?
         public let reason: String?
         public let setEntry: SetEntry?
+        public let runtime: String?
         public var aiCredits: Double { costs[.aiCredits, default: 0] }
         public var runIndex: Int { runNumber }
     }
@@ -172,6 +176,7 @@ extension BenchmarkReport.EntryResult {
         baselinePassed = try fields.decodeIfPresent(Bool.self, forKey: .baselinePassed)
         reason = try fields.decodeIfPresent(String.self, forKey: .reason)
         setEntry = try fields.decodeIfPresent(BenchmarkReport.SetEntry.self, forKey: .setEntry)
+        runtime = try fields.decodeIfPresent(String.self, forKey: .runtime)
     }
 }
 

@@ -26,7 +26,7 @@ public enum ReadinessRules {
     }
 
     static func assess(_ repo: RepositorySnapshot, config: RepoConfigFile, harness: HarnessSettings, baseline: Baseline?,
-                       benchmark: Bool = false) -> Assessment {
+                       benchmark: Bool = false, benchmarkRuntime: BenchmarkRuntime? = nil) -> Assessment {
         var findings = [Finding(
             check: "repo.branch", severity: .info,
             title: "Works from \(repo.branch) at \(repo.commit.prefix(8))",
@@ -52,6 +52,12 @@ public enum ReadinessRules {
         if benchmark {
             resolvedConfig?.tracker = nil
             resolvedConfig?.pullRequests = false
+            if let benchmarkRuntime, var benchmarkConfig = resolvedConfig {
+                var agents = benchmarkConfig.agents ?? RepoConfig.Agents()
+                agents.runtime = benchmarkRuntime.rawValue
+                benchmarkConfig.agents = agents
+                resolvedConfig = benchmarkConfig
+            }
         }
         let policy = EffectivePolicy.resolve(harness: harness, repo: resolvedConfig, defaultBranch: repo.branch)
         let draft = config.config == nil && repo.trialConfig == nil ? RepoConfigDraft.make(repo, build) : nil
