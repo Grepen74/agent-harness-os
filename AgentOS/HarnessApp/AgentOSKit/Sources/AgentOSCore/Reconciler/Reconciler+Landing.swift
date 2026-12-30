@@ -53,12 +53,13 @@ extension Reconciler {
         var diagnosis: String?
         // The tests that failed twice in the full check but passed alone, with and without the change, and how
         // they were rerun.
-        var failingOnlyUnderLoad: (tests: [String], rerun: String)?
+        var failingOnlyUnderLoad: (tests: [String], suites: [String], rerun: String)?
         // The change's failures show only in the whole check, which passes on the requirement branch: it disturbs them.
         var disturbs = false
+        let initialSuites = Self.failureSuites(of: output, among: attributionNodes, sources: sources)
         // Failures only in other suites may be unreliable tests, main's or the runner's problem, or a conflict.
         if !output.passed, !Self.hasOwnFailure(of: output, node: node, among: attributionNodes, sources: sources),
-           !Self.failureSuites(of: output, among: attributionNodes, sources: sources).isEmpty {
+           !initialSuites.isEmpty {
             let initial = output
             // The rerun and its diagnosis run with no other work on the machine: load may be what failed.
             quietLandings += 1
@@ -140,11 +141,11 @@ extension Reconciler {
                         problem = "The test runner didn't finish the whole check on latest \(landingBranch)."
                     } else {
                         let tests = initial.failingTests.union(again.failingTests)
-                        failingOnlyUnderLoad = (tests.isEmpty ? suites : tests.sorted(), how)
+                        failingOnlyUnderLoad = (tests.isEmpty ? suites : tests.sorted(), suites, how)
                     }
                 } else if alone.passed {
                     let tests = initial.failingTests.union(again.failingTests)
-                    failingOnlyUnderLoad = (tests.isEmpty ? suites : tests.sorted(), how)
+                    failingOnlyUnderLoad = (tests.isEmpty ? suites : tests.sorted(), suites, how)
                 } else {
                     decisive = alone
                     if sources.isEmpty {
@@ -227,9 +228,13 @@ extension Reconciler {
                 return await waitToLand(node, because: reason)
             }
             let main = try await workspace.landOnMain(node.id)
-            try await write(node.id, by: checker, [
-                .evidenceRecorded(evidence), .landed(commit: main), .runFinished(run: run, outcome: "landed"),
-                .phaseChanged(to: .proven)])
+            var kinds: [EventKind] = [.evidenceRecorded(evidence)]
+            if diagnosis != nil {
+                kinds.append(.unreliableTestDiagnosed(suites: initialSuites, landing: candidate))
+            }
+            try await write(node.id, by: checker, kinds + [
+                .landed(commit: main), .runFinished(run: run, outcome: "landed"), .phaseChanged(to: .proven),
+            ])
             try? await workspace.removeWorktree(for: node.id)
             if let diagnosis {
                 await tracker.comment(on: node.ticket, """
@@ -257,7 +262,9 @@ extension Reconciler {
                 """
             evidence.failureClassification = .unreliableTests
             try await write(node.id, by: checker, [
-                .evidenceRecorded(evidence), .runFinished(run: run, outcome: "unreliable tests"),
+                .evidenceRecorded(evidence),
+                .unreliableTestDiagnosed(suites: failingOnlyUnderLoad.suites, landing: candidate),
+                .runFinished(run: run, outcome: "unreliable tests"),
                 .flagSet(.escalated, reason: reason),
             ])
             await tracker.comment(on: node.ticket, "⚠️ Needs a human: \(reason)")

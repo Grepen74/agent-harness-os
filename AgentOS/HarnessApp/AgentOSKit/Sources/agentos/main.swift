@@ -16,6 +16,8 @@ let usage = """
                                            scan the default branch's config, or check a trial file (read-only)
                                            trial scans name the settings used: saved app settings or built-in defaults
                                            trial baseline finding is info only; exits 1 on a blocker, 0 otherwise
+           \(LessonsCommand.usage.dropFirst("usage: ".count))
+                                           write a Markdown report of recurring problems from the repo's ledger
            agentos baseline [<repo path>] [--config <file>]
                                            run the repo's checks on its default branch, outside your checkout
            agentos work [<repo path>] [--ticket <title> [--description <text>] [--criterion <text>]... [--go]]
@@ -167,6 +169,12 @@ case "scan":
     ) {
         UserDefaults.standard.persistentDomain(forName: "com.grepen74.AgentOSHarness")?["harnessSettings"] as? Data
     }
+    print(result.output, terminator: "")
+    exit(result.status)
+
+case "lessons":
+    let result = await LessonsCommand.run(
+        arguments: Array(arguments.dropFirst()), workingDirectory: .currentDirectory(), storageRoot: RepositoryStorage.root)
     print(result.output, terminator: "")
     exit(result.status)
 
