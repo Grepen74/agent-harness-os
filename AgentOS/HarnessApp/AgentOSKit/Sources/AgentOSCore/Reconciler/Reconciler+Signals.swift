@@ -32,8 +32,10 @@ extension Reconciler {
                     throw Rejection(reason: "Only humans can request harness work; this label was set by \(signal.setBy.label).")
                 }
                 let reply = try await handle(signal, from: person)
-                try await write(node?.id, by: signal.setBy, [
-                    .signalAccepted(ticket: signal.ticket, command: signal.command, reply: reply)])
+                if signal.command != .repin {
+                    try await write(node?.id, by: signal.setBy, [
+                        .signalAccepted(ticket: signal.ticket, command: signal.command, reply: reply)])
+                }
                 await tracker.consume(signal, reply: "✅ \(signal.command.label): \(reply)")
                 if signal.command == .retest, let node, node.leafTier?.tier != node.effectiveLeafTier {
                     await postLeafTier(for: node.id)
@@ -291,6 +293,9 @@ extension Reconciler {
 
         case .replan:
             return try await replan(node, ticket: ticket, by: person)
+
+        case .repin:
+            return try await repinWorkflow(on: ticket.key, by: author, in: state)
 
         case .go:
             // Both gates at once: the readiness checks for both run now, so nothing stops halfway for lack

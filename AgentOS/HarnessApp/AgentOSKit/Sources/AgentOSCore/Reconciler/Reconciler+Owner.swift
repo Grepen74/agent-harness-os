@@ -25,7 +25,7 @@ extension Reconciler {
 
         let run = Self.newRunID()
         let author = Participant.agent(run: run, role: .owner)
-        let layout: [EventKind] = node.needsLeafTestLayoutChoice ? [.leafTestLayoutChosen(layout: policy.leafTestLayout)] : []
+        let layout: [EventKind] = node.needsLeafTestLayoutChoice ? [.leafTestLayoutChosen(layout: workflow.leafTestLayout)] : []
         try await write(node.id, by: .reconciler, layout + agentRunStarted(run, .owner, node: node) + [.phaseChanged(to: .building)],
                         expecting: node.version)
         let current = await ledger.workingState().nodes[node.id] ?? node

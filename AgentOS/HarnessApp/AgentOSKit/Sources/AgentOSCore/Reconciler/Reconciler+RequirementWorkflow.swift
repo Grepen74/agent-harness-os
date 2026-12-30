@@ -81,8 +81,60 @@ extension Reconciler {
         }
     }
 
+    func repinWorkflow(on ticket: String, by author: Participant, in state: WorkingState) async throws -> String {
+        let (root, _) = try repinnableRequirement(for: ticket, in: state)
+        let pin: EventKind
+        do {
+            pin = try await workflowPin(for: root.id)
+        } catch {
+            try Task.checkCancellation()
+            throw Rejection(reason: "\(Self.workflowPinFailurePrefix) \(error) " +
+                "Check the workspace and review instructions, then add harness:repin again.")
+        }
+
+        let reply = "Pinned the current workflow settings for future steps. Existing gates, approvals and landed work are unchanged."
+        let at = now()
+        let events = [pin, .signalAccepted(ticket: ticket, command: .repin, reply: reply)].map {
+            LedgerEvent(node: root.id, by: author, kind: $0, at: at)
+        }
+        // Reading the committed instructions can suspend; recheck the subtree before committing the pin.
+        let (current, subtree) = try repinnableRequirement(for: ticket, in: await ledger.workingState())
+        guard current.id == root.id else {
+            throw Rejection(reason: "The requirement changed. Check the root ticket, then add harness:repin again.")
+        }
+        try Task.checkCancellation()
+        do {
+            try await ledger.append(events, expecting: Dictionary(uniqueKeysWithValues: subtree.map { ($0.id, $0.version) }))
+        } catch LedgerError.conflict {
+            _ = try repinnableRequirement(for: ticket, in: await ledger.workingState())
+            throw Rejection(reason: "The requirement changed. Check the root ticket, then add harness:repin again.")
+        }
+        return reply
+    }
+
+    private func repinnableRequirement(for ticket: String, in state: WorkingState) throws
+        -> (root: NodeState, subtree: [NodeState]) {
+        guard let node = state.node(forTicket: ticket) else {
+            throw Rejection(reason: "This ticket isn't adopted. Start the requirement with harness:breakdown or harness:go first.")
+        }
+        if node.spec.parent != nil {
+            let root = state.lineage(of: node.id).last ?? node
+            throw Rejection(reason: "Add harness:repin to the requirement's root ticket \(root.ticket) instead.")
+        }
+        guard !node.gates.isEmpty else {
+            throw Rejection(reason: "This requirement hasn't started: no gate is open. Open its first gate with " +
+                "harness:breakdown, harness:go or harness:build before adding harness:repin.")
+        }
+        let busy = busyNodes
+        let subtree = state.subtree(of: node.id)
+        if let running = subtree.first(where: { busy.contains($0.id) || $0.activeRun != nil || previewRuns[$0.ticket] != nil }) {
+            throw Rejection(reason: "An agent is still running on \(workLink(running)). Wait for it to finish, then add harness:repin.")
+        }
+        return (node, subtree)
+    }
+
     private func workflowPin(for root: NodeID) async throws -> EventKind {
-        let document: (contents: Data, metadata: RequirementWorkflowSettings.ReviewInstructions)?
+        let document: (contents: Data, metadata: PinnedReviewInstructions)?
         if let path = policy.review.instructions {
             try Self.validateInstructionsPath(path)
             guard let committed = try await workspace.reviewInstructions(at: path) else {
@@ -109,7 +161,7 @@ extension Reconciler {
         } else {
             artifact = nil
         }
-        return .requirementWorkflowPinned(settings: settings, fingerprint: fingerprint, artifact: artifact)
+        return .requirementWorkflowPinned(settings: settings, fingerprint: fingerprint, reviewInstructionsArtifact: artifact)
     }
 
     func reviewInstructions(for node: NodeState, in state: WorkingState, worktree: URL) throws -> String {

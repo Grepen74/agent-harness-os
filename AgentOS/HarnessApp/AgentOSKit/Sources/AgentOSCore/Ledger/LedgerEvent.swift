@@ -80,6 +80,12 @@ public enum EventKind: Codable, Sendable {
     // Lifecycle (doc 02 §6)
     case gateOpened(Gate)
     case requirementWorkflowPinned(settings: RequirementWorkflowSettings, fingerprint: String, artifact: StoredArtifact?)
+
+    // Keep the original enum payload key for replay and hash verification of existing ledgers.
+    public static func requirementWorkflowPinned(settings: RequirementWorkflowSettings, fingerprint: String,
+                                                 reviewInstructionsArtifact: StoredArtifact?) -> EventKind {
+        .requirementWorkflowPinned(settings: settings, fingerprint: fingerprint, artifact: reviewInstructionsArtifact)
+    }
     case workflowSettingTightened(setting: String, pinnedValue: String?, appliedValue: String)
     case phaseChanged(to: Phase)
     case flagSet(Flag, reason: String)

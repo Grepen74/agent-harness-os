@@ -1,11 +1,13 @@
 import Foundation
 
+public struct PinnedReviewInstructions: Codable, Sendable {
+    public let path: String
+    public let blobID: String
+    public let sha256: String
+}
+
 public struct RequirementWorkflowSettings: Codable, Sendable {
-    public struct ReviewInstructions: Codable, Sendable {
-        public let path: String
-        public let blobID: String
-        public let sha256: String
-    }
+    public typealias ReviewInstructions = PinnedReviewInstructions
 
     public let reviewLevel: ReviewLevel
     public let reviewAreas: [String: ReviewLevel]
@@ -14,10 +16,18 @@ public struct RequirementWorkflowSettings: Codable, Sendable {
     public let guesswork: Guesswork
     public let pipeline: AgentPipeline
     public let agentRuns: [String: AgentRunSettings]
-    public let reviewInstructions: ReviewInstructions?
+    public let reviewInstructions: PinnedReviewInstructions?
+    public var leafTestLayout: LeafTestLayout { pinnedLeafTestLayout ?? .ticket }
+    private let pinnedLeafTestLayout: LeafTestLayout?
     private let tierPipelines: [String: LeafPipeline]?
 
-    init(policy: Policy, agentRuns: [String: AgentRunSettings], reviewInstructions: ReviewInstructions?) {
+    private enum CodingKeys: String, CodingKey {
+        case reviewLevel, reviewAreas, reviewMaxRounds, reviewerModel, guesswork, pipeline
+        case agentRuns, reviewInstructions, tierPipelines
+        case pinnedLeafTestLayout = "leafTestLayout"
+    }
+
+    init(policy: Policy, agentRuns: [String: AgentRunSettings], reviewInstructions: PinnedReviewInstructions?) {
         reviewLevel = policy.review.level
         reviewAreas = policy.review.areas
         reviewMaxRounds = policy.review.maxRounds
@@ -26,6 +36,7 @@ public struct RequirementWorkflowSettings: Codable, Sendable {
         pipeline = policy.pipeline
         self.agentRuns = agentRuns
         self.reviewInstructions = reviewInstructions
+        pinnedLeafTestLayout = policy.leafTestLayout
         tierPipelines = policy.tierPipelines?.reduce(into: [:]) { $0[$1.key.rawValue] = $1.value }
     }
 
@@ -48,6 +59,8 @@ public struct RequirementWorkflowSettings: Codable, Sendable {
         effective.review.instructions = reviewInstructions?.path
         effective.guesswork = guesswork
         effective.pipeline = pipeline
+        // Older pins did not override the repository's layout.
+        if let pinnedLeafTestLayout { effective.leafTestLayout = pinnedLeafTestLayout }
         effective.tierPipelines = tierPipelines.map { rules in
             Dictionary(uniqueKeysWithValues: LeafTier.allCases.compactMap { tier in
                 rules[tier.rawValue].map { (tier, $0) }

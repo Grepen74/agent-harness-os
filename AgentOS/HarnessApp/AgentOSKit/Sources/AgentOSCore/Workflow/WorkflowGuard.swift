@@ -25,7 +25,7 @@ public enum WorkflowFact: String, Sendable, Hashable {
     case singleLanding, landingChecksPassed, batchLanding, allMemberReviewsPassed
     case batchChecksFailed, batchFailureAttributable, smallerBatchReady, landed, landingConflicted
     case escalationRequired, diagnoserAvailable, nodeIdle, diagnosisFinished, infrastructureProblem
-    case retryAvailable, retryWaitElapsed, isLeaf, notLanded, noBuildingInSubtree
+    case retryAvailable, retryWaitElapsed, isLeaf, notLanded, noBuildingInSubtree, requirementIdle
     case previewFinished, catchUpRequired, catchUpFinished, reviewFailed, checksFailed
     case humanReviewRequired, humanReviewApproved
     case assumptionApprovalRequired
