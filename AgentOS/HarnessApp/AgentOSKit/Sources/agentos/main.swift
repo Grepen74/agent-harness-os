@@ -268,6 +268,7 @@ case "work":
         print("Couldn't lock the repo's storage: \(error)")
         exit(1)
     }
+    defer { storageLock.release() }
     if let unfinished = HarnessMove.importBlocker(storage: RepositoryStorage.directory(for: location.identity)) {
         print("⛔️ \(unfinished)")
         exit(1)
@@ -277,6 +278,18 @@ case "work":
         print("⛔️ \(moved)")
         exit(1)
     }
+    let harnessBuild = try recordedAgentOSBuild()
+    let requestHandler = HarnessRequestHandler(ledger: ledger) { _, _ in
+        .rejected("This command is not available in agentos work.")
+    }
+    do {
+        try await storageLock.startRequests(using: requestHandler, holderKind: .work,
+                                            harnessVersion: harnessBuild.summary)
+    } catch {
+        print("Couldn't open the repo's local request socket: \(error)")
+        storageLock.release()
+        exit(1)
+    }
     for note in try await RepositorySession.recoverInterruptedRuns(in: ledger) { print("  · \(note)") }
     let scanned = await scanner.scan(location, baseline: await ledger.workingState().baseline)
     try await ledger.record(scanned.scan)
@@ -284,15 +297,16 @@ case "work":
     guard blockers.isEmpty, let config = scanned.config else {
         print("Not ready for agents (run `agentos scan` for details):")
         for blocker in blockers { print("  ⛔️ \(blocker)") }
+        storageLock.release()
         exit(1)
     }
     let storage = RepositoryStorage.directory(for: location.identity)
     guard let team = RepositorySession.agentTeam(policy: scanned.policy, guardStorage: storage) else {
         let cli = scanned.policy.agentRuntime == "claude-code" ? "Claude Code (claude)" : "Copilot CLI"
         print("\(cli) not found.")
+        storageLock.release()
         exit(1)
     }
-    let harnessBuild = try recordedAgentOSBuild()
     let tracker = RepositorySession.tracker(scanned.tracker, storage: storage, githubAccount: option("--github-account"))
     // As in the app: one harness runs the repo at a time while other Macs read the same GitHub issues.
     let lease = tracker is GitHubIssuesTracker
@@ -309,6 +323,7 @@ case "work":
             title: title, description: option("--description") ?? title, acceptanceCriteria: options("--criterion"),
             blockedBy: [], by: you) else {
             for problem in await session.tracker.takeProblems() { print("  ⛔️ \(problem)") }
+            storageLock.release()
             exit(1)
         }
         print("Created \(ticket.key): \(title)")
@@ -333,7 +348,7 @@ case "work":
         print("  \(ticket.key) \(ticket.status)\(phase): \(ticket.title)")
         if let last = ticket.comments.last { print("     💬 " + last.text.replacingOccurrences(of: "\n", with: "\n        ")) }
     }
-    storageLock.release()
+    await requestHandler.close()
 
 case "move":
     // `positional()` would return the subcommand itself.

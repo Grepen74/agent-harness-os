@@ -513,11 +513,21 @@ final class RepositoryModel: HarnessActions {
     private func adopt(_ ledger: Ledger) async {
         self.ledger = ledger
         await recordPause("the repository harness reopened")
-        requestHandler = HarnessRequestHandler(ledger: ledger, settings: harness,
+        let handler = HarnessRequestHandler(ledger: ledger, settings: harness,
             didRecordRunState: { [weak self] running in await self?.applyRunState(running) }) { [weak self] command, actor in
                 guard let self else { return .rejected("The repository window is closed.") }
                 return await self.perform(command, by: actor, ledger: ledger)
             }
+        requestHandler = handler
+        if let storageLock, !isClosed {
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+                ?? HarnessBuildStamp.current.summary
+            do {
+                try await storageLock.startRequests(using: handler, holderKind: .app, harnessVersion: version)
+            } catch {
+                log("Couldn't open the repo's local request socket: \(error). External clients can't contact this window.")
+            }
+        }
         _ = useTracker(.local)
         follower.follow(ledger) { [weak self] in await self?.refresh() }
         await connectClient(replacingLedger: true)
