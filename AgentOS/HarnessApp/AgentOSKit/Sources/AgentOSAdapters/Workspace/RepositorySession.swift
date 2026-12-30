@@ -110,9 +110,30 @@ public final class RepositorySession: Sendable {
 
     /// Builds agents for the effective runtime. Readiness reports refused repo values before a session starts.
     public static func agentTeam(executable: String, policy: EffectivePolicy) -> AgentTeam? {
+        agentTeam(policy: policy) { _ in executable }
+    }
+
+    public static func agentTeam(policy: EffectivePolicy, locate: (String) -> String?) -> AgentTeam? {
+        agentTeam(policy: policy, guardStorage: nil, locate: locate)
+    }
+
+    public static func agentTeam(policy: EffectivePolicy, guardStorage: URL?,
+                                 locate: (String) -> String? = { executable in
+                                     switch executable {
+                                     case "copilot": CopilotCLI.locate()
+                                     case "claude": ClaudeCodeRuntime.locate()
+                                     default: nil
+                                     }
+                                 }) -> AgentTeam? {
         switch policy.agentRuntime {
-        case "copilot": copilotTeam(executable: executable, policy: policy)
-        default: nil
+        case "copilot":
+            guard let executable = locate("copilot") else { return nil }
+            return copilotTeam(executable: executable, policy: policy)
+        case "claude-code":
+            guard let executable = locate("claude") else { return nil }
+            return .claudeCode(ClaudeCodeRuntime(executable: executable, guardStorage: guardStorage), policy: policy)
+        default:
+            return nil
         }
     }
 

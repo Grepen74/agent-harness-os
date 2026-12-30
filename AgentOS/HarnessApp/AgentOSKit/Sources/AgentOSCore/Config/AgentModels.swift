@@ -74,6 +74,7 @@ public final class AgentRunRecording: @unchecked Sendable {
 
     private let lock = NSLock()
     private var settings: AgentRunSettings?
+    private var execution: (name: String, version: String, settings: AgentRunSettings)?
     private var totalUsage: RunUsage?
     private var hits: [AgentGuardHit] = []
     private var activities: [String] = []
@@ -105,6 +106,16 @@ public final class AgentRunRecording: @unchecked Sendable {
     public var fellBack: AgentRunSettings? { lock.withLock { settings } }
 
     public func record(fallback settings: AgentRunSettings) { lock.withLock { self.settings = settings } }
+
+    /// Report the runtime's actual configuration when it can determine how the run executed.
+    public func record(configuration result: AgentRuntimeResult) {
+        guard let settings = result.settings else { return }
+        lock.withLock { execution = (result.runtimeName, result.runtimeVersion, settings) }
+    }
+
+    var executedConfiguration: (name: String, version: String, settings: AgentRunSettings)? {
+        lock.withLock { execution }
+    }
 
     /// Incremental usage for this run; an explicit zero is still a report.
     public func record(usage: RunUsage) {

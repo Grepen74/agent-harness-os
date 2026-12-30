@@ -79,11 +79,15 @@ public enum PolicyOverrideError: Error, LocalizedError {
 extension EffectivePolicy {
     public func modelOverride(for role: AgentRole) -> ModelOverride? {
         guard AgentModels.roles.contains(role) else { return nil }
+        let model = agentModels[role]
+        let choices = usesClaudeCode
+            ? ClaudeCodeModels.aliases + [model].compactMap { $0 }.filter { !ClaudeCodeModels.aliases.contains($0) }
+            : RepoOverrideDefinitions.modelChoices(for: role, harness: overrideHarness)
         return ModelOverride(
-            keyPath: "agents.models.\(role.rawValue)", provider: HarnessSettings.agentProvider,
-            modelIdentifier: agentModels[role],
-            choices: RepoOverrideDefinitions.modelChoices(for: role, harness: overrideHarness),
-            inheritanceExplanation: agentModels[role] == nil
+            keyPath: "agents.models.\(role.rawValue)", provider: agentProvider,
+            modelIdentifier: model,
+            choices: choices,
+            inheritanceExplanation: model == nil
                 ? "Inherits the CLI's default model; no concrete model identifier is configured." : nil)
     }
 
@@ -93,7 +97,8 @@ extension EffectivePolicy {
     }
 
     public func modelFragment(for role: AgentRole, identifier: String) throws -> String {
-        guard let row = modelOverride(for: role), row.choices.contains(identifier) else {
+        guard let row = modelOverride(for: role),
+              usesClaudeCode ? ClaudeCodeModels.accepts(identifier) : row.choices.contains(identifier) else {
             throw PolicyOverrideError.modelNotOffered(role: role, identifier: identifier)
         }
         return try Self.fragment(["agents": ["models": [role.rawValue: identifier]]])

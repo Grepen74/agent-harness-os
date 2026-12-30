@@ -22,6 +22,11 @@ public enum ReadinessRules {
 
     static func assess(_ repo: RepositorySnapshot, harness: HarnessSettings, baseline: Baseline?,
                        benchmark: Bool = false) -> Assessment {
+        assess(repo, config: RepoConfigFile(repo), harness: harness, baseline: baseline, benchmark: benchmark)
+    }
+
+    static func assess(_ repo: RepositorySnapshot, config: RepoConfigFile, harness: HarnessSettings, baseline: Baseline?,
+                       benchmark: Bool = false, benchmarkRuntime: BenchmarkRuntime? = nil) -> Assessment {
         var findings = [Finding(
             check: "repo.branch", severity: .info,
             title: "Works from \(repo.branch) at \(repo.commit.prefix(8))",
@@ -43,23 +48,31 @@ public enum ReadinessRules {
                 suggestion: "Run `git fetch` for the latest, or `git branch \(local) origin/\(local)` to work from a local branch."))
         }
         let build = BuildSystems(repo)
-        let config = RepoConfigFile(repo)
         var resolvedConfig = config.config
         if benchmark {
             resolvedConfig?.tracker = nil
             resolvedConfig?.pullRequests = false
+            if let benchmarkRuntime, var benchmarkConfig = resolvedConfig {
+                var agents = benchmarkConfig.agents ?? RepoConfig.Agents()
+                agents.runtime = benchmarkRuntime.rawValue
+                benchmarkConfig.agents = agents
+                resolvedConfig = benchmarkConfig
+            }
         }
         let policy = EffectivePolicy.resolve(harness: harness, repo: resolvedConfig, defaultBranch: repo.branch)
         let draft = config.config == nil && repo.trialConfig == nil ? RepoConfigDraft.make(repo, build) : nil
         findings += build.findings
         findings += config.findings(repo, build, draft: draft)
         findings += policy.problems
-        if policy.policy.agentGuard != .off, let version = repo.copilotVersion,
+        if policy.agentRuntime == "copilot", policy.policy.agentGuard != .off, let version = repo.copilotVersion,
            CopilotRuntimeVersion.lacksPreToolUse(version) {
             findings.append(Finding(
                 check: "agents.guard", severity: .warning, title: "Agent runs are unguarded",
                 detail: "Copilot CLI \(version) doesn't support the harness's preToolUse hooks. After-run checks still apply.",
                 suggestion: "Update Copilot CLI to enable the guard."))
+        }
+        if policy.agentRuntime == "claude-code" {
+            findings += claudeCodeFindings(repo.claudeCode, guardMode: policy.policy.agentGuard)
         }
         findings += agentContext(repo, config.config)
         findings += self.baseline(repo, config.config, baseline)
@@ -72,6 +85,31 @@ public enum ReadinessRules {
         findings += codeowners(repo)
         findings += checkout(repo)
         return Assessment(findings: findings, config: resolvedConfig, policy: policy, draft: draft)
+    }
+
+    private static func claudeCodeFindings(_ status: RepositorySnapshot.ClaudeCodeStatus?,
+                                          guardMode: AgentGuardMode) -> [Finding] {
+        switch status {
+        case nil:
+            return []
+        case .missing:
+            return [Finding(check: "agents.runtime", severity: .blocker, title: "Claude Code not found",
+                            detail: "The selected agent runtime needs the `claude` executable.",
+                            suggestion: "Install Claude Code with `brew install --cask claude-code`, then rescan.")]
+        case .installed(let version, let signedIn):
+            var findings: [Finding] = []
+            if signedIn == false {
+                findings.append(Finding(check: "agents.runtime", severity: .blocker, title: "Claude Code is signed out",
+                                        detail: "The selected agent runtime needs a signed-in Claude Code account.",
+                                        suggestion: "Run `claude auth login`, then rescan."))
+            }
+            if guardMode != .off, let version, ClaudeCodeRuntime.lacksPreToolUse(version) {
+                findings.append(Finding(check: "agents.guard", severity: .warning, title: "Agent runs are unguarded",
+                                        detail: "Claude Code \(version) doesn't support PreToolUse hooks. After-run checks still apply.",
+                                        suggestion: "Update Claude Code to enable the guard."))
+            }
+            return findings
+        }
     }
 
     static func agentContext(_ repo: RepositorySnapshot, _ config: RepoConfig?) -> [Finding] {

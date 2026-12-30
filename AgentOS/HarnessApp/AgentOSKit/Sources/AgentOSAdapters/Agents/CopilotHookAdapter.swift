@@ -101,21 +101,15 @@ extension CopilotHookAdapter {
 
     func configure(_ configuration: CopilotGuardConfiguration, id: RunID, role: AgentRole, scope: AgentWriteScope,
                    log: URL?) throws -> Launch {
-        let directory = configuration.storage.appending(path: "agent-guards/\(UUID().uuidString)", directoryHint: .isDirectory)
-        let plugin = directory.appending(path: "plugin", directoryHint: .isDirectory)
+        let (run, manifest) = try AgentGuardRun.prepare(in: configuration.storage, id: id, role: role,
+                                                       mode: configuration.mode, scope: scope, log: log)
+        let plugin = manifest.deletingLastPathComponent().appending(path: "plugin", directoryHint: .isDirectory)
         let hooks = plugin.appending(path: "hooks", directoryHint: .isDirectory)
-        let manifest = directory.appending(path: "run.json")
-        let run = AgentGuardRun(id: id, role: role, mode: configuration.mode, scope: scope,
-                                liveLog: log ?? directory.appending(path: "live.log"),
-                                hitRecord: directory.appending(path: "hits.jsonl"))
-        let files = FileManager.default
-        try files.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        try files.createDirectory(at: hooks, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: hooks, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
-        try encoder.encode(run).write(to: manifest, options: .atomic)
         try encoder.encode(["name": "agentos-guard", "version": "1.0.0"])
             .write(to: plugin.appending(path: "plugin.json"), options: .atomic)
-        let command = "\(Self.quote(configuration.command.path)) guard --tool copilot --run \(Self.quote(manifest.path))"
+        let command = AgentGuardCommand.shellCommand(executable: configuration.command, tool: "copilot", manifest: manifest)
         let hook = ["type": "command", "bash": command]
         let config = HookConfiguration(version: 1, hooks: ["preToolUse": [hook]])
         try encoder.encode(config).write(to: hooks.appending(path: "hooks.json"), options: .atomic)
@@ -125,9 +119,5 @@ extension CopilotHookAdapter {
     private struct HookConfiguration: Encodable {
         let version: Int
         let hooks: [String: [[String: String]]]
-    }
-
-    private static func quote(_ argument: String) -> String {
-        "'" + argument.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 }

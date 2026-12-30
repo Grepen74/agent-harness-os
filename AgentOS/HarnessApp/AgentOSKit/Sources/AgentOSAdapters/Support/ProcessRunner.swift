@@ -68,10 +68,20 @@ public enum ProcessRunner {
                       appendToLog: appendToLog, idleTimeout: nil, stallWatch: stallWatch)
     }
 
+    static func run(_ executable: String, _ arguments: [String], in directory: URL,
+                    timeout: Duration, deadline: ContinuousClock.Instant,
+                    now: @Sendable () -> ContinuousClock.Instant, log: URL? = nil,
+                    environment: [String: String] = [:]) async throws -> Result {
+        try await run(executable, arguments, in: directory, timeout: timeout, log: log,
+                      timeZone: .current, environment: environment, logPreamble: "", appendToLog: log != nil,
+                      idleTimeout: nil, stallWatch: nil, deadline: deadline, now: now)
+    }
+
     private static func run(_ executable: String, _ arguments: [String], in directory: URL,
                     timeout: Duration, log keptLog: URL?, timeZone: TimeZone?,
                     environment extra: [String: String], logPreamble: String, appendToLog: Bool, idleTimeout: Duration?,
-                    stallWatch: StallWatch?) async throws -> Result {
+                    stallWatch: StallWatch?, deadline: ContinuousClock.Instant? = nil,
+                    now: @Sendable () -> ContinuousClock.Instant = { .now }) async throws -> Result {
         try Task.checkCancellation()
         let logURL = keptLog ?? FileManager.default.temporaryDirectory.appending(path: "agentos-\(UUID().uuidString).log")
         if appendToLog {
@@ -91,33 +101,8 @@ public enum ProcessRunner {
             if keptLog == nil { try? FileManager.default.removeItem(at: logURL) }
         }
 
-        let environment = toolEnvironment(adding: extra)
-
-        // A private process group also catches descendants whose immediate parent exits between polls.
-        var attributes: posix_spawnattr_t?
-        var actions: posix_spawn_file_actions_t?
-        try checkPOSIX(posix_spawnattr_init(&attributes))
-        defer { posix_spawnattr_destroy(&attributes) }
-        try checkPOSIX(posix_spawn_file_actions_init(&actions))
-        defer { posix_spawn_file_actions_destroy(&actions) }
-        try checkPOSIX(posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT)))
-        try checkPOSIX(posix_spawnattr_setpgroup(&attributes, 0))
-        try checkPOSIX(posix_spawn_file_actions_addchdir_np(&actions, directory.path))
-        try checkPOSIX(posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0))
-        try checkPOSIX(posix_spawn_file_actions_adddup2(&actions, outputPipe.fileHandleForWriting.fileDescriptor, STDOUT_FILENO))
-        try checkPOSIX(posix_spawn_file_actions_adddup2(&actions, outputPipe.fileHandleForWriting.fileDescriptor, STDERR_FILENO))
-        let argv = ([executable] + normalizedArguments(arguments, executable: executable)).map { strdup($0) } + [nil]
-        let envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
-        defer {
-            for pointer in argv + envp { if let pointer { free(pointer) } }
-        }
-        var pid: pid_t = 0
-        let error = argv.withUnsafeBufferPointer { args in
-            envp.withUnsafeBufferPointer { env in
-                posix_spawn(&pid, executable, &actions, &attributes, args.baseAddress!, env.baseAddress!)
-            }
-        }
-        try checkPOSIX(error)
+        let pid = try spawn(executable, arguments, in: directory, environment: extra,
+                            output: outputPipe.fileHandleForWriting.fileDescriptor)
         var processError: (any Error)?
         do { try outputPipe.fileHandleForWriting.close() }
         catch { processError = error }
@@ -138,7 +123,7 @@ public enum ProcessRunner {
             }
             if exitInfo.si_pid == pid { break }
             idleTimedOut = if let idleTimeout { await activity.idleTime >= idleTimeout } else { false }
-            timedOut = ContinuousClock.now - started >= timeout
+            timedOut = ContinuousClock.now - started >= timeout || deadline.map { now() >= $0 } == true
             if let stallWatch { stalledFor = await activity.stalled(limit: stallWatch.limit, outOfTime: timedOut) }
             if processError != nil || Task.isCancelled || timedOut || idleTimedOut || stalledFor != nil {
                 endedEarly = true
@@ -198,6 +183,36 @@ public enum ProcessRunner {
             timedOut: timedOut,
             stalledFor: stalledFor
         )
+    }
+
+    static func spawn(_ executable: String, _ arguments: [String], in directory: URL,
+                      environment: [String: String], output: Int32) throws -> pid_t {
+        // A private process group also catches descendants whose immediate parent exits between polls.
+        var attributes: posix_spawnattr_t?
+        var actions: posix_spawn_file_actions_t?
+        try checkPOSIX(posix_spawnattr_init(&attributes))
+        defer { posix_spawnattr_destroy(&attributes) }
+        try checkPOSIX(posix_spawn_file_actions_init(&actions))
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        try checkPOSIX(posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT)))
+        try checkPOSIX(posix_spawnattr_setpgroup(&attributes, 0))
+        try checkPOSIX(posix_spawn_file_actions_addchdir_np(&actions, directory.path))
+        try checkPOSIX(posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0))
+        try checkPOSIX(posix_spawn_file_actions_adddup2(&actions, output, STDOUT_FILENO))
+        try checkPOSIX(posix_spawn_file_actions_adddup2(&actions, output, STDERR_FILENO))
+        let argv = ([executable] + normalizedArguments(arguments, executable: executable)).map { strdup($0) } + [nil]
+        let envp = toolEnvironment(adding: environment).map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer {
+            for pointer in argv + envp { if let pointer { free(pointer) } }
+        }
+        var pid: pid_t = 0
+        let error = argv.withUnsafeBufferPointer { args in
+            envp.withUnsafeBufferPointer { env in
+                posix_spawn(&pid, executable, &actions, &attributes, args.baseAddress!, env.baseAddress!)
+            }
+        }
+        try checkPOSIX(error)
+        return pid
     }
 
     /// Tools run with a clean environment: when the app is started from Xcode, its DYLD_* and __XCODE_* variables

@@ -14,9 +14,9 @@ extension BenchmarkReport {
         for entry in entryRuns {
             let heading = "### \(Self.escape(entry.entryID)): \(Self.escape(entry.title)) (run \(entry.runNumber))"
             let metadata = Self.table(
-                ["Entry", "Category", "Run", "Baseline", "Budget", "Cost", "Over budget",
+                ["Entry", "Category", "Run", "Runtime", "Baseline", "Budget", "Cost", "Over budget",
                  "Runs not covered by budget", "Wall time (s)", "Reason"],
-                [[entry.entryID, entry.category.rawValue, String(entry.runNumber), entry.baselineResult,
+                [[entry.entryID, entry.category.rawValue, String(entry.runNumber), entry.runtime ?? "Unknown", entry.baselineResult,
                   entry.budgetUnit.formatAmount(entry.budget), RunCostUnit.formatTotals(entry.costs),
                   Self.yesNo(entry.overBudget), entry.runsNotCoveredByBudget.joined(separator: ", "),
                   String(entry.wallTime), entry.reason ?? ""]])

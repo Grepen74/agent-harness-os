@@ -5,7 +5,8 @@ without a person, what it cost and which configuration ran. Run the same set bef
 prompts, the pipeline or policy, and you measure the change instead of guessing.
 
 Benchmarks run from the command line with `agentos bench`, not from this app. They never touch your
-repositories' harness storage, your tracker, or GitHub.
+repositories' harness storage, your tracker, or GitHub. Benchmarks use Copilot by default; pass
+`--runtime claude-code` to replay the same set with Claude Code.
 
 ## Compare existing reports
 
@@ -31,10 +32,12 @@ Fewer completions overall is **worse**; all other results are **not shown to be 
 - **A clean checkout of this harness repository.** The `agentos` build records the harness's source commit.
   A build from a checkout with uncommitted or untracked files is *modified*, and one without git is *unknown*.
   `agentos bench` refuses both unless you pass `--allow-modified`; the report then says so.
-- **Copilot CLI**, installed and signed in. Every agent run in a benchmark uses it.
+- **The selected agent CLI**, installed and signed in. The default is Copilot CLI. For
+  `--runtime claude-code`, install Claude Code (`claude`) and sign in with `claude auth login`.
 - **Repositories the harness can work on.** At each entry's pinned commit, the repository needs a valid
   `.agentos/config.json`, and its checks must pass there (the baseline).
-- **AI credits.** A benchmark runs real agents. Each entry has a budget that stops new agent runs when it's used up.
+- **A budget in the runtime's cost unit.** Copilot reports AI credits; Claude Code reports USD and
+  input and output tokens. Only costs in the budget's unit stop new agent runs.
 
 ## 1. Write a benchmark set
 
@@ -102,12 +105,13 @@ Build from the commit you want to measure, with no local changes, so the report'
 ## 3. Run the set
 
 ```sh
-.build/release/agentos bench <set.json> --out <new-or-empty-folder> [--variant relay|single-owner] [--runs 1] [--allow-modified]
+.build/release/agentos bench <set.json> --out <new-or-empty-folder> [--runtime copilot|claude-code] [--variant relay|single-owner] [--runs 1] [--allow-modified]
 ```
 
 | Option | Meaning |
 | --- | --- |
 | `--out` | Where every run's files and the report go. Must be new or empty, and outside the source repositories and Application Support |
+| `--runtime` | The agent runtime for every entry: `copilot` (default) or `claude-code`. This overrides `agents.runtime` in the repository config |
 | `--variant` | The pipeline every entry runs with: `relay` (default) or `single-owner` |
 | `--runs` | Repetitions per entry (default 1). Agents vary from run to run; more runs give a steadier result |
 | `--allow-modified` | Run a modified or unknown harness build anyway. The report records it |
@@ -141,7 +145,7 @@ Benchmarks use the default harness settings. The app's Settings window doesn't a
 - **Harness build**, and whether `--allow-modified` was used.
 - **Overall** and **per category**: leaves started, leaves completed unattended and their share, cost and
   agent runs.
-- **Per entry run**: baseline result, budget and unit, cost, whether it went over budget, runs whose costs
+- **Per entry run**: runtime (`copilot` or `claude-code`), baseline result, budget and unit, cost, whether it went over budget, runs whose costs
   are in another unit than the budget, wall time and any stop reason. Then a row per leaf: proven, completed
   unattended, stop reason, whether it is an integration-test child, cost, agent runs, landing attempts and
   configuration fingerprints.
@@ -167,8 +171,8 @@ amount, unit and use, and lists runs whose costs aren't covered by it.
 
 When each agent run starts, the ledger records its configuration: the harness build (commit, *modified* or
 *unknown*), the effective policy affecting agents (never tokens or account names), role, model, reasoning
-effort, agent runtime and version (for example `copilot` and its `copilot --version`), and the pipeline
-variant. A SHA-256 fingerprint of these parts identifies matching configurations. The report lists each
+effort, agent runtime and version (`claude-code` and its `claude --version`, or `copilot` and its
+`copilot --version`), and the pipeline variant. A SHA-256 fingerprint of these parts identifies matching configurations. The report lists each
 leaf's fingerprints, and `report.json` maps each listed fingerprint to its recorded configuration parts.
 
 In the app, the **Ledger** pane shows them as `run-… configuration <fingerprint>: harness …, copilot …, relay`.

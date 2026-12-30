@@ -100,7 +100,7 @@ public struct RepoConfig: Codable, Sendable, Equatable {
         public var runtime: String?
         /// Tools denied on top of the harness's list.
         public var deny: [String]?
-        /// Models per role, chosen among the ones the harness offers.
+        /// Models per role, chosen from the effective runtime's supported models.
         public var models: AgentModels?
         /// Reasoning effort per role (`none` … `max`), up to the harness's cap. Which levels a model supports
         /// depends on the model; an unsupported one runs with the CLI's default effort.

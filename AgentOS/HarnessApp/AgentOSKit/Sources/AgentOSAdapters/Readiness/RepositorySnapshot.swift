@@ -3,6 +3,11 @@ import Foundation
 /// What the readiness scan knows about a repo: the files on its default branch and the contents of the
 /// few that matter. Gathered by `ReadinessScanner`, judged by `ReadinessRules`.
 public struct RepositorySnapshot: Sendable {
+    public enum ClaudeCodeStatus: Sendable {
+        case missing
+        case installed(version: String?, signedIn: Bool?)
+    }
+
     var branch: String
     var commit: String
     /// Every tracked path on `branch`.
@@ -12,6 +17,8 @@ public struct RepositorySnapshot: Sendable {
     var trialConfig: TrialScanConfig?
     /// Detected Copilot CLI version, if available.
     public var copilotVersion: String?
+    /// nil if Claude Code was not probed; an unknown version or sign-in status is not a failed check.
+    public var claudeCode: ClaudeCodeStatus?
     /// Line counts of tracked source files (`sourcePatterns`), vendored folders left out.
     var sourceLines: [String: Int] = [:]
     var swiftTestingFiles = 0

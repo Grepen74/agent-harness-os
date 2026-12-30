@@ -1,11 +1,17 @@
 import AgentOSCore
 import Foundation
 
+public enum BenchmarkRuntime: String, Codable, Sendable {
+    case copilot
+    case claudeCode = "claude-code"
+}
+
 public struct BenchmarkPlan: Codable, Sendable {
     public let set: BenchmarkSet
     public let outputDirectory: URL
     public let variant: String
     public let runs: Int
+    public let runtime: BenchmarkRuntime
     public let harnessBuild: HarnessBuild
     public let allowModified: Bool
 }
