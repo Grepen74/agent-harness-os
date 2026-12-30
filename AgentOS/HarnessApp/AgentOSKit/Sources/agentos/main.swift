@@ -11,7 +11,7 @@ let usage = """
     usage: agentos demo [--dir <path>] [--agents scripted|copilot] [--keep]
            agentos tree [--dir <path>]
            agentos verify [--dir <path>]
-           agentos guard --tool copilot --run <manifest>
+           agentos guard --tool <copilot|claude-code> --run <manifest>
            agentos scan [<repo path>] [--config <file>]
                                            scan the default branch's config, or check a trial file (read-only)
                                            trial scans name the settings used: saved app settings or built-in defaults

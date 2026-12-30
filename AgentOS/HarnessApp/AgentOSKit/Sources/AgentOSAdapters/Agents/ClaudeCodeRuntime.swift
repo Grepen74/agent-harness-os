@@ -4,16 +4,30 @@ import Foundation
 public struct ClaudeCodeRuntime: AgentRuntime {
     public var name: String { "claude-code" }
     private let executable: String
+    private let environment: [String: String]
+    private let guardStorage: URL
+    private let guardCommand: URL
     private let now: @Sendable () -> ContinuousClock.Instant
 
     public init(executable: String, now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }) {
+        self.init(executable: executable, environment: [:],
+                  guardStorage: URL.applicationSupportDirectory.appending(path: "AgentOS", directoryHint: .isDirectory),
+                  guardCommand: AgentGuardCommand.harnessExecutable, now: now)
+    }
+
+    public init(executable: String, environment: [String: String], guardStorage: URL, guardCommand: URL,
+                now: @escaping @Sendable () -> ContinuousClock.Instant) {
         self.executable = executable
+        self.environment = environment
+        self.guardStorage = guardStorage
+        self.guardCommand = guardCommand
         self.now = now
     }
 
     public func version(in directory: URL) -> String? {
         do {
-            let probe = try ProcessRunner.runSynchronously(executable, ["--version"], in: directory, timeout: .seconds(10))
+            let probe = try ProcessRunner.runSynchronously(executable, ["--version"], in: directory,
+                                                           timeout: .seconds(10), environment: environment)
             return Self.version(from: probe)
         } catch {
             NSLog("Could not read the Claude Code version; recording unknown: %@", error.localizedDescription)
@@ -32,7 +46,8 @@ public struct ClaudeCodeRuntime: AgentRuntime {
         if versionBudget > .zero {
             do {
                 let probe = try await ProcessRunner.run(executable, ["--version"], in: request.workingDirectory,
-                                                        timeout: versionBudget, deadline: deadline, now: now)
+                                                        timeout: versionBudget, deadline: deadline, now: now,
+                                                        environment: environment)
                 version = Self.version(from: probe)
                 if version == nil { log("Could not determine the Claude Code version (exit \(probe.status)); recording unknown.") }
             } catch is CancellationError {
@@ -40,6 +55,56 @@ public struct ClaudeCodeRuntime: AgentRuntime {
             } catch {
                 log("Could not read the Claude Code version; recording unknown: \(error.localizedDescription)")
             }
+        }
+
+        let launch = try configureGuard(for: request, version: version)
+        let result: AgentRuntimeResult
+        do {
+            result = try await runAgent(request, version: version, deadline: deadline, guardLaunch: launch)
+        } catch {
+            do { try recordHits(from: launch) }
+            catch { AgentLog.append("Could not read Claude Code guard hits: \(error)", to: launch?.run.liveLog) }
+            throw error
+        }
+        try recordHits(from: launch)
+        return result
+    }
+
+    private func configureGuard(for request: AgentRuntimeRequest, version: String?) throws -> ClaudeCodeHookAdapter.Launch? {
+        guard request.guardRules.mode != .off else { return nil }
+        // Claude Code 1.0.38 introduced hooks.
+        if let version, let numbers = Self.versionNumbers(version), numbers.lexicographicallyPrecedes([1, 0, 38]) {
+            let notice = "Agent guard is off: Claude Code \(version) does not support PreToolUse hooks. "
+                + "Update Claude Code to enable the guard."
+            AgentRunRecording.current?.record(activity: notice)
+            AgentLog.append(notice, to: request.log, producedAt: .now, timeZone: .current)
+            return nil
+        }
+
+        do {
+            guard FileManager.default.isExecutableFile(atPath: guardCommand.path) else {
+                throw AgentFailure("Agent guard helper is missing or not executable at \(guardCommand.path).")
+            }
+            return try ClaudeCodeHookAdapter().configure(storage: guardStorage, command: guardCommand, request: request)
+        } catch {
+            let message = "Claude Code was not started: could not configure the agent guard: \(error) "
+                + "Check the guard helper and storage, then retry with harness:retry."
+            AgentLog.append(message, to: request.log, producedAt: .now, timeZone: .current)
+            throw WorkspaceProblem(message)
+        }
+    }
+
+    private func recordHits(from launch: ClaudeCodeHookAdapter.Launch?) throws {
+        guard let launch else { return }
+        let hits = try AgentGuardCommand.readHits(at: launch.run.hitRecord)
+        AgentRunRecording.current?.record(guardHits: hits)
+    }
+
+    private func runAgent(_ request: AgentRuntimeRequest, version: String?, deadline: ContinuousClock.Instant,
+                          guardLaunch: ClaudeCodeHookAdapter.Launch?) async throws -> AgentRuntimeResult {
+        let liveLog = guardLaunch?.run.liveLog ?? request.log
+        func log(_ message: String) {
+            AgentLog.append(message, to: liveLog, producedAt: .now, timeZone: .current)
         }
 
         let effort: ReasoningEffort?
@@ -82,9 +147,10 @@ public struct ClaudeCodeRuntime: AgentRuntime {
 
             let process: ProcessRunner.Result
             do {
-                process = try await ProcessRunner.run(executable, Self.arguments(for: request, model: model, effort: effort),
-                                                      in: request.workingDirectory, timeout: remaining,
-                                                      deadline: deadline, now: now, log: request.log)
+                let arguments = Self.arguments(for: request, model: model, effort: effort, guardSettings: guardLaunch?.settings)
+                process = try await ProcessRunner.run(executable, arguments, in: request.workingDirectory,
+                                                      timeout: remaining, deadline: deadline, now: now, log: liveLog,
+                                                      environment: environment)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -125,11 +191,9 @@ public struct ClaudeCodeRuntime: AgentRuntime {
 
     private func supports(_ effort: ReasoningEffort, version: String?, in directory: URL,
                           deadline: ContinuousClock.Instant) async throws -> Bool {
-        guard let version, let core = version.split(whereSeparator: { $0 == "-" || $0 == "+" }).first
-        else { return false }
-        let numbers = core.split(separator: ".").compactMap { Int($0) }
         // Claude Code 2.1.72 introduced the print-mode --effort flag.
-        guard numbers.count == 3, !numbers.lexicographicallyPrecedes([2, 1, 72]) else { return false }
+        guard let version, let numbers = Self.versionNumbers(version),
+              !numbers.lexicographicallyPrecedes([2, 1, 72]) else { return false }
         switch effort {
         case .low, .medium, .high: return true
         case .none, .minimal: return false
@@ -139,7 +203,8 @@ public struct ClaudeCodeRuntime: AgentRuntime {
             guard budget > .zero else { return false }
             do {
                 let help = try await ProcessRunner.run(executable, ["--help"], in: directory,
-                                                       timeout: budget, deadline: deadline, now: now)
+                                                       timeout: budget, deadline: deadline, now: now,
+                                                       environment: environment)
                 return help.status == 0 && help.output.split(whereSeparator: \.isNewline).contains { line in
                     line.trimmingCharacters(in: .whitespaces).hasPrefix("--effort ")
                         && line.split(whereSeparator: { !$0.isLetter }).contains(Substring(effort.rawValue))
@@ -153,8 +218,16 @@ public struct ClaudeCodeRuntime: AgentRuntime {
         }
     }
 
-    private static func arguments(for request: AgentRuntimeRequest, model: String?, effort: ReasoningEffort?) -> [String] {
+    private static func versionNumbers(_ version: String) -> [Int]? {
+        let numbers = version.split(whereSeparator: { $0 == "-" || $0 == "+" }).first?
+            .split(separator: ".").compactMap { Int($0) }
+        return numbers?.count == 3 ? numbers : nil
+    }
+
+    private static func arguments(for request: AgentRuntimeRequest, model: String?, effort: ReasoningEffort?,
+                                  guardSettings: URL?) -> [String] {
         var arguments = ["-p", "--output-format", "stream-json", "--verbose"]
+        if let guardSettings { arguments += ["--settings", guardSettings.path] }
         if let model { arguments += ["--model", model] }
         if let effort { arguments += ["--effort", effort.rawValue] }
         for directory in request.extraReadableDirectories { arguments += ["--add-dir", directory.path] }

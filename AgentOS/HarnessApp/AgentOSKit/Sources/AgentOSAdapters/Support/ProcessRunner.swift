@@ -69,9 +69,10 @@ public enum ProcessRunner {
 
     static func run(_ executable: String, _ arguments: [String], in directory: URL,
                     timeout: Duration, deadline: ContinuousClock.Instant,
-                    now: @Sendable () -> ContinuousClock.Instant, log: URL? = nil) async throws -> Result {
+                    now: @Sendable () -> ContinuousClock.Instant, log: URL? = nil,
+                    environment: [String: String] = [:]) async throws -> Result {
         try await run(executable, arguments, in: directory, timeout: timeout, log: log,
-                      timeZone: .current, environment: [:], logPreamble: "", appendToLog: log != nil,
+                      timeZone: .current, environment: environment, logPreamble: "", appendToLog: log != nil,
                       idleTimeout: nil, stallWatch: nil, deadline: deadline, now: now)
     }
 
