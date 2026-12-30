@@ -102,6 +102,7 @@ final class SimulatorModel: HarnessActions {
             await simulation.reconciler.setTeam(.copilot(cli))
         }
         view.activity.insert("Agents: \(agentMode.rawValue)", at: 0)
+        await refreshCurrentWorkflow()
     }
 
     private func log(_ report: RoundReport) {
@@ -234,6 +235,17 @@ final class SimulatorModel: HarnessActions {
         view.tickets = await simulation.tracker.tickets()
         await ledgerSession.refresh()
         view.signals = HarnessCommand.allCases.filter(simulation.reconciler.policy.allowedSignals.contains)
+        if view.currentWorkflowSettings == nil { await refreshCurrentWorkflow() }
         externalItems = await simulation.external.items()
+    }
+
+    private func refreshCurrentWorkflow() async {
+        do {
+            view.currentWorkflowSettings = try await simulation.reconciler.currentWorkflowSettings()
+        } catch {
+            view.currentWorkflowSettings = nil
+            let message = "Couldn't compare pinned workflow settings: \(error)"
+            if !view.activity.contains(message) { view.activity.insert(message, at: 0) }
+        }
     }
 }

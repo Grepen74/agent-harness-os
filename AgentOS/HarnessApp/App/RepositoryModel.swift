@@ -46,6 +46,7 @@ final class RepositoryModel: HarnessActions {
     /// A scan is under way (until its session has started and tickets are read); `view.isScanning` only covers the
     /// readiness scan itself, so the findings don't wait for GitHub.
     @ObservationIgnored private var scanInProgress = false
+    @ObservationIgnored private var workflowComparisonProblem: String?
     @ObservationIgnored private var isClosed = false
     /// An export or import has the repo's storage: no scan opens the ledger until it is finished.
     private(set) var isMoving = false
@@ -131,8 +132,10 @@ final class RepositoryModel: HarnessActions {
             }
             let baseline = await ledger.workingState().baseline
             let result = await scanner.scan(location, harness: harness, baseline: baseline)
+            let workflow = await scannedWorkflow(result.policy, at: location)
             view.isScanning = false
             show(result)
+            view.currentWorkflowSettings = workflow
             useTracker(result.tracker)
             guard !isClosed else { return }
             if chainProblem == nil {
@@ -239,6 +242,7 @@ final class RepositoryModel: HarnessActions {
             setRunning(false)
         }
         for action in report.actions { log(action) }
+        await refreshCurrentWorkflow()
         await refresh()
     }
 
@@ -533,9 +537,53 @@ final class RepositoryModel: HarnessActions {
     private func show(_ result: ScannedRepository) {
         view.readiness = result.scan
         view.policy = result.policy
+        view.currentWorkflowSettings = nil
         view.config = result.config
         view.signals = HarnessCommand.allCases.filter(result.policy.policy.allowedSignals.contains)
         view.configDraft = result.draft
+    }
+
+    private func scannedWorkflow(_ effective: EffectivePolicy, at location: RepositoryLocation) async -> RequirementWorkflowSettings? {
+        guard let team = RepositorySession.agentTeam(executable: CopilotCLI.locate() ?? "copilot", policy: effective)
+        else { return nil }
+        do {
+            let instructions: PinnedReviewInstructions?
+            if let path = effective.policy.review.instructions {
+                guard let file = try await RepositoryWorkspace.committedWorkflowFile(
+                    at: path, commit: location.commit, in: location.root)
+                else { throw AgentFailure("Review instructions \(path) are missing on the default branch.") }
+                instructions = PinnedReviewInstructions(path: path, committed: file)
+            } else {
+                instructions = nil
+            }
+            noteWorkflowComparisonProblem(nil)
+            return RequirementWorkflowSettings(policy: effective.policy, team: team, reviewInstructions: instructions)
+        } catch {
+            noteWorkflowComparisonProblem(error)
+            return nil
+        }
+    }
+
+    private func refreshCurrentWorkflow() async {
+        guard !scanInProgress, let reconciler = session?.reconciler else { return }
+        do {
+            let settings = try await reconciler.currentWorkflowSettings()
+            guard !scanInProgress, reconciler === session?.reconciler else { return }
+            view.currentWorkflowSettings = settings
+            noteWorkflowComparisonProblem(nil)
+        } catch {
+            guard !scanInProgress, reconciler === session?.reconciler else { return }
+            view.currentWorkflowSettings = nil
+            noteWorkflowComparisonProblem(error)
+        }
+    }
+
+    private func noteWorkflowComparisonProblem(_ error: (any Error)?) {
+        let reason = error.map { String(describing: $0) }
+        if let reason, reason != workflowComparisonProblem {
+            log("⚠️ Couldn't compare pinned workflow settings: \(reason)")
+        }
+        workflowComparisonProblem = reason
     }
 
     private func refresh() async {

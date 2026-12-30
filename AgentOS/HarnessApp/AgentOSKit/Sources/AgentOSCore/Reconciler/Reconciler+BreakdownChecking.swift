@@ -1,13 +1,13 @@
 extension Reconciler {
     /// Only eligible proposals consume the check budget; questions still follow the usual intake path.
-    func checkedBreakdown(_ initial: BreakdownRequest) async throws -> Breakdown {
+    func checkedBreakdown(_ initial: BreakdownRequest, using workflow: Policy) async throws -> Breakdown {
         var request = initial
         let ticket = initial.identity.ticketKey
         for attempt in 0...1 {
             try Task.checkCancellation()
             let breakdown = try await team.decomposer.proposeChildren(request)
             try Task.checkCancellation()
-            guard policy.questions(in: breakdown.report, role: .decomposer).isEmpty else { return breakdown }
+            guard workflow.questions(in: breakdown.report, role: .decomposer).isEmpty else { return breakdown }
 
             let check = BreakdownCheckFeedback(
                 proposal: breakdown.children, findings: BreakdownChecker.check(breakdown.children))

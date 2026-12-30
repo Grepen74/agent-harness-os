@@ -37,8 +37,9 @@ extension ProcessRunner {
         }
         if let waitError { throw waitError }
         let signal = status & 0x7f
+        let bytes = try Data(contentsOf: log)
         return Result(status: timedOut ? SIGKILL : (signal == 0 ? (status >> 8) & 0xff : signal),
-                      output: String(decoding: try Data(contentsOf: log), as: UTF8.self),
+                      output: String(decoding: bytes, as: UTF8.self), outputBytes: bytes,
                       crashSignal: timedOut ? SIGKILL : (signal == 0 ? nil : signal),
                       idleTimedOut: false, timedOut: timedOut)
     }

@@ -2,7 +2,9 @@ import Foundation
 
 extension Reconciler {
     func requirementIsHeld(_ node: NodeState, in state: WorkingState) -> Bool {
-        state.lineage(of: node.id).contains { $0.catchUpConflict != nil }
+        state.lineage(of: node.id).contains {
+            $0.catchUpConflict != nil || $0.needsWorkflowBackfill
+        }
     }
 
     public func retryRequirementCatchUp() async -> RoundReport {

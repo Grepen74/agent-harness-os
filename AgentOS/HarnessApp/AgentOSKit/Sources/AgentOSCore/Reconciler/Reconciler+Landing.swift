@@ -186,10 +186,11 @@ extension Reconciler {
 
         // 3. Merge.
         if output.passed {
-            if reviewsLeafChanges(node) {
+            let workflow = effectivePolicy(for: node.id, in: state)
+            if reviewsLeafChanges(node, using: workflow) {
                 let context = try await workspace.reviewContext(in: directory, against: landingBranch)
-                let level = policy.review.level(for: node.spec.touches + context.changedFiles)
-                if reviewsLeafChange(node, at: level) {
+                let level = workflow.review.level(for: node.spec.touches + context.changedFiles)
+                if reviewsLeafChange(node, at: level, using: workflow) {
                     let current = await ledger.workingState().nodes[node.id] ?? node
                     let prior = current.reviews.last { $0.stage == .change }
                     let result: ReviewResult

@@ -533,6 +533,10 @@ More things to try:
 - Changed your mind after a breakdown? Edit the ticket and add `harness:replan` (before `harness:build`).
   The ticket waits for preview, breakdown or go again. That breakdown keeps the child tickets it still
   contains unchanged (with their tests) and marks the others *Superseded*.
+- To use the current workflow settings and committed review instructions for future steps, add
+  `harness:repin` to the requirement's root ticket. The harness refuses it before the first gate opens
+  or while an agent is running anywhere in the requirement. Landed work, locked acceptance tests,
+  open gates and approvals already given stay unchanged.
 - `Blocked by` another ticket's key (e.g. `APP-1`) makes a ticket wait until that one is proven.
 - Choose **⚙︎ → Restart harness** while it is running. State reloads from the ledger and unfinished runs
   are reclaimed.

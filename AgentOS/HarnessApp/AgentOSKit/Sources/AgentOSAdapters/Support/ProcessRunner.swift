@@ -7,6 +7,7 @@ public enum ProcessRunner {
     public struct Result: Sendable {
         public let status: Int32
         public let output: String
+        let outputBytes: Data
         public let crashSignal: Int32?
         public let idleTimedOut: Bool
         public let timedOut: Bool
@@ -159,7 +160,8 @@ public enum ProcessRunner {
                 try? await Task.sleep(for: .milliseconds(10))
             }
         }.value
-        var output = try await outputTask.value
+        let bytes = try await outputTask.value
+        var output = String(decoding: bytes, as: UTF8.self)
         try Task.checkCancellation()
         if let processError { throw processError }
         if let stalledFor, let stallWatch {
@@ -175,6 +177,7 @@ public enum ProcessRunner {
         return Result(
             status: endedEarly ? SIGKILL : (signal == 0 ? (status >> 8) & 0xff : signal),
             output: output,
+            outputBytes: bytes,
             crashSignal: endedEarly ? SIGKILL : (signal == 0 ? nil : signal),
             idleTimedOut: idleTimedOut,
             timedOut: timedOut,
@@ -273,7 +276,7 @@ public enum ProcessRunner {
     }
 
     private static func collectOutput(from handle: FileHandle, in log: URL,
-                                      timeZone: TimeZone?, activity: OutputActivity) async throws -> String {
+                                      timeZone: TimeZone?, activity: OutputActivity) async throws -> Data {
         var output = Data()
         var line = Data()
         var lastProducedAt = Date.now
@@ -301,7 +304,7 @@ public enum ProcessRunner {
                 timeZone: timeZone
             )
         }
-        return String(decoding: output, as: UTF8.self)
+        return output
     }
 
     private struct OutputChunk: Sendable {

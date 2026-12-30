@@ -80,10 +80,12 @@ public final class AgentRunRecording: @unchecked Sendable {
     private var activities: [String] = []
     public let runID: RunID?
     public let runtimeVersion: String?
+    public let pinnedSettings: AgentRunSettings?
 
-    public init(runID: RunID? = nil, runtimeVersion: String? = nil) {
+    public init(runID: RunID? = nil, runtimeVersion: String? = nil, pinnedSettings: AgentRunSettings? = nil) {
         self.runID = runID
         self.runtimeVersion = runtimeVersion
+        self.pinnedSettings = pinnedSettings
     }
 
     public var activity: [String] { lock.withLock { activities } }
