@@ -229,14 +229,22 @@ import Testing
     @Test func configuredMainBaselineAcceptsCommandOutputWithAnUnknownToolVersion() async throws {
         let fixture = try await Fixture(leaves: [])
         defer { fixture.removeFiles() }
-        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appending(path: "../../../../../..").standardizedFileURL
+        let repo = fixture.directory.appending(path: "source")
         let logLine = "configured main baseline command output \(UUID())"
         let baseline = try await withHangGuard("the configured main baseline") {
-            let head = try await ProcessRunner.run("/usr/bin/env", ["git", "log", "-1", "--format=%H"], in: repo)
-            try #require(head.status == 0, "\(head.output)")
-            let commit = head.output.trimmingCharacters(in: .whitespacesAndNewlines)
-            let config = RepoConfig(test: .init(command: "printf '\(logLine)\\n'; exit 1"))
+            func git(_ args: [String]) async throws -> String {
+                let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + args, in: repo)
+                try #require(result.status == 0, "\(result.output)")
+                return result.output.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+            _ = try await git(["init", "-q", "-b", "main"])
+            try (logLine + "\n").write(to: repo.appending(path: "baseline-output.txt"), atomically: true, encoding: .utf8)
+            _ = try await git(["add", "baseline-output.txt"])
+            _ = try await git(["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                               "-c", "commit.gpgsign=false", "commit", "-qm", "Baseline fixture"])
+            let commit = try await git(["rev-parse", "HEAD"])
+            let config = RepoConfig(test: .init(command: "cat baseline-output.txt; exit 1"))
             let baseline = try await BaselineRunner(storage: fixture.directory)
                 .run(config: config, commit: commit, repo: repo, ledger: fixture.ledger)
             #expect(baseline.commit == commit)
