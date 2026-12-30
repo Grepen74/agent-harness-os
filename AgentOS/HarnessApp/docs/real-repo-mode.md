@@ -255,6 +255,8 @@ of `main`), the build is **unknown**. When building `agentos` with SwiftPM's leg
 pass `--disable-build-manifest-caching` so it reruns the stamp even when it can reuse the build plan.
 A real-repo Copilot session reads `copilot --version` once and records runtime `copilot` with that version
 for its runs; a failed command or output without a version records **unknown** instead.
+Claude Code records `claude-code`, the version detected with `claude --version`, the model the run
+actually used when reported, and the effort that applied (or **default** when not applied).
 
 Use the records to compare runs only when their configurations are known, and to measure harness
 changes rather than guess what differed. Matching fingerprints identify matching recorded parts;
@@ -728,12 +730,12 @@ is configured, Copilot CLI chooses its own default. Display titles are not confi
 | `limits.landingBatchSize` | Integer: maximum nodes checked together in a landing batch | Inherit harness setting; built-in 4 | At least 1 and at most the current harness setting; 1 lands one at a time. Invalid or larger values are `config.policy` blockers; the harness value applies |
 | `limits.avoidOverlappingWork` | Boolean: avoid building overlapping work at the same time | Inherit harness setting; built-in `true` | A repo may turn it on, not off; `false` is refused when the harness has it on |
 | `agents` | Object containing agent policy and context options | Inherit harness agent policy and default context | May only tighten policy |
-| `agents.runtime` | String: `copilot` (Copilot CLI for all agent roles) | `copilot` | Any other value, including an empty string, blocks readiness. The Policy pane shows `copilot` as the effective runtime, with the harness as the source if omitted and the repo otherwise. Unsupported values also get a refusal note |
+| `agents.runtime` | String: `copilot` or `claude-code` | `copilot` | Any other value, including an empty string, blocks readiness. **Policy** shows the effective runtime, its source and any refusal |
 | `agents.deny` | Array of strings naming additional denied tools or commands | No additions to the harness deny list | Additive union with harness denials; cannot remove them |
-| `agents.models` | Object with optional role-specific model identifiers | Inherit each role's harness model, otherwise the CLI default | Only the role's configured model and offered alternatives are eligible |
-| `agents.models.decomposer` | String: exact model identifier for the breakdown role | Inherit harness breakdown model; otherwise CLI default | Choose the current role model or an alternative offered in Settings |
-| `agents.models.testAuthor` | String: exact model identifier for the acceptance-test role | Inherit harness test-author model; otherwise CLI default | Choose the current role model or an alternative offered in Settings |
-| `agents.models.implementer` | String: exact model identifier for the implementation role | Inherit harness implementer model; otherwise CLI default | Choose the current role model or an alternative offered in Settings |
+| `agents.models` | Object with optional role-specific model identifiers | Defaults for the chosen runtime | See [Agent runtime](#agent-runtime) |
+| `agents.models.decomposer` | String: model for breakdown | Copilot harness model or CLI default; Claude `sonnet` | Copilot: choose an offered model. Claude: choose a Claude alias or ID |
+| `agents.models.testAuthor` | String: model for acceptance tests | Copilot harness model or CLI default; Claude `sonnet` | Copilot: choose an offered model. Claude: choose a Claude alias or ID |
+| `agents.models.implementer` | String: model for implementation (also single-owner) | Copilot harness model or CLI default; Claude `opus` | Copilot: choose an offered model. Claude: choose a Claude alias or ID |
 | `agents.efforts` | Object with optional role-specific (`decomposer`, `testAuthor`, `implementer`) reasoning efforts: `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max` | Inherit each role's harness effort, otherwise the CLI default | At most the harness's cap, or the role's harness effort if higher; unknown levels are refused. A model that doesn't support the level runs with the CLI's default effort, noted in the agent log. Higher effort takes longer: raise the role's timeout too |
 | `agents.efforts.decomposer` | String: reasoning effort for the breakdown role | Inherit harness breakdown effort; otherwise CLI default | At most the harness's cap, or the role's harness effort if higher |
 | `agents.efforts.testAuthor` | String: reasoning effort for the acceptance-test role | Inherit harness test-author effort; otherwise CLI default | At most the harness's cap, or the role's harness effort if higher |
@@ -830,6 +832,39 @@ Commit the completed config on the repo's **default branch** (`main` in these ex
 **Rescan**. Rescan reloads the committed config and applies the policy without a restart; an agent round
 already under way finishes before agents use the new config. Editing or creating the checkout file alone
 does not activate it. Run the baseline for the default branch's new commit before starting agents.
+
+### Pinned workflow settings
+
+A requirement and all its children keep the workflow settings in effect when the root's first gate
+opens (`harness:breakdown`, `harness:go` or `harness:build`). Requirements already started before the
+upgrade are pinned on their first round after upgrading. The ledger records the pin and its fingerprint.
+
+- **Pinned:** review level, area rules, max rounds, reviewer model, and the review instructions' path
+  and committed contents; guesswork; model and effort for each agent role; the leaf pipeline (including
+  tier overrides) and leaf test layout. Review instructions are kept as an artifact with a recorded
+  Git blob ID and SHA-256, so changes to the worktree copy don't change reviews.
+- **Not pinned:** denied tools and other guard rules, protected paths, allowed signals, limits on
+  attempts, reworks, runs and parallel agents, overlap avoidance, pushing and opening pull requests,
+  timeouts and check commands. Running requirements use the current policy for these settings without
+  a repin. Check commands continue to follow the default branch.
+
+On the next round the harness applies and records stricter review and guesswork settings:
+
+| Setting | Loosest to strictest |
+|---|---|
+| `review.level` | `none` < `agent` < `agent+human` |
+| `review.areas` | The same order per area; adding an area rule is stricter |
+| `agents.guesswork` | `autonomous` < `assume-and-report` < `ask` |
+
+A loosening doesn't undo a recorded tightening. Other pinned settings have no stricter order and
+only change with a repin. Work details show the values in effect and mark differences from the
+current settings. The Policy pane counts started, unfinished requirements using older settings.
+
+To move to the current settings and committed instructions, rescan if the repo config changed,
+then add `harness:repin` to the requirement's **root ticket**. The requirement must have started
+and no step may be running anywhere in it. The ledger records who requested the repin. Landed work,
+approved tests, open gates and existing approvals stay unchanged; the new settings apply to steps
+that start afterward.
 
 ### Review before implementation and landing
 
@@ -1107,6 +1142,9 @@ harness, so the harness never commits it and agents never edit it (see Safety).
 | It's a git repo with at least one commit; the default branch is found | Blocker |
 | The default branch has a local copy (otherwise `origin/<branch>` is read, with its last fetch date) | Info |
 | A repo config exists, can be read, and doesn't loosen any harness limit | Blocker |
+| With `agents.runtime` set to `claude-code`, the `claude` executable is installed (`brew install --cask claude-code`) | Blocker |
+| With `agents.runtime` set to `claude-code`, Claude Code is signed in (`claude auth login`) | Blocker if known to be signed out |
+| With `agents.runtime` set to `claude-code` and the effective `agents.guard` not `off`, the detected Claude Code version supports `PreToolUse` hooks | Warning: **Agent runs are unguarded** names the version. Update Claude Code to enable the guard; after-run checks still apply |
 | **Tests pass on `main`** at its current commit (the baseline) | Blocker |
 | AGENTS.md or copilot-instructions exist and say how to build and test | Warning |
 | README explains what this is; CONTRIBUTING has a Definition of Done | Warning |
@@ -1465,6 +1503,27 @@ out-of-date baseline blocks them, Run becomes **Run baseline, then Run** (a circ
 symbol): it runs the baseline on the current commit, rescans, and starts Run if nothing blocks agents then. A
 baseline that fails on the current commit still needs a person.
 
+### Agent runtime
+
+Copilot CLI is the default. To use Claude Code, install `claude`, sign in, and set
+`"agents": { "runtime": "claude-code" }` in `.agentos/config.json` on the default branch.
+Rescan the repo and check **Agent runtime** in **Policy**. The repo runtime runs all agent roles;
+a separately configured reviewer command remains a command.
+
+Copilot uses the role's harness model and offered alternatives from Settings. Claude Code accepts
+`sonnet`, `opus`, `haiku` and full Claude model IDs such as `claude-sonnet-4-6`. Its defaults are
+`sonnet` for breakdown, acceptance tests and reviews, `opus` for implementation and single-owner,
+and `haiku` for diagnosis. The default reviewer prefers an alias different from the implementer's.
+If a model is unavailable, Claude runs retry with another Claude alias, not a Copilot model.
+Configured `agents.efforts` still follow the harness cap. Claude Code passes `--effort` for `low`,
+`medium` or `high` on supported versions, and for `xhigh` or `max` when advertised by the CLI.
+Unsupported effort is logged and recorded as `default`.
+
+Claude Code reports input and output tokens and a USD cost when available. USD and Copilot's AI
+credits are totaled separately, never converted. A budget counts only costs in its own unit:
+set a USD budget to count Claude spend, or keep an AI-credit budget and see those runs listed as
+not covered. Unitless budgets still mean AI credits.
+
 ### Copilot run guard
 
 The guard rule is tool-neutral: it decides allow, warn or deny with a reason from the role, write
@@ -1475,6 +1534,9 @@ live in harness storage, not in the worktree or the person's `$COPILOT_HOME` (no
 The macOS app bundles the helper; the terminal harness uses its own `agentos` executable.
 Copilot's `apply_patch` calls are checked against the same write scope whether the CLI sends raw
 patch text or wraps it in an arguments object.
+Claude Code uses the same rules via a `PreToolUse` hook in a per-run `--settings` file in harness
+storage. It does not edit `~/.claude`, the repo's `.claude/`, or `CLAUDE.md`. Versions before
+Claude Code 1.0.38 run without the hook, log why, and still go through after-run verification.
 
 | Rule | Why it applies |
 |---|---|
@@ -1713,6 +1775,10 @@ Each phase is usable on its own.
      closed as *not planned* with a comment (with the local tracker, status *Superseded*), and signals on them
      are refused. The ticket's status is *Replanned* and its children's *Paused* until then. The work tree
      shows the same statuses as the tickets; the ledger's phase is in the node's details.
+   - **`harness:repin`** moves an adopted requirement to the current workflow settings and committed review
+     instructions for steps that start afterward. Add it to the requirement's root ticket, not a child.
+     The harness refuses it if no gate is open or if an agent is running anywhere in the requirement.
+     Landed work, locked acceptance tests, open gates and approvals already given stay unchanged.
    - **Dependencies between tickets.** `Blocked by: #12` on a ticket waits until `GH-12` is proven here. On
      a ticket that's broken down, it holds every leaf unless the breakdown gave that dependency to particular
      leaves. When `GH-12` belongs to another requirement, being proven isn't enough: its work landed on
@@ -1780,16 +1846,20 @@ Each phase is usable on its own.
    setup: a Mac mini runs the harness and one runner (3 agent slots, 1 UI-test slot); a MacBook Air is a
    client with the manager role; more runners and viewers join later. Today everything is one process: the
    reconciler awaits agent and check `Task`s (`tasks`, `ownedRuns`), the `Workspace` makes local worktrees,
-   agent output goes to `ArtifactStore.liveFile`, and the panes read a `HarnessViewModel` filled in-process and
-   act through `HarnessActions`. In steps:
+   agent output goes to `ArtifactStore.liveFile`, and the panes read a `HarnessViewModel` connected in-process.
+   In steps:
    - **11a. Jobs and requests in one process.** A `Job` value (doc 09 §2) and a runner protocol in
      `AgentOSCore`. Today's worktree, Copilot agents and check runners become the **local runner**. The
      reconciler hands out jobs under claims and records results in a later round. The local runner's jobs still
      end with the app, so a restart keeps abandoning them as today; picking runs up again only applies to remote
-     runners (11d). Every harness action (the `HarnessActions` calls that change the harness, such as stop, the
-     Run switch, rescan, baseline, verify chain, and settings changes) becomes a **request** value with an ID and
-     the person's name, checked and recorded by the harness. Tracker actions, queries and file opening stay as
-     they are. Settings changes are recorded in the ledger with old and new value. Nothing you can see changes.
+     runners (11d). In the repository and simulator windows, Stop, Run/Pause, Rescan, Run baseline, Verify
+     chain and Settings send versioned **requests** through the in-process client connection. Each action gets
+     a new ID and uses the person's name from **You**. The harness records accepted requests under that name in
+     the window's ledger; a settings record includes old and new values but redacts secrets. Verification
+     still works without an audit write when the ledger is broken or sealed. Panes read the result through the
+     connection and show a rejection's reason without replacing the prior state. Tracker changes still go
+     directly to the tracker using the person's tracker identity and permissions. The local socket in #132
+     will bind its commands to the same request handler.
      Do this together with the
      AgentRuntime seam (#101); the runner and its tool versions go into the run configuration fingerprint (#93).
    - **11b. Viewers on the local network.** The harness serves current state, the event stream from a ledger

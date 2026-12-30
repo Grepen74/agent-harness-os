@@ -4,12 +4,13 @@ extension Reconciler {
     static let acceptanceTestReviewPrompt = "Review the acceptance tests"
     /// Left side of the V: a fresh branch for the leaf, and its acceptance tests as the branch's first commit.
     func authorTests(_ node: NodeState) async throws -> String {
+        let workflow = await effectivePolicy(for: node.id)
         let run = Self.newRunID()
         let author = Participant.agent(run: run, role: .testAuthor)
         let leftover = node.testDraft == nil ? await leftUncommittedTests(node) : false
         let keepsEarlier = await keepsEarlierTests(node)
         let layoutChoice: [EventKind] = node.needsLeafTestLayoutChoice
-            ? [.leafTestLayoutChosen(layout: policy.leafTestLayout)] : []
+            ? [.leafTestLayoutChosen(layout: workflow.leafTestLayout)] : []
         if let runBudget { try await ledger.checkRunBudget(runBudget) }
         // A failed run's draft already holds the earlier tests it kept: a fresh worktree and the draft on top.
         var draftFiles = node.testDraft ?? []
@@ -103,7 +104,7 @@ extension Reconciler {
         } catch {
             return try await keepFailedTestDraft(error, on: node, run: run, author: author, in: directory)
         }
-        let questions = policy.questions(in: report, role: .testAuthor)
+        let questions = workflow.questions(in: report, role: .testAuthor)
         guard questions.isEmpty else {
             // Tests written on a guess aren't kept: the branch starts over once the questions are answered.
             try? await workspace.removeWorktree(for: node.id)
@@ -111,7 +112,7 @@ extension Reconciler {
             return try await raise(questions, on: node, by: author, run: run, role: .testAuthor)
         }
         try await recordSuggestions(report.questions, on: node, role: .testAuthor, by: author)
-        let assumptions = policy.assumptions(in: report)
+        let assumptions = workflow.assumptions(in: report)
         let testFiles: [String]
         let structure: (suite: String, diagnostics: [CompilerDiagnostic])?
         let updatedOtherTests: [String]
@@ -215,9 +216,9 @@ extension Reconciler {
             )
         }
 
-        if team.reviewer != nil, policy.review.requiresReview {
+        if team.reviewer != nil, workflow.review.requiresReview {
             let context = try await workspace.reviewContext(in: directory, against: requirementBranch(for: node.id))
-            if policy.review.level(for: node.spec.touches + context.changedFiles) != .none {
+            if workflow.review.level(for: node.spec.touches + context.changedFiles) != .none {
                 let result = try await review(recordedNode, stage: .acceptanceTests, context: context, in: directory, run: run)
                 if !result.passed {
                     try await rememberOtherTests()
@@ -229,7 +230,7 @@ extension Reconciler {
         // Under "assume and report", a leaf whose work rests on assumptions waits for a person to see its tests,
         // unless they already answered something on it. Questions about what users observe stopped it above.
         let state = await ledger.workingState()
-        let review = policy.guesswork == .assumeAndReport && (!assumptions.isEmpty
+        let review = workflow.guesswork == .assumeAndReport && (!assumptions.isEmpty
             || (!state.assumptions(for: node.id).isEmpty && state.clarifications(for: node.id).isEmpty))
         let reviewReason = "\(Self.acceptanceTestReviewPrompt) and assumptions, then add \(HarnessCommand.build.label)"
         // Failed test-author runs aren't the implementer's attempts.

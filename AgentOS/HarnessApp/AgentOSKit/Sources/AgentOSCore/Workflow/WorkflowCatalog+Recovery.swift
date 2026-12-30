@@ -46,6 +46,12 @@ extension WorkflowCatalog {
                          .fact(.nodeIdle), .fact(.ticketReady)],
                   actor: .person, effects: [.clearGates, .resetAttempts]),
             .init(from: .resumeWork, to: .resumeWork,
+                  reason: "A person pins current settings for future steps of an idle requirement",
+                  guardCondition: .allOf([
+                    .predicate(.signal(.repin)), .predicate(.fact(.isRoot)), .predicate(.fact(.requirementIdle)),
+                    .anyOf(Gate.allCases.map { .predicate(.gateOpen($0)) }),
+                  ]), actor: .person),
+            .init(from: .resumeWork, to: .resumeWork,
                   reason: "A person sets the leaf's tier without changing its stage; after writing starts, the new tier waits for retest",
                   guardCondition: .allOf([
                     .predicate(.fact(.isLeaf)), .predicate(.fact(.notLanded)),

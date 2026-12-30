@@ -124,7 +124,7 @@ extension Reconciler {
             // The test author needs the latest problem with its tests; older reports may be about tests since rewritten.
             previousFailure: previousFailure,
             simulationHints: Set(labels.filter { $0.hasPrefix("sim:") }), log: log,
-            clarifications: state.clarifications(for: node.id), guesswork: policy.guesswork,
+            clarifications: state.clarifications(for: node.id), guesswork: effectivePolicy(for: node.id, in: state).guesswork,
             expectedAPI: node.expectedAPI, ticketKey: node.ticket,
             agentContext: includeComments ? context : context.withoutComments(), unfinishedWork: unfinishedWork,
             draftCheck: draftCheck, earlierTestReviews: earlierTestReviews, earlierBrokenTests: earlierBrokenTests,
@@ -138,11 +138,15 @@ extension Reconciler {
     static func newRunID() -> RunID { "run-" + UUID().uuidString.prefix(6).lowercased() }
 
     /// The claim for an agent run, with the model and reasoning effort it starts with when the team knows them.
-    func agentRunStarted(_ run: RunID, _ role: AgentRole, node: NodeState? = nil) throws -> [EventKind] {
-        let settings = team.runSettings?(role)
+    func agentRunStarted(_ run: RunID, _ role: AgentRole, node: NodeState? = nil) async throws -> [EventKind] {
+        let state = await ledger.workingState()
+        let pin = node.flatMap { state.lineage(of: $0.id).last?.requirementWorkflowPin }
+        let settings = if let pin { pin.settings.runSettings(for: role) } else { team.runSettings?(role) }
+        let effective = node.map { effectivePolicy(for: $0.id, in: state) } ?? policy
         return [.runStarted(run: run, role: role)]
             + (settings.map { [.agentConfigured(run: run, settings: $0)] } ?? [])
-            + (try agentConfiguration(run, role: role, settings: settings, node: node))
+            + (try agentConfiguration(run, role: role, settings: settings, node: node, effective: effective,
+                                      pinnedWorkflowFingerprint: pin?.fingerprint))
     }
 
     /// Records reported usage and fallback settings whether the agent succeeds or fails.
@@ -154,10 +158,20 @@ extension Reconciler {
     /// `recordingFallback`, also returning the settings the run fell back to (nil: it ran with the ones it started with).
     func recordingFallbackSettings<T>(_ node: NodeID?, run: RunID, _ agent: () async throws -> T) async throws
         -> (result: T, fellBack: AgentRunSettings?) {
-        let (result, recording) = try await recordingGuardHits(node, run: run, agent)
+        let pinnedSettings: AgentRunSettings?
+        if let node {
+            let state = await ledger.workingState()
+            let pin = state.lineage(of: node).last?.requirementWorkflowPin
+            let role = state.runConfiguration(for: run, on: node)?.parts.role
+            pinnedSettings = role.flatMap { pin?.settings.runSettings(for: $0) }
+        } else {
+            pinnedSettings = nil
+        }
+        let (result, recording) = try await recordingGuardHits(node, run: run, pinnedSettings: pinnedSettings, agent)
         if let settings = recording.fellBack {
             try await ledger.append([LedgerEvent(node: node, by: .reconciler, kind: .agentConfigured(run: run, settings: settings))])
         }
+        try await recordExecutedConfiguration(recording, node: node, run: run)
         try await recordAgentUsage(recording.usage, node: node, run: run)
         return (try result.get(), recording.fellBack)
     }
@@ -178,9 +192,10 @@ extension Reconciler {
     }
 
     /// Writes each hit even when the guarded operation throws or is cancelled.
-    func recordingGuardHits<T>(_ node: NodeID?, run: RunID, _ agent: () async throws -> T) async throws
+    func recordingGuardHits<T>(_ node: NodeID?, run: RunID, pinnedSettings: AgentRunSettings?,
+                               _ agent: () async throws -> T) async throws
         -> (result: Result<T, any Error>, recording: AgentRunRecording) {
-        let recording = AgentRunRecording(runID: run, runtimeVersion: agentRuntimeVersion)
+        let recording = AgentRunRecording(runID: run, runtimeVersion: agentRuntimeVersion, pinnedSettings: pinnedSettings)
         let result: Result<T, any Error>
         do {
             result = .success(try await AgentRunRecording.$current.withValue(recording) { try await agent() })

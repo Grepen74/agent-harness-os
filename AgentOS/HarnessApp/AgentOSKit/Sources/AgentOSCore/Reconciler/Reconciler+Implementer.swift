@@ -29,6 +29,7 @@ extension Reconciler {
     }
 
     func build(_ node: NodeState) async throws -> String {
+        let workflow = await effectivePolicy(for: node.id)
         let run = Self.newRunID()
         let author = Participant.agent(run: run, role: .implementer)
         let directory = workspace.worktree(for: node.id)
@@ -72,7 +73,7 @@ extension Reconciler {
                 report.scopeRequest = nil
                 report.brokenTest = missing
             }
-            var questions = policy.questions(in: report)
+            var questions = workflow.questions(in: report)
             if let scope = report.scopeRequest {
                 // Never settled by a suggestion: only a person may widen what the work item touches. Stopping for a
                 // person anyway, the questions it would have gone on with its own suggestions are theirs to see too.
@@ -97,7 +98,7 @@ extension Reconciler {
                 )
             }
             await postProceedingOnSuggestions(report.questions, on: node.ticket)
-            let assumptions = policy.assumptions(in: report)
+            let assumptions = workflow.assumptions(in: report)
             if let brokenTest = report.brokenTest {
                 try await workspace.forgetUnfinishedWork(for: node.id)
                 // The implementation may be fine: the implementer continues from it once the test is settled.

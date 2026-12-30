@@ -121,7 +121,7 @@
           "description": "Array of signal-token strings, such as go or harness:go; multiple tokens allowed.",
           "items": {
             "type": "string",
-            "pattern": "^(harness:)?(preview|breakdown|build|go|retry|stop|retest|replan|update-test|tier-low|tier-medium|tier-high)$"
+            "pattern": "^(harness:)?(preview|breakdown|build|go|retry|stop|retest|replan|repin|update-test|tier-low|tier-medium|tier-high)$"
           }
         }
       }

@@ -43,6 +43,7 @@ extension Reconciler {
     }
 
     func breakDown(_ node: NodeState, in state: WorkingState) async throws -> String {
+        let workflow = effectivePolicy(for: node.id, in: state)
         let proposed: [NodeSpec]
         let tierSignals: [LeafTierSignals]
         let author: Participant
@@ -66,7 +67,7 @@ extension Reconciler {
             do {
                 breakdown = try await propose(
                     node.spec, ticketKey: node.ticket, clarifications: state.clarifications(for: node.id),
-                    log: agentLog(node, run), job: job, node: node, codebase: codebase
+                    log: agentLog(node, run), job: job, node: node, codebase: codebase, using: workflow
                 ).result
                 try Task.checkCancellation()
             } catch {
@@ -76,7 +77,7 @@ extension Reconciler {
                 await tracker.comment(on: node.ticket, "⚠️ Needs a human: breakdown failed (\(error)). Fix the ticket, then add harness:retry.")
                 return "\(node.displayName) breakdown failed → escalated"
             }
-            let questions = policy.questions(in: breakdown.report, role: .decomposer)
+            let questions = workflow.questions(in: breakdown.report, role: .decomposer)
             guard questions.isEmpty else {
                 return try await raise(questions, on: node, by: author, run: run, role: .decomposer)
             }
@@ -84,8 +85,8 @@ extension Reconciler {
             proposed = Planner.childSpecs(parent: node.spec, proposals: breakdown.children)
             tierSignals = Planner.leafTierSignals(
                 for: proposed, from: breakdown.children, existingComponents: workspace.existingComponents())
-            assumptions = policy.assumptions(in: breakdown.report)
-            shownAssumptions = policy.ownAssumptions(in: breakdown.report)
+            assumptions = workflow.assumptions(in: breakdown.report)
+            shownAssumptions = workflow.ownAssumptions(in: breakdown.report)
             try await write(node.id, by: author, [.runFinished(run: run, outcome: "proposed \(proposed.count) children")]
                 + (assumptions.isEmpty ? [] : [.assumptionsReported(role: .decomposer, assumptions: assumptions)]))
         }
@@ -240,7 +241,7 @@ extension Reconciler {
         let result: Breakdown
         do {
             result = try await propose(spec, ticketKey: ticketKey, clarifications: clarifications,
-                                       log: log, job: job, node: nil, codebase: codebase).result
+                                       log: log, job: job, node: nil, codebase: codebase, using: policy).result
         } catch {
             try await finishAuxiliaryAgent(run, node: nil, outcome: Task.isCancelled ? "stopped" : "failed: \(error)")
             throw error
@@ -251,14 +252,14 @@ extension Reconciler {
 
     func propose(
         _ spec: NodeSpec, ticketKey: String, clarifications: [Clarification], log: URL?,
-        job: AgentJobClaim, node: NodeState?, codebase: URL?
+        job: AgentJobClaim, node: NodeState?, codebase: URL?, using workflow: Policy
     ) async throws -> (result: Breakdown, fellBack: AgentRunSettings?) {
         let request = BreakdownRequest(
             spec: spec, existingComponents: workspace.existingComponents(), clarifications: clarifications,
-            guesswork: policy.guesswork, log: log, codebase: codebase, ticketKey: ticketKey,
+            guesswork: workflow.guesswork, log: log, codebase: codebase, ticketKey: ticketKey,
             agentContext: await makeAgentContext(ticketKey))
         do {
-            let breakdown = try await checkedBreakdown(request, job: job, node: node)
+            let breakdown = try await checkedBreakdown(request, job: job, node: node, using: workflow)
             if let codebase { await workspace.removeSnapshot(codebase) }
             return breakdown
         } catch {

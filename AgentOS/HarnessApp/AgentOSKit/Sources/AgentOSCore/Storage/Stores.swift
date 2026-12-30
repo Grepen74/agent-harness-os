@@ -30,6 +30,7 @@ public protocol TicketStore: Sendable {
 /// Evidence files such as check logs. The ledger keeps only their path and checksum.
 public protocol ArtifactStore: Sendable {
     func put(named name: String, contents: Data) throws -> StoredArtifact
+    func read(named name: String) throws -> Data
     /// Where to write a file that grows over time, such as an agent's log while it runs. Nil: not kept.
     func liveFile(named name: String) throws -> URL?
     /// Lets another node follow the same live output, without running the check twice.
@@ -37,6 +38,9 @@ public protocol ArtifactStore: Sendable {
 }
 
 extension ArtifactStore {
+    public func read(named name: String) throws -> Data {
+        throw AgentFailure("This artifact store cannot read \(name).")
+    }
     public func liveFile(named name: String) throws -> URL? { nil }
     public func linkLiveFile(named name: String, to source: URL) throws -> Bool { false }
 }

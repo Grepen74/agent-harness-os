@@ -79,7 +79,7 @@ import Testing
 
         let before = try Self.onlyConfiguration(await relay.ledger.allRecords())
         let after = try Self.onlyConfiguration(await alternative.ledger.allRecords())
-        try Self.expectOnlyVariantChanged(before, after)
+        try Self.expectOnlyVariantChanged(before, after, pinnedRequirement: path != .preview)
     }
 
     @Test
@@ -201,7 +201,9 @@ import Testing
         return try #require(matches.first)
     }
 
-    private static func expectOnlyVariantChanged(_ before: Configuration, _ after: Configuration) throws {
+    private static func expectOnlyVariantChanged(
+        _ before: Configuration, _ after: Configuration, pinnedRequirement: Bool = false
+    ) throws {
         #expect(before.parts.pipelineVariant == "relay")
         #expect(after.parts.pipelineVariant == "single-owner")
         #expect(before.fingerprint != after.fingerprint)
@@ -209,7 +211,13 @@ import Testing
         var b = try #require(JSONSerialization.jsonObject(with: Hashing.canonicalJSON(after.parts)) as? [String: Any])
         a.removeValue(forKey: "pipelineVariant")
         b.removeValue(forKey: "pipelineVariant")
-        #expect(NSDictionary(dictionary: a).isEqual(to: b), "The variant must be the only configuration difference.")
+        if pinnedRequirement {
+            let beforePin = try #require(a.removeValue(forKey: "pinnedWorkflowFingerprint") as? String)
+            let afterPin = try #require(b.removeValue(forKey: "pinnedWorkflowFingerprint") as? String)
+            #expect(beforePin != afterPin, "The variant changes the pinned workflow fingerprint.")
+        }
+        #expect(NSDictionary(dictionary: a).isEqual(to: b),
+                "Only the variant and its effect on the workflow pin may change the configuration.")
     }
 
     private static func expectReplay(_ ledger: Ledger, configuration: Configuration) async throws {

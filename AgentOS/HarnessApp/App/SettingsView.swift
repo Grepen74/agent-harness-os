@@ -9,15 +9,52 @@ import SwiftUI
 final class SettingsModel {
     private static let key = "harnessSettings"
 
+    private var savedSettings: HarnessSettings
+    private(set) var isSaving = false
+    var rejection: String?
+
     var settings: HarnessSettings {
-        didSet {
-            if let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: Self.key) }
+        get { savedSettings }
+        set {
+            guard newValue != savedSettings else { return }
+            guard !isSaving else {
+                rejection = "Settings are still being saved. Try again when the current edit finishes."
+                return
+            }
+            isSaving = true
+            Task { await save(newValue) }
         }
     }
 
     init() {
-        settings = UserDefaults.standard.data(forKey: Self.key)
+        savedSettings = UserDefaults.standard.data(forKey: Self.key)
             .flatMap { try? JSONDecoder().decode(HarnessSettings.self, from: $0) } ?? HarnessSettings()
+    }
+
+    private func save(_ proposed: HarnessSettings) async {
+        defer { isSaving = false }
+        let edit = HarnessSettingEdit.preferences(from: savedSettings, to: proposed)
+        let repositories = HarnessLifecycle.repositories.allObjects.filter { $0.view.settings != nil }
+        let simulators = HarnessLifecycle.simulators.allObjects.filter { $0.view.settings != nil }
+        var accepted = repositories.isEmpty && simulators.isEmpty
+        var failures: [String] = []
+        for repository in repositories {
+            if await repository.applySettings(edit) { accepted = true }
+            else { failures.append("\(repository.name): \(repository.view.requestRejection ?? "Harness unavailable.")") }
+        }
+        for simulator in simulators {
+            if await simulator.applySettings(edit) { accepted = true }
+            else { failures.append("Simulator: \(simulator.view.requestRejection ?? "Harness unavailable.")") }
+        }
+        if !failures.isEmpty { rejection = failures.joined(separator: "\n") }
+        guard accepted else { return }
+        do {
+            let data = try JSONEncoder().encode(proposed)
+            UserDefaults.standard.set(data, forKey: Self.key)
+            savedSettings = proposed
+        } catch {
+            rejection = "Couldn't save the settings for future windows: \(error)"
+        }
     }
 }
 
@@ -168,10 +205,12 @@ struct SettingsView: View {
                         value: Binding(
                             get: { model.settings.maxAgentTimeout / 60 },
                             set: { minutes in
-                                model.settings.maxAgentTimeout = minutes * 60
-                                for (agent, seconds) in model.settings.agentTimeouts where seconds > minutes * 60 {
-                                    model.settings.agentTimeouts[agent] = minutes * 60
+                                var proposed = model.settings
+                                proposed.maxAgentTimeout = minutes * 60
+                                for (agent, seconds) in proposed.agentTimeouts where seconds > minutes * 60 {
+                                    proposed.agentTimeouts[agent] = minutes * 60
                                 }
+                                model.settings = proposed
                             }),
                         in: EffectivePolicy.timeoutRange.lowerBound / 60...EffectivePolicy.timeoutRange.upperBound / 60, step: 5)
             } header: {
@@ -211,11 +250,20 @@ struct SettingsView: View {
             if let detected {
                 DetectedModelsSheet(catalog: detected, offered: model.settings.offeredModels,
                                     offeredReviewers: model.settings.review.offeredModels) { agents, reviewers in
-                    model.settings.offeredModels = ModelCatalog.adding(agents, to: model.settings.offeredModels)
-                    model.settings.review.offeredModels = ModelCatalog.adding(reviewers, to: model.settings.review.offeredModels)
-                    model.settings.modelCatalog = detected
+                    var proposed = model.settings
+                    proposed.offeredModels = ModelCatalog.adding(agents, to: proposed.offeredModels)
+                    proposed.review.offeredModels = ModelCatalog.adding(reviewers, to: proposed.review.offeredModels)
+                    proposed.modelCatalog = detected
+                    model.settings = proposed
                 }
             }
+        }
+        .disabled(model.isSaving)
+        .alert("Couldn't save settings", isPresented: Binding(get: { model.rejection != nil },
+                                                             set: { if !$0 { model.rejection = nil } })) {
+            Button("OK") { model.rejection = nil }
+        } message: {
+            Text(model.rejection ?? "")
         }
         .alert("Couldn't detect models", isPresented: Binding(get: { detectionError != nil },
                                                              set: { if !$0 { detectionError = nil } })) {

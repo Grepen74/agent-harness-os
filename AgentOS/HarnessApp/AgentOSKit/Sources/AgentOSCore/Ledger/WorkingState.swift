@@ -90,6 +90,8 @@ public struct NodeState: Sendable, Identifiable {
     /// A person closed the ticket: no more work, and its flags don't ask for attention.
     public var ticketClosed = false
     public var gates: Set<Gate> = []
+    public fileprivate(set) var requirementWorkflowPin: RequirementWorkflowPin?
+    fileprivate(set) var workflowTightenings: [String: String] = [:]
     public var links: [TypedLink] = []
     public var children: [NodeID] = []
     public var recordedTests: AcceptanceTestRecord?
@@ -219,6 +221,7 @@ public struct WorkingState: Sendable {
     public private(set) var resolvedExternal: Set<String> = []
     /// The latest recorded readiness scan of the repo.
     public private(set) var readiness: ReadinessScan?
+    public private(set) var isRunning = false
     /// The latest baseline run on the default branch.
     public private(set) var baseline: Baseline?
     public private(set) var mainFetchWarning: String?
@@ -358,6 +361,8 @@ public struct WorkingState: Sendable {
             node.chosenLeafTestLayout = old.chosenLeafTestLayout
             node.hasStartedTestAuthor = old.hasStartedTestAuthor
             node.children = old.children
+            node.requirementWorkflowPin = old.requirementWorkflowPin
+            node.workflowTightenings = old.workflowTightenings
             node.overlapHold = old.overlapHold
             node.requirementBranch = old.requirementBranch
             node.requirementBranchObservation = old.requirementBranchObservation
@@ -420,6 +425,10 @@ public struct WorkingState: Sendable {
             resolvedExternal.insert(ref)
         case .readinessScanned(let scan):
             readiness = scan
+        case .requestRecorded(_, .setRunning(let running), _):
+            isRunning = running
+        case .harnessPaused:
+            isRunning = false
         case .baselineChecked(let result):
             baseline = result
         case .benchmarkSessionStarted(let context):
@@ -470,6 +479,11 @@ public struct WorkingState: Sendable {
             node.leafTier = LeafTierRecord(tier: tier, signals: signals, source: source)
             if source != .person || !node.hasStartedLeafWriter { node.effectiveLeafTier = tier }
         case .gateOpened(let gate): node.gates.insert(gate)
+        case .requirementWorkflowPinned(let settings, let fingerprint, let artifact):
+            node.requirementWorkflowPin = RequirementWorkflowPin(settings: settings, fingerprint: fingerprint, artifact: artifact)
+            node.workflowTightenings.removeAll()
+        case .workflowSettingTightened(let setting, _, let applied):
+            node.workflowTightenings[setting] = applied
         case .phaseChanged(let phase):
             node.phase = phase
             node.queuedAt = phase == .landing ? record.position : nil

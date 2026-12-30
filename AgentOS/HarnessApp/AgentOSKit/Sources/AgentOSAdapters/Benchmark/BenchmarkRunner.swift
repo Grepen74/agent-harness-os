@@ -26,7 +26,7 @@ public struct BenchmarkEnvironment: Sendable {
 }
 
 public struct BenchmarkRunner: Sendable {
-    private let makeTeam: @Sendable (EffectivePolicy) -> AgentTeam
+    private let makeTeam: @Sendable (EffectivePolicy, URL) -> AgentTeam?
     private let harness: HarnessSettings
     private let harnessBuild: HarnessBuild
     private let login: String
@@ -34,11 +34,11 @@ public struct BenchmarkRunner: Sendable {
 
     public init(team: AgentTeam, harness: HarnessSettings, harnessBuild: HarnessBuild, login: String,
                 environment: BenchmarkEnvironment) {
-        self.init(harness: harness, harnessBuild: harnessBuild, login: login, environment: environment) { _ in team }
+        self.init(harness: harness, harnessBuild: harnessBuild, login: login, environment: environment) { _, _ in team }
     }
 
     private init(harness: HarnessSettings, harnessBuild: HarnessBuild, login: String,
-                 environment: BenchmarkEnvironment, makeTeam: @escaping @Sendable (EffectivePolicy) -> AgentTeam) {
+                 environment: BenchmarkEnvironment, makeTeam: @escaping @Sendable (EffectivePolicy, URL) -> AgentTeam?) {
         self.harness = harness
         self.harnessBuild = harnessBuild
         self.login = login
@@ -55,20 +55,53 @@ public struct BenchmarkRunner: Sendable {
 
     public static func runCopilot(arguments: [String], workingDirectory: URL, harnessBuild: HarnessBuild,
                                   login: String) async -> BenchmarkCommandResult {
+        await run(arguments: arguments, workingDirectory: workingDirectory, harnessBuild: harnessBuild, login: login)
+    }
+
+    public static func run(arguments: [String], workingDirectory: URL, harnessBuild: HarnessBuild,
+                           login: String) async -> BenchmarkCommandResult {
+        await run(arguments: arguments, workingDirectory: workingDirectory, harnessBuild: harnessBuild, login: login,
+                  environment: .live, locate: { runtime in
+                      switch runtime {
+                      case .copilot: CopilotCLI.locate()
+                      case .claudeCode: ClaudeCodeRuntime.locate()
+                      }
+                  }, makeTeam: { executable, policy, storage in
+                      RepositorySession.agentTeam(policy: policy, guardStorage: storage) { _ in executable }
+                  })
+    }
+
+    public static func run(arguments: [String], workingDirectory: URL, harnessBuild: HarnessBuild,
+                           login: String, environment: BenchmarkEnvironment,
+                           locateRuntime: @escaping @Sendable (String) -> String?,
+                           makeTeam: @escaping @Sendable (String, EffectivePolicy) -> AgentTeam?) async -> BenchmarkCommandResult {
+        await run(arguments: arguments, workingDirectory: workingDirectory, harnessBuild: harnessBuild, login: login,
+                  environment: environment, locate: { locateRuntime($0.rawValue) },
+                  makeTeam: { executable, policy, _ in makeTeam(executable, policy) })
+    }
+
+    private static func run(arguments: [String], workingDirectory: URL, harnessBuild: HarnessBuild, login: String,
+                            environment: BenchmarkEnvironment, locate: @escaping @Sendable (BenchmarkRuntime) -> String?,
+                            makeTeam: @escaping @Sendable (String, EffectivePolicy, URL) -> AgentTeam?) async -> BenchmarkCommandResult {
         await BenchmarkCommand.run(arguments: arguments, workingDirectory: workingDirectory, harnessBuild: harnessBuild) { plan in
-            guard let executable = CopilotCLI.locate() else {
-                throw BenchmarkInputError("Copilot CLI not found; install it before running a benchmark.")
+            guard let executable = locate(plan.runtime) else {
+                switch plan.runtime {
+                case .copilot:
+                    throw BenchmarkInputError("Copilot CLI not found; install it before running a benchmark.")
+                case .claudeCode:
+                    throw BenchmarkInputError("Claude Code not found; install Claude Code before running a benchmark.")
+                }
             }
             let runner = BenchmarkRunner(harness: HarnessSettings(), harnessBuild: harnessBuild,
-                                         login: login, environment: .live) { policy in
-                RepositorySession.copilotTeam(executable: executable, policy: policy)
+                                         login: login, environment: environment) { policy, storage in
+                makeTeam(executable, policy, storage)
             }
-            _ = try await runner.replay(plan, workingDirectory: workingDirectory)
+            _ = try await runner.replay(plan, workingDirectory: workingDirectory, runtimeExecutable: executable)
             print("Benchmark reports written to \(plan.outputDirectory.path).")
         }
     }
 
-    private func replay(_ plan: BenchmarkPlan, workingDirectory: URL) async throws -> BenchmarkReport {
+    private func replay(_ plan: BenchmarkPlan, workingDirectory: URL, runtimeExecutable: String? = nil) async throws -> BenchmarkReport {
         let output = plan.outputDirectory
         let sources = plan.set.entries.map { source($0.repository, in: workingDirectory) }
         guard !Self.contains(output, in: environment.applicationSupportDirectory) else {
@@ -96,7 +129,8 @@ public struct BenchmarkRunner: Sendable {
                 try Task.checkCancellation()
                 let folder = output.appending(path: "entry-\(index + 1)-run-\(repetition)", directoryHint: .isDirectory)
                 runs.append(try await replayEntry(
-                    entry, row: row, repetition: repetition, source: sources[index].argument, folder: folder, plan: plan))
+                    entry, row: row, repetition: repetition, source: sources[index].argument, folder: folder, plan: plan,
+                    runtimeExecutable: runtimeExecutable))
             }
         }
         let report = BenchmarkReport.build(from: runs, allowModified: plan.allowModified,
@@ -106,7 +140,8 @@ public struct BenchmarkRunner: Sendable {
     }
 
     private func replayEntry(_ entry: BenchmarkEntry, row: BenchmarkReport.Entry, repetition: Int,
-                             source: String, folder: URL, plan: BenchmarkPlan) async throws -> BenchmarkReport.EntryRun {
+                             source: String, folder: URL, plan: BenchmarkPlan,
+                             runtimeExecutable: String?) async throws -> BenchmarkReport.EntryRun {
         let started = ContinuousClock.now
         var repository: URL?
         var ledger: Ledger?
@@ -116,9 +151,10 @@ public struct BenchmarkRunner: Sendable {
             return .init(entry: row, runNumber: repetition, baseline: baseline,
                          ledger: await ledger?.allRecords() ?? [],
                          wallTime: Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18,
-                         repository: repository, storage: storage, reason: reason)
+                         repository: repository, storage: storage, reason: reason, runtime: plan.runtime.rawValue)
         }
 
+        let benchmarkAgent = (runtime: plan.runtime, executable: runtimeExecutable)
         let location: RepositoryLocation
         let config: RepoConfig
         let policy: EffectivePolicy
@@ -145,7 +181,8 @@ public struct BenchmarkRunner: Sendable {
             ledger = runLedger
             storage = runStorage
             try ticketStore.save([])
-            let scanned = await ReadinessScanner().scan(location, harness: harness, benchmark: true)
+            let scanned = await ReadinessScanner().scan(location, harness: harness, benchmark: true,
+                                                        benchmarkAgent: benchmarkAgent)
             try await runLedger.record(scanned.scan)
             let blockers = scanned.scan.findings.filter { $0.severity == .blocker && $0.check != "baseline" }
             guard blockers.isEmpty, let ready = scanned.config else {
@@ -164,16 +201,20 @@ public struct BenchmarkRunner: Sendable {
         try Task.checkCancellation()
         try await runLedger.record(baseline)
         guard baseline.passed else { return await result(.failed) }
-        let scanned = await ReadinessScanner().scan(location, harness: harness, baseline: baseline, benchmark: true)
+        let scanned = await ReadinessScanner().scan(location, harness: harness, baseline: baseline, benchmark: true,
+                                                    benchmarkAgent: benchmarkAgent)
         try await runLedger.record(scanned.scan)
 
         let tracker = LocalTracker(project: "WORK", store: ticketStore)
         let session: RepositorySession
         do {
             let benchmarkPolicy = try RepositorySession.policy(policy, for: context)
+            guard let team = makeTeam(benchmarkPolicy, runStorage) else {
+                throw BenchmarkInputError("Could not create the \(plan.runtime.rawValue) agent team.")
+            }
             session = try RepositorySession(
                 location: location, storage: runStorage, ledger: runLedger, config: config, policy: benchmarkPolicy,
-                team: makeTeam(benchmarkPolicy), tracker: tracker, benchmark: context)
+                team: team, tracker: tracker, benchmark: context)
         } catch {
             return await result(.setupFailed(reason: "Could not set up benchmark session: \(error)"))
         }

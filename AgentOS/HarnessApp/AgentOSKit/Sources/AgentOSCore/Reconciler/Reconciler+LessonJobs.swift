@@ -9,11 +9,12 @@ extension Reconciler {
     public func runLessonWriter<Value: Sendable>(in directory: URL,
                                                  operation: @Sendable @escaping (URL?) async throws -> Value) async throws -> Value {
         try Task.checkCancellation()
+        let run = Self.newRunID()
+        let events = try await agentRunStarted(run, .diagnoser)
+        try Task.checkCancellation()
         guard slotsInUse < max(1, policy.maxParallelAgents), shutdownReason == nil, quietLandings == 0 else {
             throw AgentFailure("No agent slot is available for the lesson writer.")
         }
-        let run = Self.newRunID()
-        let events = try agentRunStarted(run, .diagnoser)
         let task = Task {
             defer { self.lessonRuns[run] = nil }
             return try await Self.runLessonJob(run: run, configuration: events, ledger: ledger, runner: runner,

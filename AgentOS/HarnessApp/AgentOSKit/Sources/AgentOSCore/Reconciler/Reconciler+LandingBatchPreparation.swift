@@ -8,10 +8,11 @@ private struct LandingBatchTampering: Error {
 
 extension Reconciler {
     func needsHumanLandingReview(_ node: NodeState) async throws -> Bool {
-        guard reviewsLeafChanges(node) else { return false }
+        let workflow = await effectivePolicy(for: node.id)
+        guard reviewsLeafChanges(node, using: workflow) else { return false }
         let context = try await workspace.reviewContext(in: workspace.worktree(for: node.id),
                                                         against: requirementBranch(for: node.id))
-        return policy.review.level(for: node.spec.touches + context.changedFiles) == .agentAndHuman
+        return workflow.review.level(for: node.spec.touches + context.changedFiles) == .agentAndHuman
     }
 
     func reworkLandingConflict(_ node: NodeState, files: [String], run: RunID) async throws -> String {
@@ -30,7 +31,8 @@ extension Reconciler {
     }
 
     func reviewBeforeBatching(_ node: NodeState, run: RunID) async throws -> NodeState? {
-        guard reviewsLeafChanges(node) else { return node }
+        let workflow = await effectivePolicy(for: node.id)
+        guard reviewsLeafChanges(node, using: workflow) else { return node }
         let directory = workspace.worktree(for: node.id)
         if case .conflict(let files) = try await rebaseOntoMain(node, in: directory) {
             _ = try await reworkLandingConflict(node, files: files, run: run)
@@ -38,7 +40,8 @@ extension Reconciler {
         }
         let current = await ledger.workingState().nodes[node.id] ?? node
         let context = try await workspace.reviewContext(in: directory, against: requirementBranch(for: node.id))
-        guard reviewsLeafChange(current, at: policy.review.level(for: node.spec.touches + context.changedFiles)) else {
+        let level = workflow.review.level(for: node.spec.touches + context.changedFiles)
+        guard reviewsLeafChange(current, at: level, using: workflow) else {
             return current
         }
         let prior = current.reviews.last { $0.stage == .change }

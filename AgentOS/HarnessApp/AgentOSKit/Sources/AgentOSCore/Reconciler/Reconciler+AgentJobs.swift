@@ -33,7 +33,7 @@ extension Reconciler {
     func startAgentJob(_ run: RunID, _ role: AgentRole, node: NodeState?, proposedSpec: NodeSpec? = nil,
                        startingCommit: String? = nil, before: [EventKind] = [], after: [EventKind] = [],
                        parentRun: RunID? = nil) async throws -> AgentJobClaim {
-        let events = try agentRunStarted(run, role, node: node)
+        let events = try await agentRunStarted(run, role, node: node)
         let spec = node?.spec ?? proposedSpec
         let requirements = spec.map { ["specHash": $0.specHash, "profile": $0.profile] } ?? [:]
         let claim = AgentJobClaim(node: spec?.id, run: run, kind: .agent(role), startingCommit: startingCommit,
@@ -47,7 +47,8 @@ extension Reconciler {
     // Setup that fails before an agent can be dispatched still has a workflow outcome, but no agent claim.
     func startFailedAgentSetup(_ run: RunID, _ role: AgentRole, node: NodeState,
                                before: [EventKind] = [], after: [EventKind] = []) async throws {
-        try await write(node.id, by: .reconciler, before + agentRunStarted(run, role, node: node) + after,
+        let events = try await agentRunStarted(run, role, node: node)
+        try await write(node.id, by: .reconciler, before + events + after,
                         expecting: node.version)
     }
 

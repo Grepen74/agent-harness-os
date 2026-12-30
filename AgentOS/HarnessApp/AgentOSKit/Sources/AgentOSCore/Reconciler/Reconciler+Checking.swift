@@ -45,7 +45,8 @@ extension Reconciler {
                                         failureClassification: output.passed ? nil : .ownMistake)
         let verifier = Participant.agent(run: run, role: .verifier)
         var kinds: [EventKind] = [.evidenceRecorded(evidence)]
-        if output.passed, pipeline(for: node) == .singleOwner {
+        let workflow = await effectivePolicy(for: node.id)
+        if output.passed, pipeline(for: node, using: workflow) == .singleOwner {
             let context = try await workspace.reviewContext(in: directory, against: requirementBranch(for: node.id))
             try await write(node.id, by: verifier, kinds)
             kinds = []
@@ -56,7 +57,7 @@ extension Reconciler {
             if !result.passed {
                 return try await returnReviewFindings(result, stage: .change, node: node, run: run)
             }
-            if policy.guesswork == .assumeAndReport, let assumptions = node.assumptions[.owner], !assumptions.isEmpty {
+            if workflow.guesswork == .assumeAndReport, let assumptions = node.assumptions[.owner], !assumptions.isEmpty {
                 let reason = "Review the owner's tests, change and assumptions, then add \(HarnessCommand.build.label) to approve them."
                 try await write(node.id, by: verifier, [
                     .runFinished(run: run, outcome: "waiting for assumption approval"),

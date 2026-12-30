@@ -32,8 +32,10 @@ extension Reconciler {
                     throw Rejection(reason: "Only humans can request harness work; this label was set by \(signal.setBy.label).")
                 }
                 let reply = try await handle(signal, from: person)
-                try await write(node?.id, by: signal.setBy, [
-                    .signalAccepted(ticket: signal.ticket, command: signal.command, reply: reply)])
+                if signal.command != .repin {
+                    try await write(node?.id, by: signal.setBy, [
+                        .signalAccepted(ticket: signal.ticket, command: signal.command, reply: reply)])
+                }
                 await tracker.consume(signal, reply: "✅ \(signal.command.label): \(reply)")
                 if signal.command == .retest, let node, node.leafTier?.tier != node.effectiveLeafTier {
                     await postLeafTier(for: node.id)
@@ -72,7 +74,7 @@ extension Reconciler {
             started = true
             let log = try? artifacts.liveFile(named: AgentLog.fileName(node: spec.id, run: run))
             let (breakdown, fellBack) = try await propose(spec, ticketKey: ticket.key, clarifications: answers,
-                                                          log: log, job: job, node: nil, codebase: codebase)
+                                                         log: log, job: job, node: nil, codebase: codebase, using: policy)
             try Task.checkCancellation()
             let ranWith = (fellBack ?? planned).map { "Proposed by \($0.model), reasoning effort \($0.effort) (\(run)).\n" } ?? ""
             let questions = policy.questions(in: breakdown.report, role: .decomposer)
@@ -238,7 +240,8 @@ extension Reconciler {
                         "to break down. If it turns out too big, that's a spec change and its parent re-plans (doc 02 §8–9; not in this mock).")
                 }
                 guard !node.gates.contains(.breakdown) else { throw Rejection(reason: "Breakdown is already approved.") }
-                try await write(node.id, by: author, [.gateOpened(.breakdown)] + Self.answerEvents(on: ticket, for: node, by: author))
+                try await writeOpeningGates(node.spec, by: author,
+                    [.gateOpened(.breakdown)] + Self.answerEvents(on: ticket, for: node, by: author), in: state)
                 return "breakdown approved"
             }
             let problems = policy.readinessProblems(ticket)
@@ -246,8 +249,8 @@ extension Reconciler {
             let spec = Planner.rootSpec(for: ticket)
             let preview = try Self.currentPreview(of: ticket, spec: spec, in: state)
             // Adoption: from now on the harness owns the node; the ticket shows a projection of it.
-            try await write(spec.id, by: author, [.nodeCreated(spec: spec, ticket: ticket.key), .gateOpened(.breakdown)]
-                + Self.answerEvents(on: ticket, for: nil, by: author))
+            try await writeOpeningGates(spec, by: author, [.nodeCreated(spec: spec, ticket: ticket.key), .gateOpened(.breakdown)]
+                + Self.answerEvents(on: ticket, for: nil, by: author), in: state)
             return "adopted; breakdown approved" +
                 (preview.map { " (will create exactly preview #\($0.number))" } ?? "") + "\n" + spec.trackerSummary
 
@@ -263,7 +266,9 @@ extension Reconciler {
                 reviews = waitingForReview(under: node.id, in: state, for: author)
             }
             guard !node.gates.contains(.build) || !reviews.isEmpty else { throw Rejection(reason: "Build is already approved.") }
-            if !node.gates.contains(.build) { try await write(node.id, by: author, [.gateOpened(.build)]) }
+            if !node.gates.contains(.build) {
+                try await writeOpeningGates(node.spec, by: author, [.gateOpened(.build)], in: state)
+            }
             return "build approved for \(node.spec.id) and everything below it" + (try await approve(reviews, by: author))
 
         case .retry:
@@ -318,6 +323,9 @@ extension Reconciler {
         case .replan:
             return try await replan(node, ticket: ticket, by: person)
 
+        case .repin:
+            return try await repinWorkflow(on: ticket.key, by: author, in: state)
+
         case .go:
             // Both gates at once: the readiness checks for both run now, so nothing stops halfway for lack
             // of permission. Production: also checks the build budget is set (doc 05 §5).
@@ -335,8 +343,8 @@ extension Reconciler {
                 }
                 guard !missing.isEmpty || !reviews.isEmpty else { throw Rejection(reason: "Breakdown and build are already approved.") }
                 if !missing.isEmpty {
-                    try await write(node.id, by: author, missing.map { .gateOpened($0) }
-                        + Self.answerEvents(on: ticket, for: node, by: author))
+                    try await writeOpeningGates(node.spec, by: author, missing.map { .gateOpened($0) }
+                        + Self.answerEvents(on: ticket, for: node, by: author), in: state)
                 }
                 let approved = missing.isEmpty ? "build" : missing.map(\.rawValue).joined(separator: " and ")
                 return "\(approved) approved for \(node.spec.id) and everything below it" + (try await approve(reviews, by: author))
@@ -345,9 +353,9 @@ extension Reconciler {
             guard problems.isEmpty else { throw Rejection(reason: "Not ready yet. Missing: \(problems.joined(separator: ", ")).") }
             let spec = Planner.rootSpec(for: ticket)
             _ = try Self.currentPreview(of: ticket, spec: spec, in: state)
-            try await write(spec.id, by: author, [
+            try await writeOpeningGates(spec, by: author, [
                 .nodeCreated(spec: spec, ticket: ticket.key), .gateOpened(.breakdown), .gateOpened(.build)]
-                + Self.answerEvents(on: ticket, for: nil, by: author))
+                + Self.answerEvents(on: ticket, for: nil, by: author), in: state)
             return "adopted; breakdown and build approved: it will be broken down, built and checked without stopping\n"
                 + spec.trackerSummary
         }
@@ -379,7 +387,8 @@ extension Reconciler {
         if node.flags[.escalated] != nil { kinds.append(.flagCleared(.escalated)) }
         kinds.append(.phaseChanged(to: .specified))
         try await write(node.id, by: .human(person), kinds)
-        let writer = pipeline(forTier: node.leafTier?.tier) == .singleOwner ? "owner" : "test author"
+        let writer = pipeline(forTier: node.leafTier?.tier, using: await effectivePolicy(for: node.id))
+            == .singleOwner ? "owner" : "test author"
         return "current working copy and tests discarded; the \(writer) will rewrite them from the latest landing branch"
     }
 

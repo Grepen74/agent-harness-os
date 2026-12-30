@@ -1,5 +1,14 @@
 import Foundation
 
+private extension EventKind {
+    var answeredRequestID: UUID? {
+        switch self {
+        case .requestRecorded(let id, _, _), .settingsChanged(let id, _): id
+        default: nil
+        }
+    }
+}
+
 public enum LedgerError: Error, CustomStringConvertible {
     case conflict(node: NodeID, expected: Int, current: Int)
     case notAllowed(String)
@@ -15,8 +24,8 @@ public enum LedgerError: Error, CustomStringConvertible {
     }
 }
 
-public struct ChainReport: Sendable {
-    public struct Problem: Sendable {
+public struct ChainReport: Codable, Sendable {
+    public struct Problem: Codable, Sendable {
         public let position: Int
         public let reason: String
 
@@ -46,6 +55,7 @@ public actor Ledger: HarnessLedgerRefreshSource {
     private let store: any LedgerStore
     private var records: [RecordedEvent] = []
     private var recordsByNode: [NodeID: [RecordedEvent]] = [:]
+    private var requestRecords: [UUID: RecordedEvent] = [:]
     private var knownIDs: Set<UUID> = []
     private var ignoredCommentIDs: [String: Set<UUID>] = [:]
     private var state = WorkingState()
@@ -59,6 +69,9 @@ public actor Ledger: HarnessLedgerRefreshSource {
         for record in stored.records {
             records.append(record)
             if let node = record.event.node { recordsByNode[node, default: []].append(record) }
+            if let id = record.event.kind.answeredRequestID, requestRecords[id] == nil {
+                requestRecords[id] = record
+            }
             knownIDs.insert(record.event.id)
             if case .commentIgnored(let ticket, let commentID, _) = record.event.kind {
                 ignoredCommentIDs[ticket, default: []].insert(commentID)
@@ -78,6 +91,12 @@ public actor Ledger: HarnessLedgerRefreshSource {
     public func workingState() -> WorkingState { state }
 
     public func allRecords() -> [RecordedEvent] { records }
+
+    func requestRecord(id: UUID) -> RecordedEvent? {
+        guard let record = requestRecords[id] else { return nil }
+        if let failure = verification.failure, record.position >= failure.checked { return nil }
+        return record
+    }
 
     /// Complete history for one node, in ledger order (not timestamp order).
     public func records(for node: NodeID) -> [RecordedEvent] { recordsByNode[node] ?? [] }
@@ -195,18 +214,7 @@ public actor Ledger: HarnessLedgerRefreshSource {
             return true
         }
         guard !fresh.isEmpty else { return [] }
-        // Writing on top of a broken chain would only bury the problem (and fork it further).
-        if let problem = verification.failure?.problem {
-            throw LedgerError.notAllowed("the ledger's chain is broken at #\(problem.position) (\(problem.reason)); "
-                                         + "nothing more is written until a person repairs it")
-        }
-        // A sealed ledger lives on another Mac now; only bringing it in, on that Mac, writes again.
-        if let move = state.movedAway, !fresh.allSatisfy({
-            if case .harnessMoveImported(move, _, _) = $0.kind { true } else { false }
-        }) {
-            throw LedgerError.notAllowed("this ledger was moved to another Mac (move \(move)); nothing more is "
-                                         + "written here")
-        }
+        try checkWritable(appending: fresh)
         if let runBudget { try checkRunBudget(runBudget) }
 
         for (node, expected) in expecting {
@@ -230,11 +238,29 @@ public actor Ledger: HarnessLedgerRefreshSource {
         for record in new {
             records.append(record)
             if let node = record.event.node { recordsByNode[node, default: []].append(record) }
+            if let id = record.event.kind.answeredRequestID, requestRecords[id] == nil {
+                requestRecords[id] = record
+            }
             knownIDs.insert(record.event.id)
             state.apply(record)
             for continuation in subscribers.values { continuation.yield(record) }
         }
         return new
+    }
+
+    func checkWritable(appending events: [LedgerEvent] = []) throws {
+        // Writing on top of a broken chain would only bury the problem (and fork it further).
+        if let problem = verification.failure?.problem {
+            throw LedgerError.notAllowed("the ledger's chain is broken at #\(problem.position) (\(problem.reason)); "
+                                         + "nothing more is written until a person repairs it")
+        }
+        // A sealed ledger lives on another Mac now; only bringing it in, on that Mac, writes again.
+        if let move = state.movedAway, events.isEmpty || !events.allSatisfy({
+            if case .harnessMoveImported(move, _, _) = $0.kind { true } else { false }
+        }) {
+            throw LedgerError.notAllowed("this ledger was moved to another Mac (move \(move)); nothing more is "
+                                         + "written here")
+        }
     }
 
     /// Rules the ledger enforces itself, so a bug elsewhere can't break them.
@@ -254,6 +280,13 @@ public actor Ledger: HarnessLedgerRefreshSource {
             guard event.by.isHuman else { throw LedgerError.notAllowed("only humans can retry publication") }
         case .ledgerCutBack:
             guard event.by.isHuman else { throw LedgerError.notAllowed("only humans can cut the ledger back") }
+        case .requestRecorded, .settingsChanged:
+            guard case .human(let name) = event.by, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw LedgerError.notAllowed("request records must name the human who asked for the command")
+            }
+            if case .requestRecorded(_, .changeSettings, _) = event.kind {
+                throw LedgerError.notAllowed("settings requests must be recorded as a settings-change audit")
+            }
         case .harnessMoveSealed:
             guard event.by.isHuman else { throw LedgerError.notAllowed("only humans can move the harness") }
         case .harnessMoveImported(let move, _, _):
@@ -288,6 +321,11 @@ public actor Ledger: HarnessLedgerRefreshSource {
     /// Records a baseline run on the default branch.
     public func record(_ baseline: Baseline, by participant: Participant = .adapter("Baseline check")) throws {
         try append([LedgerEvent(node: nil, by: participant, kind: .baselineChecked(baseline))])
+    }
+
+    public func recordHarnessPause(reason: String) throws {
+        guard state.isRunning else { return }
+        try append([LedgerEvent(node: nil, by: .reconciler, kind: .harnessPaused(reason: reason))])
     }
 
     /// Runs `body` while nothing else can append, for maintenance outside the normal flow (e.g. restoring

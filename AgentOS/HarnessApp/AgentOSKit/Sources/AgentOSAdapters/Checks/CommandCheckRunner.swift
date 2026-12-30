@@ -211,6 +211,11 @@ public struct BaselineRunner: Sendable {
     }
 
     public func run(config: RepoConfig, commit: String, repo root: URL, ledger: Ledger) async throws -> Baseline {
+        try await run(commit: commit, repo: root, ledger: ledger, checks: CommandCheckRunner(config: config))
+    }
+
+    public func run(commit: String, repo root: URL, ledger: Ledger, checks: any CheckRunner,
+                    prepare: @Sendable (URL) async throws -> Void = { _ in }) async throws -> Baseline {
         try await ledger.recoverRepositoryBaselines()
         let started = ContinuousClock.now
         func seconds() -> Int { Int((ContinuousClock.now - started).components.seconds) }
@@ -227,14 +232,20 @@ public struct BaselineRunner: Sendable {
             let output = CheckOutput(passed: false, summary: "could not export \(commit.prefix(8)): \(error)", log: "\(error)")
             return baseline(commit: commit, output: output, seconds: seconds())
         }
+        do {
+            try await prepare(source)
+        } catch {
+            try Task.checkCancellation()
+            let output = CheckOutput(passed: false, summary: "could not run baseline checks: \(error)", log: "\(error)")
+            return baseline(commit: commit, output: output, seconds: seconds())
+        }
         let runner = LocalRunner(id: "local")
         let run = "run-\(UUID().uuidString.lowercased())"
         let check = ClaimedCheck(kind: .baseline, node: nil, run: run, commit: commit, suite: nil, runner: runner)
         try await ledger.issueJob(check.job, claim: check.claim)
         let output: CheckOutput
         do {
-            output = try await check.execute(on: runner, ledger: ledger, checks: CommandCheckRunner(config: config),
-                                             in: source, log: nil)
+            output = try await check.execute(on: runner, ledger: ledger, checks: checks, in: source, log: nil)
         } catch {
             try await ledger.closeJobClaim(jobID: check.job.id, claimID: check.claim.id)
             throw error

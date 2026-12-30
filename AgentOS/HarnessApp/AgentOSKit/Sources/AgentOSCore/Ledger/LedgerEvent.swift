@@ -79,6 +79,14 @@ public enum EventKind: Codable, Sendable {
 
     // Lifecycle (doc 02 §6)
     case gateOpened(Gate)
+    case requirementWorkflowPinned(settings: RequirementWorkflowSettings, fingerprint: String, artifact: StoredArtifact?)
+
+    // Keep the original enum payload key for replay and hash verification of existing ledgers.
+    public static func requirementWorkflowPinned(settings: RequirementWorkflowSettings, fingerprint: String,
+                                                 reviewInstructionsArtifact: StoredArtifact?) -> EventKind {
+        .requirementWorkflowPinned(settings: settings, fingerprint: fingerprint, artifact: reviewInstructionsArtifact)
+    }
+    case workflowSettingTightened(setting: String, pinnedValue: String?, appliedValue: String)
     case phaseChanged(to: Phase)
     case flagSet(Flag, reason: String)
     case flagCleared(Flag)
@@ -201,6 +209,9 @@ public enum EventKind: Codable, Sendable {
     case safeStopChanged(reason: String?)
     /// A person cut a broken ledger back to its intact first records; the rest were moved, unchanged, to `movedTo`.
     case ledgerCutBack(keptRecords: Int, movedRecords: Int, movedTo: String)
+    case requestRecorded(id: UUID, command: HarnessRequest.Command, result: Data)
+    case harnessPaused(reason: String)
+    case settingsChanged(requestID: UUID, changes: [SettingsAuditChange])
     /// A person moved this repo's harness to another Mac: the ledger was copied into a move folder with this record
     /// last, and nothing more is written here. `storageRoot` is where this Mac kept the repo's harness state; the
     /// move is `refs/agentos/moves/<moveID>` on the repo's remote.
@@ -318,6 +329,9 @@ extension EventKind {
         case .childOrderRecorded(let children):
             "approved breakdown order: \(children.joined(separator: ", "))"
         case .gateOpened(let gate): "\(gate.rawValue) gate opened"
+        case .requirementWorkflowPinned(_, let fingerprint, _): "pinned requirement workflow (\(fingerprint.prefix(12)))"
+        case .workflowSettingTightened(let setting, let pinned, let applied):
+            "tightened \(setting) to \(applied) (pinned: \(pinned ?? "no rule"))"
         case .phaseChanged(let phase): "→ \(phase.rawValue)"
         case .flagSet(let flag, let reason): "⚑ \(flag.rawValue): \(reason)"
         case .flagCleared(let flag): "⚑ \(flag.rawValue) cleared"
@@ -445,6 +459,9 @@ extension EventKind {
             reason.map { "harness stopped: \($0)" } ?? "harness ran a round without stopping"
         case .ledgerCutBack(let kept, let moved, let file):
             "ledger cut back to its \(kept) intact records; \(moved) moved to \(file)"
+        case .requestRecorded(_, let command, _): "requested \(command.auditSummary)"
+        case .harnessPaused(let reason): "harness paused: \(reason)"
+        case .settingsChanged(_, let changes): (["Settings changed"] + changes.map(\.summary)).joined(separator: "\n")
         case .harnessMoveSealed(let move, let root):
             "harness moved to another Mac (move \(move)); this ledger at \(root) is sealed"
         case .harnessMoveImported(let move, let root, _):

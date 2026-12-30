@@ -6,6 +6,7 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
     case nodeCreated, linkAdded, becameLeaf, replanned, breakdownRevised, childOrderRecorded
     case previewTierSignalsRecorded, leafTierRecorded
     case gateOpened, phaseChanged, flagSet, flagCleared, attemptsReset
+    case requirementWorkflowPinned, workflowSettingTightened
     case overlapHoldStarted, overlapHoldEnded
     case testsRecorded, testsFixed, testUpdatesApproved, otherTestsUpdated, reviewRecorded, humanReviewRequested, humanReviewApproved
     case leafTestLayoutChosen
@@ -34,6 +35,8 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
     case benchmarkSessionStarted
     case mainFetchWarningChanged, safeStopChanged, ledgerCutBack, harnessMoveSealed, harnessMoveImported
     case catchUpConflicted, catchUpSucceeded, caughtUp
+    case requestRecorded, harnessPaused
+    case settingsChanged
 
     public init(_ kind: EventKind) {
         switch kind {
@@ -55,6 +58,8 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
         case .breakdownRevised: self = .breakdownRevised
         case .childOrderRecorded: self = .childOrderRecorded
         case .gateOpened: self = .gateOpened
+        case .requirementWorkflowPinned: self = .requirementWorkflowPinned
+        case .workflowSettingTightened: self = .workflowSettingTightened
         case .phaseChanged: self = .phaseChanged
         case .flagSet: self = .flagSet
         case .flagCleared: self = .flagCleared
@@ -136,6 +141,9 @@ public enum LedgerEventKind: String, Hashable, CaseIterable, Sendable {
         case .mainFetchWarningChanged: self = .mainFetchWarningChanged
         case .safeStopChanged: self = .safeStopChanged
         case .ledgerCutBack: self = .ledgerCutBack
+        case .requestRecorded: self = .requestRecorded
+        case .harnessPaused: self = .harnessPaused
+        case .settingsChanged: self = .settingsChanged
         case .harnessMoveSealed: self = .harnessMoveSealed
         case .harnessMoveImported: self = .harnessMoveImported
         case .catchUpConflicted: self = .catchUpConflicted

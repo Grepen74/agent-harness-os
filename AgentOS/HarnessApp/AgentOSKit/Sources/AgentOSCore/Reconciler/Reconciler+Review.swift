@@ -1,21 +1,24 @@
 import Foundation
 
 extension Reconciler {
-    func leafReviewer(for node: NodeState) -> (any Reviewer)? {
-        team.reviewer ?? (pipeline(for: node) == .singleOwner ? team.singleOwnerReviewer : nil)
+    func leafReviewer(singleOwner: Bool) -> (any Reviewer)? {
+        team.reviewer ?? (singleOwner ? team.singleOwnerReviewer : nil)
     }
 
-    func reviewsLeafChanges(_ node: NodeState) -> Bool {
-        pipeline(for: node) == .singleOwner || (team.reviewer != nil && policy.review.requiresReview)
+    func reviewsLeafChanges(_ node: NodeState, using workflow: Policy) -> Bool {
+        pipeline(for: node, using: workflow) == .singleOwner || (team.reviewer != nil && workflow.review.requiresReview)
     }
 
-    func reviewsLeafChange(_ node: NodeState, at level: ReviewLevel) -> Bool {
-        pipeline(for: node) == .singleOwner || level != .none
+    func reviewsLeafChange(_ node: NodeState, at level: ReviewLevel, using workflow: Policy) -> Bool {
+        pipeline(for: node, using: workflow) == .singleOwner || level != .none
     }
 
     func review(_ node: NodeState, stage: ReviewStage, context: ReviewContext,
                 in directory: URL, run: RunID, checkResults: [CheckResult] = []) async throws -> ReviewResult {
-        guard let reviewer = leafReviewer(for: node) else { throw AgentFailure("No reviewer is assigned.") }
+        let state = await ledger.workingState()
+        let workflow = effectivePolicy(for: node.id, in: state)
+        let singleOwner = pipeline(for: node, using: workflow) == .singleOwner
+        guard let reviewer = leafReviewer(singleOwner: singleOwner) else { throw AgentFailure("No reviewer is assigned.") }
         let testFolder = workspace.testFolder(for: node.spec)
         let folder = testFolder + "/"
         let ownFiles = try node.recordedTests?.files ?? committedTestFiles(in: directory, folder: testFolder)
@@ -30,14 +33,7 @@ extension Reconciler {
                 tests[path] = try String(contentsOf: file, encoding: .utf8)
             }
         }
-        var instructions = ""
-        if let path = policy.review.instructions {
-            guard !path.hasPrefix("/"), !path.split(separator: "/").contains("..") else {
-                throw AgentFailure("Review instructions must name a repository-relative file.")
-            }
-            instructions = try String(contentsOf: directory.appending(path: path), encoding: .utf8)
-        }
-        let singleOwner = pipeline(for: node) == .singleOwner
+        let instructions = try reviewInstructions(for: node, in: state, worktree: directory)
         let earlier = singleOwner ? [] : await failedReviews(of: node.id, stage: stage).map(\.result.allFindings)
         let reports = stage == .acceptanceTests && !singleOwner
             ? await brokenTestsSinceTestsStarted(node.id) : []
@@ -98,7 +94,7 @@ extension Reconciler {
                 if context.uiEvidence?.snapshotPaths.isEmpty != false { missing.append("UI snapshot evidence is required.") }
                 if context.uiEvidence?.windowsOpened != true { missing.append("Evidence that windows open is required.") }
                 if context.uiEvidence?.windowsClosed != true { missing.append("Evidence that windows close is required.") }
-                if policy.review.level(for: areas) == .agentAndHuman {
+                if workflow.review.level(for: areas) == .agentAndHuman {
                     if context.uiEvidence?.beforeScreenshot?.isEmpty != false {
                         missing.append("A before screenshot is required for human UI review.")
                     }
@@ -160,13 +156,15 @@ extension Reconciler {
     func returnReviewFindings(_ result: ReviewResult, stage: ReviewStage,
                                      node: NodeState, run: RunID, directory: URL? = nil) async throws -> String {
         let failures = await failedReviews(of: node.id, stage: stage)
-        let converging = failures.count >= policy.review.maxRounds && Self.isConverging(failures)
-            && failures.count < Self.convergingRoundLimit(policy.review.maxRounds)
+        let workflow = await effectivePolicy(for: node.id)
+        let maxRounds = workflow.review.maxRounds
+        let converging = failures.count >= maxRounds && Self.isConverging(failures)
+            && failures.count < Self.convergingRoundLimit(maxRounds)
         // Problems in the tests go back to the test author even in the last round: the implementer can't fix them,
         // and a person would only send them there too. The ticket's run budget bounds the rounds.
-        let singleOwner = pipeline(for: node) == .singleOwner
+        let singleOwner = pipeline(for: node, using: workflow) == .singleOwner
         let testProblems = stage == .change && !(result.testFindings ?? []).isEmpty
-        let escalated = failures.count >= policy.review.maxRounds && !converging && (singleOwner || !testProblems)
+        let escalated = failures.count >= maxRounds && !converging && (singleOwner || !testProblems)
         // The implementer may not change the ticket's acceptance tests: problems in them go to the test author.
         let toTestAuthor = !singleOwner && (stage == .acceptanceTests || (result.testFindings != nil && !escalated))
         let writer = singleOwner ? "owner" : toTestAuthor ? "test author" : "implementer"
@@ -183,7 +181,7 @@ extension Reconciler {
                 + "smaller tickets (narrow its criteria and add the rest as new tickets, or harness:replan its parent "
                 + "before building starts). Otherwise comment with guidance, then add harness:retry."
             : "\(stage.rawValue) review findings:\n\(findings)\n"
-                + (converging ? "Review round \(failures.count) of at most \(Self.convergingRoundLimit(policy.review.maxRounds)): "
+                + (converging ? "Review round \(failures.count) of at most \(Self.convergingRoundLimit(maxRounds)): "
                     + "every earlier finding was fixed and no more new ones were found than in the round before, so it carries on.\n" : "")
                 + "Sent back to the \(writer), whose next run starts on its own with these findings. Nothing to do now; "
                 + "a comment with guidance reaches the runs that start after it."

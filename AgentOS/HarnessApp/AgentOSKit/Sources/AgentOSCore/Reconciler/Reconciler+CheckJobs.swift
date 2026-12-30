@@ -33,7 +33,8 @@ extension Reconciler {
 
     func runClaimedCheck(_ kind: JobCheckKind, _ run: CheckRun, commit: String, in directory: URL,
                          only suite: String? = nil) async throws -> CheckOutput {
-        let configuration = try agentConfiguration(run.run, role: .verifier, settings: nil, node: run.node)
+        let workflow = await effectivePolicy(for: run.node.id)
+        let configuration = try agentConfiguration(run.run, role: .verifier, settings: nil, node: run.node, effective: workflow)
         let policy = configuration.compactMap { event -> String? in
             guard case .runConfigurationRecorded(_, _, let parts) = event else { return nil }
             return Hashing.sha256(Data(parts.effectivePolicyJSON.utf8))

@@ -103,6 +103,10 @@ public struct FileArtifactStore: ArtifactStore {
         return StoredArtifact(path: url.path, sha256: Hashing.sha256(contents))
     }
 
+    public func read(named name: String) throws -> Data {
+        try Data(contentsOf: directory.appending(path: name))
+    }
+
     public func liveFile(named name: String) throws -> URL? {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appending(path: name)

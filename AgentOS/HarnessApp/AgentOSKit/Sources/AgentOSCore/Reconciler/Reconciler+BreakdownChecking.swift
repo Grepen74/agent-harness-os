@@ -1,6 +1,6 @@
 extension Reconciler {
     /// Only eligible proposals consume the check budget; questions still follow the usual intake path.
-    func checkedBreakdown(_ initial: BreakdownRequest, job: AgentJobClaim, node: NodeState?) async throws
+    func checkedBreakdown(_ initial: BreakdownRequest, job: AgentJobClaim, node: NodeState?, using workflow: Policy) async throws
         -> (result: Breakdown, fellBack: AgentRunSettings?) {
         var request = initial
         let ticket = initial.identity.ticketKey
@@ -39,7 +39,7 @@ extension Reconciler {
             if attempt != 0 { try await finishAuxiliaryAgent(current.job.run, node: node?.id, outcome: "proposal returned") }
             let breakdown = result.result
             try Task.checkCancellation()
-            guard policy.questions(in: breakdown.report, role: .decomposer).isEmpty else { return result }
+            guard workflow.questions(in: breakdown.report, role: .decomposer).isEmpty else { return result }
 
             let check = BreakdownCheckFeedback(
                 proposal: breakdown.children, findings: BreakdownChecker.check(breakdown.children))
