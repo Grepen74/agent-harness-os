@@ -4,6 +4,16 @@ public struct PinnedReviewInstructions: Codable, Sendable {
     public let path: String
     public let blobID: String
     public let sha256: String
+
+    public init(path: String, blobID: String, sha256: String) {
+        self.path = path
+        self.blobID = blobID
+        self.sha256 = sha256
+    }
+
+    public init(path: String, committed: CommittedWorkflowFile) {
+        self.init(path: path, blobID: committed.blobID, sha256: Hashing.sha256(committed.contents))
+    }
 }
 
 public struct RequirementWorkflowSettings: Codable, Sendable {
@@ -27,7 +37,7 @@ public struct RequirementWorkflowSettings: Codable, Sendable {
         case pinnedLeafTestLayout = "leafTestLayout"
     }
 
-    init(policy: Policy, agentRuns: [String: AgentRunSettings], reviewInstructions: PinnedReviewInstructions?) {
+    public init(policy: Policy, agentRuns: [String: AgentRunSettings], reviewInstructions: PinnedReviewInstructions?) {
         reviewLevel = policy.review.level
         reviewAreas = policy.review.areas
         reviewMaxRounds = policy.review.maxRounds
@@ -38,6 +48,18 @@ public struct RequirementWorkflowSettings: Codable, Sendable {
         self.reviewInstructions = reviewInstructions
         pinnedLeafTestLayout = policy.leafTestLayout
         tierPipelines = policy.tierPipelines?.reduce(into: [:]) { $0[$1.key.rawValue] = $1.value }
+    }
+
+    public init(policy: Policy, team: AgentTeam, reviewInstructions: PinnedReviewInstructions?) {
+        let runs = Dictionary(uniqueKeysWithValues: AgentRole.allCases.compactMap { role in
+            team.runSettings?(role).map { (role.rawValue, $0) }
+        })
+        self.init(policy: policy, agentRuns: runs, reviewInstructions: reviewInstructions)
+    }
+
+    /// Projects the snapshot into a policy for display. It isn't a source of current safety settings.
+    public var workflowPolicy: Policy {
+        overlay(on: Policy(), tightenings: [:])
     }
 
     private static let reviewKey = "review.level"
@@ -106,4 +128,11 @@ public struct RequirementWorkflowPin: Sendable {
     public let settings: RequirementWorkflowSettings
     public let fingerprint: String
     public let artifact: StoredArtifact?
+}
+
+extension NodeState {
+    /// Applies this requirement's pin and any tightenings recorded since it was pinned.
+    public func workflowPolicy(over current: Policy) -> Policy {
+        requirementWorkflowPin?.settings.overlay(on: current, tightenings: workflowTightenings) ?? current
+    }
 }

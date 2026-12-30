@@ -8,8 +8,7 @@ extension Reconciler {
     }
 
     func effectivePolicy(for id: NodeID, in state: WorkingState) -> Policy {
-        guard let root = state.lineage(of: id).last, let pin = root.requirementWorkflowPin else { return policy }
-        return pin.settings.overlay(on: policy, tightenings: root.workflowTightenings)
+        state.lineage(of: id).last?.workflowPolicy(over: policy) ?? policy
     }
 
     func tightenRunningWorkflows(_ report: inout RoundReport) async throws {
@@ -17,7 +16,7 @@ extension Reconciler {
         for root in state.roots {
             var candidate = root
             while candidate.hasRunningWorkflow, let pin = candidate.requirementWorkflowPin {
-                let applied = pin.settings.overlay(on: policy, tightenings: candidate.workflowTightenings)
+                let applied = candidate.workflowPolicy(over: policy)
                 let events = pin.settings.tightenings(applying: policy, over: applied)
                 guard !events.isEmpty else { break }
                 do {
@@ -133,7 +132,11 @@ extension Reconciler {
         return (node, subtree)
     }
 
-    private func workflowPin(for root: NodeID) async throws -> EventKind {
+    public func currentWorkflowSettings() async throws -> RequirementWorkflowSettings {
+        try await workflowSnapshot().settings
+    }
+
+    private func workflowSnapshot() async throws -> (settings: RequirementWorkflowSettings, contents: Data?) {
         let document: (contents: Data, metadata: PinnedReviewInstructions)?
         if let path = policy.review.instructions {
             try Self.validateInstructionsPath(path)
@@ -145,16 +148,18 @@ extension Reconciler {
         } else {
             document = nil
         }
-        let runs = Dictionary(uniqueKeysWithValues: AgentRole.allCases.compactMap { role in
-            team.runSettings?(role).map { (role.rawValue, $0) }
-        })
-        let settings = RequirementWorkflowSettings(policy: policy, agentRuns: runs, reviewInstructions: document?.metadata)
+        return (RequirementWorkflowSettings(policy: policy, team: team, reviewInstructions: document?.metadata),
+                document?.contents)
+    }
+
+    private func workflowPin(for root: NodeID) async throws -> EventKind {
+        let (settings, contents) = try await workflowSnapshot()
         let fingerprint = Hashing.sha256(Hashing.canonicalJSON(settings))
         let artifact: StoredArtifact?
-        if let document {
+        if let contents, let metadata = settings.reviewInstructions {
             let stored = try artifacts.put(named: Self.instructionsArtifactName(root, fingerprint),
-                                           contents: document.contents)
-            guard stored.sha256 == document.metadata.sha256 else {
+                                           contents: contents)
+            guard stored.sha256 == metadata.sha256 else {
                 throw AgentFailure("The stored review instructions for \(root) did not match the committed file.")
             }
             artifact = stored
