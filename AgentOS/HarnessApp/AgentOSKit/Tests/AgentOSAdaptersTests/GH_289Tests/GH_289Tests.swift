@@ -234,8 +234,9 @@ import Testing
         try #require(RenderedUI.shows("finished with a note", in: control), "Could not read an existing ledger row: \(control)")
 
         let kindText = kind == .agent(.testAuthor) ? AgentRole.testAuthor.title : "landing check"
+        let startingCommit = try #require(fixture.job.startingCommit)
         let common = [fixture.job.id, fixture.job.run, kindText, fixture.claim.runnerID,
-                      String(fixture.job.startingCommit.prefix(8))]
+                      String(startingCommit.prefix(8))]
         let issued = try await Self.paneText(ledger, kind: LedgerEventKind(issuedEvent))
         let accepted = try await Self.paneText(ledger, kind: LedgerEventKind(acceptedEvent))
 
@@ -245,8 +246,8 @@ import Testing
         for field in common + ["accepted", "Swift", "6.8.4", "git", "2.49.3", "Copilot", "2.7.3"] {
             #expect(RenderedUI.shows(field, in: accepted), "Accepted row is missing '\(field)': \(accepted)")
         }
-        #expect(!RenderedUI.shows(fixture.job.startingCommit, in: issued))
-        #expect(!RenderedUI.shows(fixture.job.startingCommit, in: accepted))
+        #expect(!RenderedUI.shows(startingCommit, in: issued))
+        #expect(!RenderedUI.shows(startingCommit, in: accepted))
     }
 }
 

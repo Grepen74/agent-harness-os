@@ -155,17 +155,28 @@ struct GH_228Tests {
         let reviewer = RuntimeReviewer(runtime: runtime, configuration: fixture.configuration(for: .verificationReview))
         let records = try await Self.verifySubmittedChange(in: fixture, with: reviewer)
         let verificationRuns = Self.verificationRuns(in: records)
-        try #require(!verificationRuns.isEmpty, "A verifier run must own the review's usage")
+        try #require(!verificationRuns.isEmpty, "Expected the parent verifier run")
+        let review = try #require(records.compactMap { record -> ReviewRecord? in
+            guard case .reviewRecorded(let review) = record.event.kind,
+                  review.stage == .change, review.result.passed else { return nil }
+            return review
+        }.first, "The verifier must record the fake runtime's passing review")
+        let reviewRun = try #require(review.run)
         #expect(records.contains {
-            guard case .reviewRecorded(let review) = $0.event.kind else { return false }
-            return review.stage == .change && review.result.passed
-        }, "The verifier must record the fake runtime's passing review")
+            guard case .jobIssued(let job, _) = $0.event.kind else { return false }
+            return job.kind == .agent(.reviewer) && job.run == reviewRun
+        }, "The nested reviewer must have its own claimed run")
+        #expect(!verificationRuns.contains(reviewRun))
         let usage = records.compactMap { record -> RunUsage? in
             guard case .runUsageRecorded(let run, let usage) = record.event.kind,
-                  verificationRuns.contains(run) else { return nil }
+                  run == reviewRun else { return nil }
             return usage
         }
         #expect(usage == [fixture.usage(for: .verificationReview)])
+        #expect(!records.contains {
+            guard case .runUsageRecorded(let run, let usage) = $0.event.kind else { return false }
+            return verificationRuns.contains(run) && usage == fixture.usage(for: .verificationReview)
+        }, "The parent verifier must not also record the nested review's usage")
     }
 
     @Test(arguments: Job.allCases, [false, true])
