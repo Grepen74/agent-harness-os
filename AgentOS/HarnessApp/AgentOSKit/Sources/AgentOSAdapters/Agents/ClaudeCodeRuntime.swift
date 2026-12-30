@@ -3,6 +3,10 @@ import Foundation
 
 public struct ClaudeCodeRuntime: AgentRuntime {
     public var name: String { "claude-code" }
+    public var environmentSettings: [String] { Self.environmentSettings }
+    public var environmentTokens: [String] { Self.environmentTokens }
+    static let environmentSettings = ["CLAUDE_CONFIG_DIR"]
+    static let environmentTokens = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]
     private let executable: String
     private let environment: [String: String]
     private let guardStorage: URL

@@ -3,6 +3,18 @@ import Foundation
 /// The harness's own settings for every repo on this Mac: the outer limits (doc 04 §8). A repo's config may
 /// choose within them or make them stricter, never looser. Set in the app's Settings window.
 public struct HarnessSettings: Codable, Sendable, Equatable {
+    public struct Agents: Codable, Sendable, Equatable {
+        public struct Environment: Codable, Sendable, Equatable {
+            public var allow: [String]?
+
+            public init(allow: [String]? = nil) { self.allow = allow }
+        }
+
+        public var environment: Environment?
+
+        public init(environment: Environment? = nil) { self.environment = environment }
+    }
+
     /// Retained for decoding older settings; requirement branches now determine the landing target.
     public var landingBranch = "agentos/main"
     public var maxAttempts = 3
@@ -38,6 +50,7 @@ public struct HarnessSettings: Codable, Sendable, Equatable {
     public var guesswork = Guesswork.assumeAndReport
     public var pipeline = LeafPipeline.relay
     public var agentGuard = AgentGuardMode.enforce
+    public var agents: Agents?
     /// The `gh` account the harness uses for GitHub Issues, when several are logged in (nil: the active one).
     public var githubAccount: String?
 
@@ -80,6 +93,7 @@ public struct HarnessSettings: Codable, Sendable, Equatable {
         guesswork = try container.decodeIfPresent(Guesswork.self, forKey: .guesswork) ?? defaults.guesswork
         pipeline = try container.decodeIfPresent(LeafPipeline.self, forKey: .pipeline) ?? defaults.pipeline
         agentGuard = try container.decodeIfPresent(AgentGuardMode.self, forKey: .agentGuard) ?? defaults.agentGuard
+        agents = try container.decodeIfPresent(Agents.self, forKey: .agents)
         githubAccount = try container.decodeIfPresent(String.self, forKey: .githubAccount)
     }
 }
@@ -125,6 +139,8 @@ public struct EffectivePolicy: Sendable, Equatable {
     public var protectedPaths: [String]
     /// The effective runtime, even when the repo's requested runtime was refused.
     public internal(set) var agentRuntime = "copilot"
+    public internal(set) var agentEnvironment = EnvironmentAllowlist()
+    public internal(set) var checkEnvironment = EnvironmentAllowlist()
     /// The model per agent role.
     public var agentModels = AgentModels()
     /// The reasoning effort per agent role.
@@ -144,6 +160,18 @@ public struct EffectivePolicy: Sendable, Equatable {
 
     /// - `defaultBranch`: the repo's main branch. Landing there directly would skip your review.
     public static func resolve(harness: HarnessSettings, repo: RepoConfig?, defaultBranch: String?) -> EffectivePolicy {
+        resolve(harness: harness, repo: repo, defaultBranch: defaultBranch, runtimeEnvironment: { _ in ([], []) })
+    }
+
+    public static func resolve(harness: HarnessSettings, repo: RepoConfig?, defaultBranch: String?,
+                               runtime: any AgentRuntime) -> EffectivePolicy {
+        resolve(harness: harness, repo: repo, defaultBranch: defaultBranch, runtimeEnvironment: { _ in
+            (runtime.environmentSettings, runtime.environmentTokens)
+        })
+    }
+
+    package static func resolve(harness: HarnessSettings, repo: RepoConfig?, defaultBranch: String?,
+                                runtimeEnvironment: (String) -> (settings: [String], tokens: [String])) -> EffectivePolicy {
         var result = EffectivePolicy(landingBranch: "agentos/<ticket key>", deniedTools: HarnessSettings.deniedTools,
                                      protectedPaths: HarnessSettings.protectedPaths)
         result.maxParallelAgents = harness.maxParallelAgents
@@ -151,6 +179,9 @@ public struct EffectivePolicy: Sendable, Equatable {
         result.repoDisabledTokens = repo?.signals?.disable ?? []
         result.resolveLeafTestLayout(repo?.leafTests?.layout)
         result.resolveAgentRuntime(repo?.agents?.runtime)
+        let environment = runtimeEnvironment(result.agentRuntime)
+        result.resolveEnvironment(allow: harness.agents?.environment?.allow ?? [], repo: repo?.agents?.environment,
+                                  settings: environment.settings, tokens: environment.tokens)
         result.resolveTierFloors(repo?.tiers?.floors ?? [:])
 
         func refuse(_ title: String, _ detail: String) {

@@ -3,6 +3,10 @@ import Foundation
 
 public struct CopilotRuntime: AgentRuntime {
     public var name: String { "copilot" }
+    public var environmentSettings: [String] { Self.environmentSettings }
+    public var environmentTokens: [String] { Self.environmentTokens }
+    static let environmentSettings = ["COPILOT_HOME", "COPILOT_MODEL"]
+    static let environmentTokens = ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"]
     let cli: CopilotCLI
     private let launchEnvironment: [String: String]?
     private let now: @Sendable () -> ContinuousClock.Instant
