@@ -18,6 +18,40 @@ enum HarnessRequestLine {
         }
     }
 
+    static func encode(_ request: HarnessRequest) throws -> Data {
+        guard case .named(let name, let arguments) = request.command else {
+            throw HarnessRequestClient.Failure.unnamedCommand
+        }
+        return try encode([
+            "version": request.version,
+            "id": request.id.uuidString,
+            "actor": JSONSerialization.jsonObject(with: JSONEncoder().encode(request.actor)),
+            "command": [
+                "name": name,
+                "arguments": JSONSerialization.jsonObject(with: arguments, options: .fragmentsAllowed),
+            ],
+        ])
+    }
+
+    static func decodeReply(_ line: Data, matching id: UUID) throws -> HarnessReply? {
+        guard let object = try JSONSerialization.jsonObject(with: line) as? [String: Any],
+              let replyID = (object["id"] as? String).flatMap(UUID.init(uuidString:)) else {
+            throw HarnessRequestClient.Failure.invalidReply
+        }
+        guard replyID == id else { return nil }
+        let outcome: HarnessReply.Outcome
+        switch (object["result"], object["rejection"]) {
+        case (let result?, nil):
+            outcome = .result(try JSONSerialization.data(withJSONObject: result, options: [.fragmentsAllowed, .sortedKeys]))
+        case (nil, let rejection as [String: Any]):
+            guard let reason = rejection["reason"] as? String else { throw HarnessRequestClient.Failure.invalidReply }
+            outcome = .rejected(reason)
+        default:
+            throw HarnessRequestClient.Failure.invalidReply
+        }
+        return HarnessReply(id: replyID, outcome: outcome)
+    }
+
     static func reply(to line: Data, from identity: PeerIdentity, using handler: HarnessRequestHandler) async throws -> Data {
         let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any]
         let id = (object?["id"] as? String).flatMap(UUID.init(uuidString:))

@@ -41,9 +41,7 @@ public final class StorageLock: Sendable {
     public let holderRecord: HolderRecord
     public var acquiredAt: Date { holderRecord.acquiredAt }
 
-    public enum RequestHolderKind: String, Sendable {
-        case app, work
-    }
+    public typealias RequestHolderKind = HolderKind
 
     private struct Held {
         let descriptor: Int32
@@ -98,13 +96,13 @@ public final class StorageLock: Sendable {
     }
 
     /// Publishes the endpoint only while this lock is held. A reopened ledger can supply a new handler.
-    public func startRequests(using handler: HarnessRequestHandler, holderKind: RequestHolderKind,
+    public func startRequests(using handler: HarnessRequestHandler, holderKind: HolderKind,
                               harnessVersion: String) async throws {
         try await startRequests(using: handler, holderKind: holderKind, harnessVersion: harnessVersion,
                                 peerUID: HarnessRequestSocket.effectivePeerUID)
     }
 
-    public func startRequests(using handler: HarnessRequestHandler, holderKind: RequestHolderKind,
+    public func startRequests(using handler: HarnessRequestHandler, holderKind: HolderKind,
                               harnessVersion: String, peerUID: @escaping @Sendable (Int32) throws -> uid_t) async throws {
         struct Status: Encodable {
             let holderKind: String
@@ -114,7 +112,12 @@ public final class StorageLock: Sendable {
         }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        let status = try encoder.encode(Status(holderKind: holderKind.rawValue, pid: holderRecord.pid,
+        let kind = switch holderKind {
+        case .app: "app"
+        case .work: "work"
+        case .other(let name): name
+        }
+        let status = try encoder.encode(Status(holderKind: kind, pid: holderRecord.pid,
                                                acquiredAt: acquiredAt, harnessVersion: harnessVersion))
         await handler.registerReadOnly("status") { _, _ in .result(status) }
         try held.withLock { held in
