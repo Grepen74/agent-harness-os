@@ -26,7 +26,8 @@ extension SimulationWorkspace {
 
     public func whyLandingMustWait(for id: NodeID) async throws -> String? {
         let branch = try landingBranch(for: id)
-        let result = try await ProcessRunner.run("/usr/bin/env", ["git", "worktree", "list", "--porcelain"], in: repoDirectory)
+        let result = try await ProcessRunner.run("/usr/bin/env", ["git", "worktree", "list", "--porcelain"],
+                                                 in: repoDirectory, environmentPolicy: .harness)
         guard result.status == 0 else { throw AgentFailure("Could not inspect landing checkouts: \(result.output)") }
         var checkout = ""
         for line in result.output.split(separator: "\n") {

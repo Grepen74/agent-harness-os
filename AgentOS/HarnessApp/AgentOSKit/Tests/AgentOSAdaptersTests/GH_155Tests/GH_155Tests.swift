@@ -25,6 +25,7 @@ struct GH_155Tests {
             try await ProcessRunner.run(
                 "/bin/sh", [Self.stampingScript.path, fixture.repository.path, stamp.path],
                 in: fixture.directory, log: fixture.directory.appending(path: "stamp.log"),
+                environmentPolicy: .harness,
                 environment: ["PATH": fixture.bin.path + ":/usr/bin:/bin"]
             )
         }
@@ -52,6 +53,7 @@ struct GH_155Tests {
             try await ProcessRunner.run(
                 "/bin/sh", [Self.stampingScript.path, copy.path, stamp.path],
                 in: fixture.directory, log: fixture.directory.appending(path: "stamp.log"),
+                environmentPolicy: .harness,
                 environment: ["PATH": "/usr/bin:/bin", "GIT_CEILING_DIRECTORIES": fixture.directory.path]
             )
         }
@@ -181,17 +183,17 @@ struct GH_155Tests {
         try fixture.prepareCopilot(output: "1.0.114\n")
         let head = try await ProcessRunner.run(
             fixture.bin.appending(path: "git").path, ["rev-parse", "HEAD"],
-            in: fixture.repository, log: fixture.directory.appending(path: "head-probe.log")
+            in: fixture.repository, log: fixture.directory.appending(path: "head-probe.log"), environmentPolicy: .harness
         )
         #expect(head.status == 0 && head.output == Fixture.commit + "\n", "\(head.output)")
         let status = try await ProcessRunner.run(
             fixture.bin.appending(path: "git").path, ["status", "--porcelain"],
-            in: fixture.repository, log: fixture.directory.appending(path: "status-probe.log")
+            in: fixture.repository, log: fixture.directory.appending(path: "status-probe.log"), environmentPolicy: .harness
         )
         #expect(status.status == 0 && status.output == " M fixture.swift\n", "\(status.output)")
         let version = try await ProcessRunner.run(
             fixture.copilot.path, ["--version"], in: fixture.directory,
-            log: fixture.directory.appending(path: "version-probe.log")
+            log: fixture.directory.appending(path: "version-probe.log"), environmentPolicy: .harness
         )
         #expect(version.status == 0 && version.output == "1.0.114\n")
         #expect(try fixture.versionCalls() == 1)

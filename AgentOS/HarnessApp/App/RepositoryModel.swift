@@ -315,14 +315,14 @@ final class RepositoryModel: HarnessActions {
     }
 
     private func recordBaseline(by actor: Participant, ledger: Ledger) async throws {
-        guard !view.isRunningBaseline, let location, let config = view.config, let storage else {
+        guard !view.isRunningBaseline, let location, let config = view.config, let policy = view.policy, let storage else {
             throw RequestUnavailable("The baseline can't start. Wait for the current check or rescan the repository first.")
         }
         view.isRunningBaseline = true
         defer { view.isRunningBaseline = false }
         log("Running the baseline on \(location.branch) at \(location.commit.prefix(8))…")
         let baseline = try await BaselineRunner(storage: storage)
-            .run(config: config, commit: location.commit, repo: location.root, ledger: ledger)
+            .run(config: config, commit: location.commit, repo: location.root, ledger: ledger, policy: policy)
         guard !isClosed else { throw RequestUnavailable("The repository window is closing.") }
         try await ledger.record(baseline, by: actor)
         log("Baseline \(baseline.passed ? "passed" : "FAILED") in \(baseline.seconds)s: \(baseline.summary)")

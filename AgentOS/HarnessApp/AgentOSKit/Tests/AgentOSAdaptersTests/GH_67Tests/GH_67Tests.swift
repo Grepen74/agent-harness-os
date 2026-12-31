@@ -314,7 +314,7 @@ import Testing
         }, "Build the package's existing agentos executable before running CLI acceptance tests.")
         let intact = try await ProcessRunner.run(
             executable.path, ["verify", "--dir", files.directory.path],
-            in: files.directory, timeout: .seconds(600))
+            in: files.directory, timeout: .seconds(600), environmentPolicy: .harness)
         #expect(intact.status == 0)
         #expect(intact.output.trimmingCharacters(in: .whitespacesAndNewlines) == "Intact: 2 records")
         var records = try files.store.loadAll()
@@ -322,7 +322,7 @@ import Testing
         try files.write(records)
         let broken = try await ProcessRunner.run(
             executable.path, ["verify", "--dir", files.directory.path],
-            in: files.directory, timeout: .seconds(600))
+            in: files.directory, timeout: .seconds(600), environmentPolicy: .harness)
         #expect(broken.status == 1)
         #expect(broken.output.hasPrefix("Broken at #0: "))
         #expect(broken.output.contains("content"))

@@ -3,8 +3,13 @@ import Foundation
 
 public struct ClaudeCodeRuntime: AgentRuntime {
     public var name: String { "claude-code" }
+    public var environmentSettings: [String] { Self.environmentSettings }
+    public var environmentTokens: [String] { Self.environmentTokens }
+    static let environmentSettings = ["CLAUDE_CONFIG_DIR"]
+    static let environmentTokens = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]
     private let executable: String
     private let environment: [String: String]
+    private let environmentAllowlist: EnvironmentAllowlist
     private let guardStorage: URL
     private let guardCommand: URL
     private let now: @Sendable () -> ContinuousClock.Instant
@@ -15,13 +20,10 @@ public struct ClaudeCodeRuntime: AgentRuntime {
                   guardCommand: AgentGuardCommand.harnessExecutable, now: now)
     }
 
-    init(executable: String, guardStorage: URL?) {
-        if let guardStorage {
-            self.init(executable: executable, environment: [:], guardStorage: guardStorage,
-                      guardCommand: AgentGuardCommand.harnessExecutable, now: { .now })
-        } else {
-            self.init(executable: executable)
-        }
+    init(executable: String, guardStorage: URL?, policy: EffectivePolicy) {
+        self.init(executable: executable, environment: [:],
+                  guardStorage: guardStorage ?? URL.applicationSupportDirectory.appending(path: "AgentOS", directoryHint: .isDirectory),
+                  guardCommand: AgentGuardCommand.harnessExecutable, now: { .now }, policy: policy)
     }
 
     public static func locate() -> String? {
@@ -34,9 +36,10 @@ public struct ClaudeCodeRuntime: AgentRuntime {
     }
 
     public init(executable: String, environment: [String: String], guardStorage: URL, guardCommand: URL,
-                now: @escaping @Sendable () -> ContinuousClock.Instant) {
+                now: @escaping @Sendable () -> ContinuousClock.Instant, policy: EffectivePolicy? = nil) {
         self.executable = executable
         self.environment = environment
+        environmentAllowlist = (policy?.agentEnvironment ?? .standard).includingSettings(Self.environmentSettings)
         self.guardStorage = guardStorage
         self.guardCommand = guardCommand
         self.now = now
@@ -45,7 +48,8 @@ public struct ClaudeCodeRuntime: AgentRuntime {
     public func version(in directory: URL) -> String? {
         do {
             let probe = try ProcessRunner.runSynchronously(executable, ["--version"], in: directory,
-                                                           timeout: .seconds(10), environment: environment)
+                                                           timeout: .seconds(10), environmentPolicy: .agent(environmentAllowlist),
+                                                           environment: environment)
             return Self.version(from: probe)
         } catch {
             NSLog("Could not read the Claude Code version; recording unknown: %@", error.localizedDescription)
@@ -65,7 +69,7 @@ public struct ClaudeCodeRuntime: AgentRuntime {
             do {
                 let probe = try await ProcessRunner.run(executable, ["--version"], in: request.workingDirectory,
                                                         timeout: versionBudget, deadline: deadline, now: now,
-                                                        environment: environment)
+                                                        environmentPolicy: .agent(environmentAllowlist), environment: environment)
                 version = Self.version(from: probe)
                 if version == nil { log("Could not determine the Claude Code version (exit \(probe.status)); recording unknown.") }
             } catch is CancellationError {
@@ -168,7 +172,7 @@ public struct ClaudeCodeRuntime: AgentRuntime {
                 let arguments = Self.arguments(for: request, model: model, effort: effort, guardSettings: guardLaunch?.settings)
                 process = try await ProcessRunner.run(executable, arguments, in: request.workingDirectory,
                                                       timeout: remaining, deadline: deadline, now: now, log: liveLog,
-                                                      environment: environment)
+                                                      environmentPolicy: .agent(environmentAllowlist), environment: environment)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -222,7 +226,7 @@ public struct ClaudeCodeRuntime: AgentRuntime {
             do {
                 let help = try await ProcessRunner.run(executable, ["--help"], in: directory,
                                                        timeout: budget, deadline: deadline, now: now,
-                                                       environment: environment)
+                                                       environmentPolicy: .agent(environmentAllowlist), environment: environment)
                 return help.status == 0 && help.output.split(whereSeparator: \.isNewline).contains { line in
                     line.trimmingCharacters(in: .whitespaces).hasPrefix("--effort ")
                         && line.split(whereSeparator: { !$0.isLetter }).contains(Substring(effort.rawValue))

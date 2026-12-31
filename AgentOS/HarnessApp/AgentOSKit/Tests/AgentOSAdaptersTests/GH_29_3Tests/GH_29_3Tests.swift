@@ -174,7 +174,7 @@ struct GH_29_3Tests {
 
     @discardableResult
     private func git(_ arguments: [String], in directory: URL) async throws -> String {
-        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory)
+        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, environmentPolicy: .harness)
         try #require(result.status == 0, "git \(arguments.joined(separator: " ")): \(result.output)")
         return result.output.trimmingCharacters(in: .whitespacesAndNewlines)
     }

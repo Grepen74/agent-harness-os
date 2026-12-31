@@ -4,7 +4,13 @@ import Foundation
 public struct SwiftAcceptanceTestPreflight: AcceptanceTestPreflight {
     public static let command = ["swift", "build", "--build-tests"]
 
-    public init() {}
+    private let swiftExecutable: String
+    private let environmentAllowlist: EnvironmentAllowlist
+
+    public init(swiftExecutable: String = "swift", policy: EffectivePolicy? = nil) {
+        self.swiftExecutable = swiftExecutable
+        environmentAllowlist = policy?.checkEnvironment ?? .standard
+    }
 
     public func compileTests(
         in directory: URL,
@@ -27,11 +33,11 @@ public struct SwiftAcceptanceTestPreflight: AcceptanceTestPreflight {
         guard let package = Self.packageRoot(for: testFiles?.first ?? testFolder, in: directory) else { return .skipped }
         let result: ProcessRunner.Result
         do {
-            result = try await ProcessRunner.run(
-                "/usr/bin/env",
-                Array(Self.command),
-                in: package
-            )
+            let explicitPath = swiftExecutable.hasPrefix("/")
+            let arguments = Array(Self.command.dropFirst())
+            result = try await ProcessRunner.run(explicitPath ? swiftExecutable : "/usr/bin/env",
+                                                 explicitPath ? arguments : [swiftExecutable] + arguments,
+                                                 in: package, environmentPolicy: .checks(environmentAllowlist))
         } catch {
             return .skipped
         }

@@ -78,7 +78,7 @@ struct GH_17_2Tests {
                 ["-c", "printf 'early\\n'; while [ ! -f go ]; do /bin/sleep 0.05; done; printf 'late\\n'"],
                 in: directory,
                 log: processLog,
-                timeZone: timeZone
+                timeZone: timeZone, environmentPolicy: .harness
             )
         }
         defer { run.cancel() }

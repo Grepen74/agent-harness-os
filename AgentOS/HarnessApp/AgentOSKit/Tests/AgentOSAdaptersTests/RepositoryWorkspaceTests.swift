@@ -70,7 +70,7 @@ struct RepositoryWorkspaceTests {
         var renames: String?
         var runsGit: [String]?
         func implement(_ task: AgentTask) async throws {
-            if let runsGit { _ = try await ProcessRunner.run("/usr/bin/env", ["git"] + runsGit, in: task.directory) }
+            if let runsGit { _ = try await ProcessRunner.run("/usr/bin/env", ["git"] + runsGit, in: task.directory, environmentPolicy: .harness) }
             try "hello\n".write(to: task.directory.appending(path: "app.txt"), atomically: true, encoding: .utf8)
             // Build output the repo's .gitignore doesn't cover: must never be committed.
             let build = task.directory.appending(path: ".build/out.o")
@@ -421,10 +421,11 @@ struct RepositoryWorkspaceTests {
             let other = FileManager.default.temporaryDirectory.appending(path: "agentos-other-\(UUID().uuidString)")
             let commit = ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qam", "other work"]
             _ = try await ProcessRunner.run("/usr/bin/env", ["git", "worktree", "add", "-q", other.path,
-                                                           "agentos/\(task.identity.ticketKey)"], in: repo)
+                                                           "agentos/\(task.identity.ticketKey)"], in: repo,
+                                                           environmentPolicy: .harness)
             try "true\n# a\n# b\n# c\n# d\n# e, landed meanwhile\n".write(to: other.appending(path: existing), atomically: true, encoding: .utf8)
-            _ = try await ProcessRunner.run("/usr/bin/env", ["git"] + commit, in: other)
-            _ = try await ProcessRunner.run("/usr/bin/env", ["git", "worktree", "remove", "--force", other.path], in: repo)
+            _ = try await ProcessRunner.run("/usr/bin/env", ["git"] + commit, in: other, environmentPolicy: .harness)
+            _ = try await ProcessRunner.run("/usr/bin/env", ["git", "worktree", "remove", "--force", other.path], in: repo, environmentPolicy: .harness)
             try "started\n".write(to: task.directory.appending(path: existing), atomically: true, encoding: .utf8)
             return AgentReport(questions: [AgentQuestion(question: "Which greeting?")])
         }
@@ -628,7 +629,7 @@ struct RepositoryWorkspaceTests {
         func implement(_ task: AgentTask) async throws {
             if task.spec.title == "Sneaky" {
                 await moments.wait(for: "honest started")
-                _ = try await ProcessRunner.run("/usr/bin/env", ["git", "tag", "sneaky"], in: task.directory)
+                _ = try await ProcessRunner.run("/usr/bin/env", ["git", "tag", "sneaky"], in: task.directory, environmentPolicy: .harness)
                 await moments.reach("tagged")
             } else {
                 await moments.reach("honest started")
@@ -1094,7 +1095,7 @@ struct RepositoryWorkspaceTests {
         let held: HeldGitLock
         func implement(_ task: AgentTask) async throws {
             try "hel\n".write(to: task.directory.appending(path: "app.txt"), atomically: true, encoding: .utf8)
-            let gitDirectory = try await ProcessRunner.run("/usr/bin/env", ["git", "rev-parse", "--absolute-git-dir"], in: task.directory)
+            let gitDirectory = try await ProcessRunner.run("/usr/bin/env", ["git", "rev-parse", "--absolute-git-dir"], in: task.directory, environmentPolicy: .harness)
                 .output.trimmingCharacters(in: .whitespacesAndNewlines)
             try await held.hold(URL(filePath: gitDirectory + "/index.lock"))
             throw AgentFailure("copilot timed out after 1200.0 seconds")
@@ -1467,7 +1468,7 @@ struct RepositoryWorkspaceTests {
             let test = task.directory.appending(path: "\(task.testFolder)/check.sh")
             try FileManager.default.createDirectory(at: test.deletingLastPathComponent(), withIntermediateDirectories: true)
             try "grep -q hello app.txt\n".write(to: test, atomically: true, encoding: .utf8)
-            let gitDirectory = try await ProcessRunner.run("/usr/bin/env", ["git", "rev-parse", "--absolute-git-dir"], in: task.directory)
+            let gitDirectory = try await ProcessRunner.run("/usr/bin/env", ["git", "rev-parse", "--absolute-git-dir"], in: task.directory, environmentPolicy: .harness)
                 .output.trimmingCharacters(in: .whitespacesAndNewlines)
             try await held.hold(URL(filePath: gitDirectory + "/index.lock"))
             throw AgentFailure("copilot timed out after 1200.0 seconds")
@@ -1666,8 +1667,8 @@ struct RepositoryWorkspaceTests {
             unfinishedWork.append(task.unfinishedWork.sorted())
             let app = task.directory.appending(path: "app.txt")
             if unfinishedWork.count == reports + 1, undoesThenRunsOutOfTime {
-                _ = try await ProcessRunner.run("/usr/bin/env", ["git", "checkout", "-q", "HEAD", "--", "."], in: task.directory)
-                _ = try await ProcessRunner.run("/usr/bin/env", ["git", "clean", "-fdq", "-e", ".agentos"], in: task.directory)
+                _ = try await ProcessRunner.run("/usr/bin/env", ["git", "checkout", "-q", "HEAD", "--", "."], in: task.directory, environmentPolicy: .harness)
+                _ = try await ProcessRunner.run("/usr/bin/env", ["git", "clean", "-fdq", "-e", ".agentos"], in: task.directory, environmentPolicy: .harness)
                 throw AgentFailure("copilot timed out after 1200.0 seconds", outOfTime: true)
             }
             try "hello\n".write(to: app, atomically: true, encoding: .utf8)
@@ -1696,7 +1697,7 @@ struct RepositoryWorkspaceTests {
         }
 
         private static func git(_ arguments: [String], in directory: URL) async throws {
-            let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory)
+            let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, environmentPolicy: .harness)
             try #require(result.status == 0, "git \(arguments.joined(separator: " ")): \(result.output)")
         }
     }
@@ -1946,7 +1947,7 @@ struct RepositoryWorkspaceTests {
         func review(_ request: ReviewRequest) async throws -> ReviewResult {
             guard request.stage == .change else { return ReviewResult(passed: true, findings: []) }
             let common = try await ProcessRunner.run("/usr/bin/env", ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                                                     in: request.directory).output.trimmingCharacters(in: .whitespacesAndNewlines)
+                                                     in: request.directory, environmentPolicy: .harness).output.trimmingCharacters(in: .whitespacesAndNewlines)
             let refs = URL(filePath: common).appending(path: "refs/heads/agentos/kept-implementation")
             try FileManager.default.createDirectory(at: refs, withIntermediateDirectories: true)
             let path = refs.appending(path: request.spec.id + ".lock").path
@@ -2145,12 +2146,14 @@ struct RepositoryWorkspaceTests {
 
             """)
         let leftover = try await ProcessRunner.run(
-            "/usr/bin/env", ["git", "config", "--get", "branch.agentos/GH-1.mergeOptions"], in: repo)
+            "/usr/bin/env", ["git", "config", "--get", "branch.agentos/GH-1.mergeOptions"], in: repo,
+            environmentPolicy: .harness)
         #expect(leftover.status == 1, "\(leftover.output)")
         #expect(try await git(["config", "--get", "branch.agentos/GH-2.mergeOptions"], in: repo) == "--squash")
         try await git(["switch", "-q", "agentos/GH-1"], in: repo)
         let merge = try await ProcessRunner.run(
-            "/usr/bin/env", ["git", "-c", "user.name=T", "-c", "user.email=t@example.com", "merge", main], in: repo)
+            "/usr/bin/env", ["git", "-c", "user.name=T", "-c", "user.email=t@example.com", "merge", main], in: repo,
+            environmentPolicy: .harness)
         #expect(merge.status != 0, "\(merge.output)")
         #expect(try await git(["diff", "--name-only", "--diff-filter=U"], in: repo) == "app.txt")
     }
@@ -2171,7 +2174,7 @@ struct RepositoryWorkspaceTests {
 
     @discardableResult
     private func git(_ arguments: [String], in directory: URL) async throws -> String {
-        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory)
+        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, environmentPolicy: .harness)
         try #require(result.status == 0, "git \(arguments.joined(separator: " ")): \(result.output)")
         return result.output.trimmingCharacters(in: .whitespacesAndNewlines)
     }

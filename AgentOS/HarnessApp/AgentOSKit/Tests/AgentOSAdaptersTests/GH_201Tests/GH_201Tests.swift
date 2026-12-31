@@ -412,6 +412,7 @@ private extension GH_201Tests {
             let result = try await ProcessRunner.run(
                 "/usr/bin/git", ["status", "--porcelain", "--untracked-files=all", "--ignored"],
                 in: worktree, timeout: HangGuard.timeout, log: root.appending(path: "status.log"),
+                environmentPolicy: .harness,
                 environment: ["GIT_OPTIONAL_LOCKS": "0", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"])
             try #require(result.status == 0, "\(result.output)")
             return result.output
@@ -445,6 +446,7 @@ private extension GH_201Tests {
             let result = try await ProcessRunner.run("/bin/sh",
                 ["-c", #"exec "$@" < "$GUARD_FIXTURE_STDIN""#, "guard-fixture"] + command,
                 in: worktree, timeout: HangGuard.timeout, log: root.appending(path: "hook-output.log"),
+                environmentPolicy: .harness,
                 environment: ["GUARD_FIXTURE_STDIN": input.path])
             try #require(result.status == 0, "\(result.output)")
             return try copilotReply(Data(result.output.utf8))

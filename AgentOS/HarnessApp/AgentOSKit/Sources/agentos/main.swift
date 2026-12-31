@@ -188,20 +188,24 @@ case "baseline":
         exit(1)
     }
     let config: RepoConfig
+    let policy: EffectivePolicy
     let trial = option("--config")
     if let trial {
         do {
             config = try RepoConfig.parse(try String(contentsOfFile: trial, encoding: .utf8)).config
+            policy = .resolveForLaunches(harness: HarnessSettings(), repo: config, defaultBranch: location.branch)
         } catch {
             print("\(trial): \(error)")
             exit(1)
         }
     } else {
-        guard let committed = await scanner.scan(location).config else {
+        let scanned = await scanner.scan(location)
+        guard let committed = scanned.config else {
             print("No valid \(RepoConfig.path) on \(location.branch). Try one with --config <file>.")
             exit(1)
         }
         config = committed
+        policy = scanned.policy
     }
     let storage = RepositoryStorage.directory(for: location.identity)
     say("Baseline of \(location.branch) at \(location.commit.prefix(8))")
@@ -212,7 +216,7 @@ case "baseline":
         defer { withExtendedLifetime(lock) {} }
         let ledger = try trial == nil ? Ledger(store: RepositoryStorage.ledgerStore(for: location.identity)) : Ledger()
         baseline = try await BaselineRunner(storage: storage)
-            .run(config: config, commit: location.commit, repo: location.root, ledger: ledger)
+            .run(config: config, commit: location.commit, repo: location.root, ledger: ledger, policy: policy)
         if trial == nil { try await ledger.record(baseline) }
     } catch {
         print("Could not run or record the baseline: \(error)")

@@ -15,7 +15,7 @@ struct GH_16Tests {
                         let result = try await ProcessRunner.run(
                             "/bin/echo",
                             ["\(repetition)-\(process)"],
-                            in: FileManager.default.temporaryDirectory
+                            in: FileManager.default.temporaryDirectory, environmentPolicy: .harness
                         )
                         return (process, result)
                     }

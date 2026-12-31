@@ -49,7 +49,7 @@ public struct GitLandingBatch: Sendable {
                 let pick = try await ProcessRunner.run("/usr/bin/env",
                     ["git", "-c", "core.hooksPath=/dev/null", "cherry-pick", "--allow-empty",
                      "--keep-redundant-commits", cleanCommit],
-                    in: directory, environment: environment)
+                    in: directory, environmentPolicy: .harness, environment: environment)
                 guard pick.status == 0 else {
                     let files = try await git(["diff", "--name-only", "--diff-filter=U"], in: directory)
                         .split(separator: "\n").map(String.init)
@@ -73,7 +73,7 @@ public struct GitLandingBatch: Sendable {
         let result = try await ProcessRunner.run("/usr/bin/env", [
             "git", "update-ref", "-m", "agentos: land batch", "refs/heads/\(batch.branch)",
             batch.candidateCommit, batch.baseCommit,
-        ], in: root)
+        ], in: root, environmentPolicy: .harness)
         if result.status == 0 { return .landed }
         let current = try await git(["rev-parse", "refs/heads/\(batch.branch)"], in: root)
         if current != batch.baseCommit { return .branchMoved }
@@ -95,7 +95,8 @@ public struct GitLandingBatch: Sendable {
     }
 
     private func git(_ arguments: [String], in directory: URL, environment: [String: String] = [:]) async throws -> String {
-        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, environment: environment)
+        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory,
+                                                 environmentPolicy: .harness, environment: environment)
         guard result.status == 0 else { throw AgentFailure("git \(arguments.first ?? ""): \(result.output)") }
         return result.output.trimmingCharacters(in: .whitespacesAndNewlines)
     }

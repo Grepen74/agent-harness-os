@@ -57,7 +57,8 @@ public enum WorkingChanges {
         guard FileManager.default.fileExists(atPath: directory.path) else { return "" }
         func git(_ arguments: [String]) async throws -> String {
             let result = try await ProcessRunner.run(
-                "/usr/bin/env", ["git", "--no-optional-locks"] + gitOptions + arguments, in: directory, timeout: .seconds(60))
+                "/usr/bin/env", ["git", "--no-optional-locks"] + gitOptions + arguments, in: directory, timeout: .seconds(60),
+                environmentPolicy: .harness)
             guard result.status == 0 else { throw AgentFailure("git \(arguments.first ?? "") failed: \(result.output.suffix(300))") }
             return result.output
         }

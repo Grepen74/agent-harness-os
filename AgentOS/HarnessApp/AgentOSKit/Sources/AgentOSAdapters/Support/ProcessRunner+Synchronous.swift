@@ -4,7 +4,8 @@ import Foundation
 extension ProcessRunner {
     /// For short synchronous probes; never waits for work on Swift's cooperative executor.
     static func runSynchronously(_ executable: String, _ arguments: [String], in directory: URL,
-                                 timeout: Duration, environment: [String: String] = [:]) throws -> Result {
+                                 timeout: Duration, environmentPolicy: EnvironmentPolicy,
+                                 environment: [String: String] = [:]) throws -> Result {
         let log = FileManager.default.temporaryDirectory.appending(path: "agentos-\(UUID().uuidString).log")
         let fd = open(log.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
@@ -12,7 +13,8 @@ extension ProcessRunner {
             close(fd)
             try? FileManager.default.removeItem(at: log)
         }
-        let pid = try spawn(executable, arguments, in: directory, environment: environment, output: fd)
+        let pid = try spawn(executable, arguments, in: directory, environmentPolicy: environmentPolicy,
+                            environment: environment, output: fd)
         let deadline = ContinuousClock.now + timeout
         var timedOut = false
         var waitError: POSIXError?

@@ -264,6 +264,7 @@ import Testing
 
         private func git(_ arguments: [String], in root: URL) async throws {
             let result = try await ProcessRunner.run("/usr/bin/git", arguments, in: root, timeout: .seconds(60),
+                                                     environmentPolicy: .harness,
                                                      environment: ["GIT_CONFIG_NOSYSTEM": "1",
                                                                    "GIT_CONFIG_GLOBAL": "/dev/null"])
             try #require(result.status == 0, "\(arguments): \(result.output)")

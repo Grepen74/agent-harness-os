@@ -208,7 +208,7 @@ import AgentOSTestSupport
         func run(_ executable: String, _ arguments: [String], in directory: URL) async throws -> ProcessRunner.Result {
             commands.append(Command(executable: executable, arguments: arguments, directory: directory))
             return try await ProcessRunner.run(executable, arguments + ["--build-system", "native"],
-                                               in: directory, timeout: .seconds(300))
+                                               in: directory, timeout: .seconds(300), environmentPolicy: .harness)
         }
 
         func clear() { commands = [] }
@@ -254,7 +254,7 @@ import AgentOSTestSupport
         func proveTheFixtureRunsAllFourSuites() async throws {
             let result = try await withHangGuard("building and validating the four-suite fixture", timeout: .seconds(300)) {
                 try await ProcessRunner.run("/usr/bin/env", ["swift", "test", "--build-system", "native"],
-                                            in: root, timeout: .seconds(300))
+                                            in: root, timeout: .seconds(300), environmentPolicy: .harness)
             }
             try #require(result.status == 0, "\(result.output)")
             try #require(try ranSuites() == Set(suites), "The fixture must observe all four real suites.\n\(result.output)")

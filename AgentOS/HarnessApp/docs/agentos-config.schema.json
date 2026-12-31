@@ -167,6 +167,23 @@
       "description": "Object containing agent policy and context options.",
       "additionalProperties": false,
       "properties": {
+        "environment": {
+          "type": ["object", "null"],
+          "description": "Repository restrictions on the harness environment allowlist.",
+          "additionalProperties": false,
+          "properties": {
+            "allow": {
+              "type": ["array", "null"],
+              "description": "Names or * patterns already covered by the harness allowlist. Entries that would expand it block readiness.",
+              "items": { "type": "string" }
+            },
+            "remove": {
+              "type": ["array", "null"],
+              "description": "Names or * patterns to exclude from both the agent and check allowlists.",
+              "items": { "type": "string" }
+            }
+          }
+        },
         "deny": {
           "type": ["array", "null"],
           "description": "Array of strings naming additional denied tools or commands.",

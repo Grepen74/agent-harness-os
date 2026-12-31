@@ -65,7 +65,8 @@ extension GH_83Tests {
             let repository = directory.appending(path: "repository")
             try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
             let initialized = try await ProcessRunner.run(
-                "/usr/bin/env", ["git", "init", "-q", "-b", "main"], in: repository, timeout: .seconds(15)
+                "/usr/bin/env", ["git", "init", "-q", "-b", "main"], in: repository, timeout: .seconds(15),
+                environmentPolicy: .harness
             )
             try #require(initialized.status == 0, "Could not initialize fixture repository: \(initialized.output)")
             workspace = try RepositoryWorkspace(

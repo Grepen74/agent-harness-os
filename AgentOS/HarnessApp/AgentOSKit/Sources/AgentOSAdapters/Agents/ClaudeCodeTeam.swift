@@ -36,7 +36,7 @@ extension AgentTeam {
             testAuthor: RuntimeTestAuthor(runtime: runtime, configuration: testAuthor),
             implementer: RuntimeImplementer(runtime: runtime, configuration: implementer))
         team.owner = RuntimeOwner(runtime: runtime, configuration: owner)
-        team.reviewer = reviewCommand.map { CommandReviewer(command: $0) as any Reviewer }
+        team.reviewer = reviewCommand.map { CommandReviewer(command: $0, policy: policy) as any Reviewer }
             ?? RuntimeReviewer(runtime: runtime, configuration: reviewer)
         team.diagnoser = RuntimeDiagnoser(runtime: runtime, configuration: diagnoser)
         team.runtime = runtime

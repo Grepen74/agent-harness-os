@@ -39,7 +39,8 @@ struct LedgerForkTests {
             // Only another reference to the closed descriptor can keep the lock, e.g. a child process that was handed
             // its number. Name who has the file open so a failure points at the leak.
             let holders = try await ProcessRunner.run(
-                "/usr/sbin/lsof", ["-F", "pcf", directory.appending(path: "harness.lock").path], in: directory
+                "/usr/sbin/lsof", ["-F", "pcf", directory.appending(path: "harness.lock").path], in: directory,
+                environmentPolicy: .harness
             )
             Issue.record("\(stillBusy)\nOpen by:\n\(holders.output)")
         }

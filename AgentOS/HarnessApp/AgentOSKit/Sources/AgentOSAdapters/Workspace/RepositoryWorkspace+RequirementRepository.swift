@@ -6,7 +6,7 @@ extension RepositoryWorkspace: RequirementBranchRepository {
 
     public func tip(of branch: String) async throws -> String? {
         let result = try await ProcessRunner.run(
-            "/usr/bin/env", ["git", "show-ref", "--verify", "--quiet", "refs/heads/\(branch)"], in: root)
+            "/usr/bin/env", ["git", "show-ref", "--verify", "--quiet", "refs/heads/\(branch)"], in: root, environmentPolicy: .harness)
         if result.status == 1 { return nil }
         guard result.status == 0 else { throw AgentFailure("Could not read \(branch): \(result.output)") }
         return try await git(["rev-parse", "--verify", "refs/heads/\(branch)"], in: root)
@@ -15,7 +15,7 @@ extension RepositoryWorkspace: RequirementBranchRepository {
 
     public func isAncestor(_ ancestor: String, of descendant: String) async throws -> Bool {
         let result = try await ProcessRunner.run(
-            "/usr/bin/env", ["git", "merge-base", "--is-ancestor", ancestor, descendant], in: root)
+            "/usr/bin/env", ["git", "merge-base", "--is-ancestor", ancestor, descendant], in: root, environmentPolicy: .harness)
         guard result.status == 0 || result.status == 1 else {
             throw AgentFailure("Could not inspect ancestry of \(ancestor) and \(descendant): \(result.output)")
         }
@@ -54,7 +54,7 @@ extension RepositoryWorkspace: RequirementBranchRepository {
             let listed = try await ProcessRunner.run(
                 "/usr/bin/env",
                 ["git", "config", "--local", "--no-includes", "--get-regexp", #"^branch\.agentos/.*\.mergeoptions$"#],
-                in: root)
+                in: root, environmentPolicy: .harness)
             // Status 1: no such settings.
             guard listed.status == 0 else {
                 if listed.status == 1 { return }

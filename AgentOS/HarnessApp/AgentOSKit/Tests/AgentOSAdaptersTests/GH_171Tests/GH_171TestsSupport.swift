@@ -70,6 +70,7 @@ extension GH_171Tests {
                     "/bin/sh", [Self.harnessDirectory.appending(path: "scripts/stamp-harness-build.sh").path,
                                 self.repository.path, self.stampFile.path],
                     in: self.directory, log: self.directory.appending(path: "stamp.log"),
+                    environmentPolicy: .harness,
                     environment: ["PATH": self.bin.path + ":/usr/bin:/bin"])
             }
             try #require(result.status == 0, "\(result.output)")

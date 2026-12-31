@@ -8,7 +8,7 @@ import AgentOSTestSupport
         let directory = FileManager.default.temporaryDirectory.appending(path: "gitlocks-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for arguments in [["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "start"]] {
-            let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory)
+            let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, environmentPolicy: .harness)
             #expect(result.status == 0)
         }
         return directory
@@ -26,7 +26,7 @@ import AgentOSTestSupport
         try leaveLock(at: lock)
 
         let result = try await GitLocks.retryingAfterStaleLock {
-            try await ProcessRunner.run("/usr/bin/env", ["git", "reset", "-q", "--hard"], in: directory)
+            try await ProcessRunner.run("/usr/bin/env", ["git", "reset", "-q", "--hard"], in: directory, environmentPolicy: .harness)
         }
 
         #expect(result.status == 0)
@@ -46,7 +46,7 @@ import AgentOSTestSupport
         try await eventually("The holder opening the lock") { GitLocks.isOpen(lock) }
 
         let result = try await GitLocks.retryingAfterStaleLock {
-            try await ProcessRunner.run("/usr/bin/env", ["git", "reset", "-q", "--hard"], in: directory)
+            try await ProcessRunner.run("/usr/bin/env", ["git", "reset", "-q", "--hard"], in: directory, environmentPolicy: .harness)
         }
 
         #expect(result.status != 0)

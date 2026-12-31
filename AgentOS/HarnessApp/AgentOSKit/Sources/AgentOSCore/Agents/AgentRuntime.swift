@@ -2,6 +2,8 @@ import Foundation
 
 public protocol AgentRuntime: Sendable {
     var name: String { get }
+    var environmentSettings: [String] { get }
+    var environmentTokens: [String] { get }
     /// The installed version to record for the session, or nil if it cannot be determined.
     func version(in directory: URL) -> String?
     func run(_ request: AgentRuntimeRequest) async throws -> AgentRuntimeResult
@@ -9,6 +11,8 @@ public protocol AgentRuntime: Sendable {
 
 public extension AgentRuntime {
     var name: String { "unknown" }
+    var environmentSettings: [String] { [] }
+    var environmentTokens: [String] { [] }
     func version(in directory: URL) -> String? { nil }
 }
 

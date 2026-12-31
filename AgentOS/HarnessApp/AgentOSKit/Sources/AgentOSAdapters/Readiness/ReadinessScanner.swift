@@ -133,19 +133,29 @@ public struct ReadinessScanner: Sendable {
             if case .success(let text) = trialConfig.contents { snapshot.contents[RepoConfig.path] = text }
         }
         let config = ReadinessRules.RepoConfigFile(snapshot)
-        if let benchmarkAgent {
-            if let executable = benchmarkAgent.executable {
-                switch benchmarkAgent.runtime {
-                case .claudeCode:
-                    snapshot.claudeCode = await ClaudeCodeRuntime.readinessStatus(executable: executable, in: root)
-                case .copilot:
-                    snapshot.copilotVersion = await CopilotRuntimeVersion.detect(executable: executable, in: root)
-                }
+        var probeConfig = config.config
+        if let benchmarkAgent, var config = probeConfig {
+            var agents = config.agents ?? RepoConfig.Agents()
+            agents.runtime = benchmarkAgent.runtime.rawValue
+            config.agents = agents
+            probeConfig = config
+        }
+        let probePolicy = EffectivePolicy.resolveForLaunches(harness: harness, repo: probeConfig, defaultBranch: branch)
+        let runtime = benchmarkAgent?.runtime.rawValue ?? probePolicy.agentRuntime
+        let executable = if let benchmarkAgent { benchmarkAgent.executable }
+            else if runtime == "claude-code" { ClaudeCodeRuntime.locate() }
+            else { CopilotCLI.locate() }
+        if let executable {
+            if runtime == "claude-code" {
+                let allowlist = probePolicy.agentEnvironment.includingSettings(ClaudeCodeRuntime.environmentSettings)
+                snapshot.claudeCode = await ClaudeCodeRuntime.readinessStatus(executable: executable, in: root, policy: .agent(allowlist))
+            } else {
+                let allowlist = probePolicy.agentEnvironment.includingSettings(CopilotRuntime.environmentSettings)
+                snapshot.copilotVersion = await CopilotRuntimeVersion.detect(executable: executable, in: root,
+                                                                            environmentPolicy: .agent(allowlist))
             }
-        } else if config.config?.agents?.runtime == "claude-code" {
-            snapshot.claudeCode = await ClaudeCodeRuntime.readinessStatus(in: root)
-        } else if let executable = CopilotCLI.locate() {
-            snapshot.copilotVersion = await CopilotRuntimeVersion.detect(executable: executable, in: root)
+        } else if runtime == "claude-code", benchmarkAgent == nil {
+            snapshot.claudeCode = .missing
         }
         let lines = await git(["grep", "-c", "-z", "-I", "", branch, "--"] + RepositorySnapshot.sourcePatterns, in: root, trim: false)
         snapshot.sourceLines = RepositorySnapshot.lineCounts(fromGitGrep: lines ?? "", branch: branch)
@@ -173,7 +183,8 @@ public struct ReadinessScanner: Sendable {
         if mentionsSimulator { snapshot.simulators = await Self.installedSimulators() }
 
         let assessment = ReadinessRules.assess(snapshot, config: config, harness: harness, baseline: baseline,
-                                               benchmark: benchmark, benchmarkRuntime: benchmarkAgent?.runtime)
+                                               benchmark: benchmark, benchmarkRuntime: benchmarkAgent?.runtime,
+                                               environment: ProcessRunner.parentEnvironment)
         if benchmark {
             return ScannedRepository(root: root, identity: location.identity,
                                      scan: ReadinessScan(branch: branch, commit: location.commit, findings: assessment.findings),
@@ -196,7 +207,8 @@ public struct ReadinessScanner: Sendable {
     /// `xcrun simctl list devices available -j`, as runtime name → device names; nil if it can't be read.
     static func installedSimulators() async -> [String: Set<String>]? {
         guard let result = try? await ProcessRunner.run("/usr/bin/xcrun", ["simctl", "list", "devices", "available", "-j"],
-                                                        in: FileManager.default.temporaryDirectory, timeout: .seconds(60)),
+                                                        in: FileManager.default.temporaryDirectory, timeout: .seconds(60),
+                                                        environmentPolicy: .harness),
               result.status == 0 else { return nil }
         return parseSimulators(result.output)
     }
@@ -259,7 +271,8 @@ public struct ReadinessScanner: Sendable {
 
     /// Output of a git command, or nil if it failed.
     private func git(_ arguments: [String], in directory: URL, trim: Bool = true) async -> String? {
-        guard let result = try? await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, timeout: .seconds(60)),
+        guard let result = try? await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, timeout: .seconds(60),
+                                                        environmentPolicy: .harness),
               result.status == 0 else { return nil }
         return trim ? result.output.trimmingCharacters(in: .whitespacesAndNewlines) : result.output
     }

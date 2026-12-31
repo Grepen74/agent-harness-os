@@ -274,7 +274,7 @@ extension RepositoryLease {
         let authentication = GitHubGitAuthentication(account: githubAccount)
         let local: Git = { arguments, environment in
             let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: root,
-                                                     timeout: .seconds(60), environment: environment)
+                                                     timeout: .seconds(60), environmentPolicy: .harness, environment: environment)
             guard result.status == 0 else {
                 let subcommand = arguments.first { !$0.hasPrefix("-") && !$0.contains("=") } ?? ""
                 throw AgentFailure("git \(subcommand) failed: \(result.output.suffix(300))")

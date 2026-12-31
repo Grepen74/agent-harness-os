@@ -51,7 +51,7 @@ extension RepositoryWorkspaceTests {
     }
 
     private func runGit(_ arguments: [String], in directory: URL) async throws {
-        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory)
+        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, environmentPolicy: .harness)
         try #require(result.status == 0, "\(result.output)")
     }
 }

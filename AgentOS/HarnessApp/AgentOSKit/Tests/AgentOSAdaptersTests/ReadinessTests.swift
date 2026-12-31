@@ -312,17 +312,17 @@ struct ReadinessTests {
         let repo = try await makeRepo(["README.md": "# App"])
         for arguments in [["update-ref", "refs/remotes/origin/develop", "HEAD"],
                           ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop"]] {
-            _ = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: repo)
+            _ = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: repo, environmentPolicy: .harness)
         }
         // Not the stale local main, and nothing created in your repo.
         let result = await ReadinessScanner().scan(repo)
         #expect(result.scan.branch == "origin/develop")
         let finding = try #require(result.scan.findings.first { $0.title.hasPrefix("Reads the remote's develop as of your last fetch") })
         #expect(finding.title.contains("last fetched"), "has a fetch date from the reflog: \(finding.title)")
-        let branches = try await ProcessRunner.run("/usr/bin/env", ["git", "branch", "--list", "develop"], in: repo).output
+        let branches = try await ProcessRunner.run("/usr/bin/env", ["git", "branch", "--list", "develop"], in: repo, environmentPolicy: .harness).output
         #expect(branches.isEmpty)
 
-        _ = try await ProcessRunner.run("/usr/bin/env", ["git", "branch", "develop", "origin/develop"], in: repo)
+        _ = try await ProcessRunner.run("/usr/bin/env", ["git", "branch", "develop", "origin/develop"], in: repo, environmentPolicy: .harness)
         let local = await ReadinessScanner().scan(repo)
         #expect(local.scan.branch == "develop")
         #expect(local.identity == result.identity, "same repo either way")
@@ -338,7 +338,7 @@ struct ReadinessTests {
         }
         for arguments in [["init", "-q", "-b", "main"], ["add", "."],
                           ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init"]] {
-            let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: repo)
+            let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: repo, environmentPolicy: .harness)
             try #require(result.status == 0, "\(result.output)")
         }
         return repo

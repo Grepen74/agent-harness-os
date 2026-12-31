@@ -162,11 +162,11 @@ import Testing
         try files.prepareGit(status: " M fixture.swift\n")
         let head = try await ProcessRunner.run(
             files.bin.appending(path: "git").path, ["-C", files.repository.path, "rev-parse", "HEAD"],
-            in: files.directory, log: files.directory.appending(path: "head.log"))
+            in: files.directory, log: files.directory.appending(path: "head.log"), environmentPolicy: .harness)
         #expect(head.status == 0 && head.output == Files.buildCommit + "\n")
         let status = try await ProcessRunner.run(
             files.bin.appending(path: "git").path, ["-C", files.repository.path, "status", "--porcelain"],
-            in: files.directory, log: files.directory.appending(path: "status.log"))
+            in: files.directory, log: files.directory.appending(path: "status.log"), environmentPolicy: .harness)
         #expect(status.status == 0 && status.output == " M fixture.swift\n")
         for path in [RunPath.testAuthor, .implementer, .decomposer, .diagnoser, .preview] {
             let fixture = try RunFixture(path: path)

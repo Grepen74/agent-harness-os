@@ -96,6 +96,16 @@ public struct RepoConfig: Codable, Sendable, Equatable {
     }
 
     public struct Agents: Codable, Sendable, Equatable {
+        public struct Environment: Codable, Sendable, Equatable {
+            public var allow: [String]?
+            public var remove: [String]?
+
+            public init(allow: [String]? = nil, remove: [String]? = nil) {
+                self.allow = allow
+                self.remove = remove
+            }
+        }
+
         /// Runtime identifier requested by the repo; omission uses the harness default.
         public var runtime: String?
         /// Tools denied on top of the harness's list.
@@ -116,10 +126,12 @@ public struct RepoConfig: Codable, Sendable, Equatable {
         /// Seconds an agent may run, per agent (`decomposer`, `testAuthor`, `implementer`, `reviewer`,
         /// `diagnoser`), up to 3600. Defaults: 1200, the diagnoser 600.
         public var timeouts: [String: Int]?
+        public var environment: Environment?
 
         public init(deny: [String]? = nil, models: AgentModels? = nil, efforts: AgentRoleValues<String>? = nil,
                     guesswork: String? = nil, context: [String]? = nil, timeouts: [String: Int]? = nil,
-                    pipeline: String? = nil, guard guardMode: String? = nil, runtime: String? = nil) {
+                    pipeline: String? = nil, guard guardMode: String? = nil, runtime: String? = nil,
+                    environment: Environment? = nil) {
             self.runtime = runtime
             self.deny = deny
             self.models = models
@@ -129,6 +141,7 @@ public struct RepoConfig: Codable, Sendable, Equatable {
             self.guard = guardMode
             self.context = context
             self.timeouts = timeouts
+            self.environment = environment
         }
 
         /// Tracked files selected by the configured repository-relative paths and globs.

@@ -25,7 +25,8 @@ extension RepositoryWorkspace {
     func leafBase(in directory: URL, landingBranch: String) async throws -> String {
         let result = try await ProcessRunner.run(
             "/usr/bin/env",
-            ["git", "reflog", "show", "--format=%H%x09%gs", branch(for: directory.lastPathComponent)], in: root
+            ["git", "reflog", "show", "--format=%H%x09%gs", branch(for: directory.lastPathComponent)],
+            in: root, environmentPolicy: .harness
         )
         guard result.status == 0 else { throw AgentFailure("Could not read the leaf's starting commit: \(result.output)") }
         let origin = result.output.split(separator: "\n").first { line in
@@ -34,7 +35,7 @@ extension RepositoryWorkspace {
         guard let origin else { return landingBranch }
         func contains(_ tip: String) async throws -> Bool {
             let result = try await ProcessRunner.run(
-                "/usr/bin/env", ["git", "merge-base", "--is-ancestor", origin, tip], in: directory
+                "/usr/bin/env", ["git", "merge-base", "--is-ancestor", origin, tip], in: directory, environmentPolicy: .harness
             )
             guard result.status == 0 || result.status == 1 else {
                 throw AgentFailure("Could not inspect the leaf's starting commit: \(result.output)")
@@ -69,7 +70,7 @@ extension RepositoryWorkspace {
         let old = try await git(["rev-parse", "refs/heads/\(branch)"], in: root)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let contains = try await ProcessRunner.run(
-            "/usr/bin/env", ["git", "merge-base", "--is-ancestor", main, old], in: root
+            "/usr/bin/env", ["git", "merge-base", "--is-ancestor", main, old], in: root, environmentPolicy: .harness
         )
         if contains.status == 0 { return .success(old) }
         guard contains.status == 1 else { throw AgentFailure("Could not inspect \(branch): \(contains.output)") }
@@ -80,7 +81,7 @@ extension RepositoryWorkspace {
             let merge = try await ProcessRunner.run("/usr/bin/env", [
                 "git", "-c", "user.name=AgentOS", "-c", "user.email=agentos@agents.agentos.local",
                 "merge", "-q", "--no-edit", "--no-verify", main,
-            ], in: directory)
+            ], in: directory, environmentPolicy: .harness)
             guard merge.status == 0 else {
                 let files = try await git(["diff", "--name-only", "--diff-filter=U"], in: directory)
                     .split(separator: "\n").map(String.init)

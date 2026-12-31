@@ -322,7 +322,7 @@ struct GH_173Tests {
         let captured = try await withHangGuard("GH-173 command-capture fixture") {
             try await ProcessRunner.run(
                 "/bin/echo", ["GH-173 helper works"], in: fixture.directory,
-                log: fixture.directory.appending(path: "echo.log")
+                log: fixture.directory.appending(path: "echo.log"), environmentPolicy: .harness
             )
         }
         #expect(captured.status == 0)

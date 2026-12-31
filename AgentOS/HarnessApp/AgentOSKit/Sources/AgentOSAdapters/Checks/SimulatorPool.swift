@@ -172,7 +172,7 @@ public struct SimctlProvider: SimulatorProvider {
 
     private func xcrun(_ arguments: [String]) async throws -> String {
         let result = try await ProcessRunner.run("/usr/bin/xcrun", arguments, in: FileManager.default.temporaryDirectory,
-                                                 timeout: .seconds(120))
+                                                 timeout: .seconds(120), environmentPolicy: .harness)
         guard result.status == 0 else { throw Failed() }
         return result.output
     }

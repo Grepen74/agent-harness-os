@@ -7,10 +7,14 @@ import Foundation
 public struct SwiftPMCheckRunner: CheckRunner {
     private let runCommand: @Sendable (String, [String], URL, Duration, URL?) async throws -> ProcessRunner.Result
 
-    public init() {
+    public init(swiftExecutable: String = "swift", policy: EffectivePolicy? = nil) {
+        let allowlist = policy?.checkEnvironment ?? .standard
         runCommand = { executable, arguments, directory, timeout, log in
-            try await ProcessRunner.run(executable, arguments, in: directory, timeout: timeout,
-                                        log: log, appendToLog: true)
+            let explicitPath = swiftExecutable.hasPrefix("/")
+            return try await ProcessRunner.run(explicitPath ? swiftExecutable : executable,
+                                               explicitPath ? Array(arguments.dropFirst()) : [swiftExecutable] + arguments.dropFirst(),
+                                               in: directory, timeout: timeout, log: log, appendToLog: true,
+                                               environmentPolicy: .checks(allowlist))
         }
     }
 

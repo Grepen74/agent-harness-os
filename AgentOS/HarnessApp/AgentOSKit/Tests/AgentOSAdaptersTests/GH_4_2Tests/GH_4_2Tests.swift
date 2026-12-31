@@ -300,7 +300,7 @@ private extension GH_4_2Tests {
             let result = try await ProcessRunner.run(
                 "/usr/bin/env",
                 ["git", "merge-base", "--is-ancestor", ancestor, descendant],
-                in: root
+                in: root, environmentPolicy: .harness
             )
             return result.status == 0
         }
@@ -313,7 +313,7 @@ private extension GH_4_2Tests {
 
         @discardableResult
         static func git(_ arguments: [String], in directory: URL) async throws -> String {
-            let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory)
+            let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, environmentPolicy: .harness)
             try #require(result.status == 0, "git \(arguments.joined(separator: " ")): \(result.output)")
             return result.output.trimmingCharacters(in: .whitespacesAndNewlines)
         }

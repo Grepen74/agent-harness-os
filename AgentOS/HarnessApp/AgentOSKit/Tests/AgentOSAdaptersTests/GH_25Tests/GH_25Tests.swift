@@ -171,7 +171,7 @@ struct GH_25Tests {
             try await ProcessRunner.run(
                 "/bin/sh", ["parent.sh"], in: tree.directory,
                 // Cancelling must end it long before the hang guard; timing out leaves time to start the tree.
-                timeout: cancel ? .seconds(600) : .seconds(10)
+                timeout: cancel ? .seconds(600) : .seconds(10), environmentPolicy: .harness
             )
         }
         defer { task.cancel() }
@@ -207,7 +207,7 @@ struct GH_25Tests {
             """.write(to: directory.appending(path: "agent.sh"), atomically: true, encoding: .utf8)
 
         let run = Task {
-            try await ProcessRunner.run("/bin/sh", ["agent.sh"], in: directory, timeout: .seconds(10))
+            try await ProcessRunner.run("/bin/sh", ["agent.sh"], in: directory, timeout: .seconds(10), environmentPolicy: .harness)
         }
         try await Self.eventually { pids.count == 2 }
         let command = try #require(pids.first)
@@ -452,7 +452,7 @@ struct GH_25Tests {
             await probe.enter()
             do {
                 // Longer than the hang guard: only a stop, cancellation or the process ending finishes it.
-                let result = try await ProcessRunner.run("/bin/sh", ["-c", command], in: directory, timeout: .seconds(600))
+                let result = try await ProcessRunner.run("/bin/sh", ["-c", command], in: directory, timeout: .seconds(600), environmentPolicy: .harness)
                 try Task.checkCancellation()
                 guard result.status == 0 else { throw AgentFailure("fixture process ended: \(result.status)") }
                 await probe.leave()

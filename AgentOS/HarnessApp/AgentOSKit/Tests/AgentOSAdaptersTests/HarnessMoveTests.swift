@@ -362,7 +362,7 @@ import Testing
 
         @discardableResult
         static func git(_ arguments: [String], in directory: URL) async throws -> String {
-            let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, timeout: .seconds(60))
+            let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, timeout: .seconds(60), environmentPolicy: .harness)
             guard result.status == 0 else { throw AgentFailure("git \(arguments.first ?? ""): \(result.output)") }
             return result.output
         }

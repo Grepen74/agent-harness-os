@@ -15,10 +15,13 @@ public struct CommandCheckRunner: CheckRunner {
     public let idleTimeout: Duration
     /// Where commands that name a simulator get one of their own; nil runs them as written.
     public let simulators: SimulatorPool?
+    private let checkEnvironment: EnvironmentAllowlist
 
     public init(config: RepoConfig, timeout: Duration = .seconds(1800), idleTimeout: Duration = .seconds(600),
-                simulators: SimulatorPool? = nil) {
+                simulators: SimulatorPool? = nil, policy: EffectivePolicy? = nil) {
         self.config = config
+        checkEnvironment = (policy ?? .resolveForLaunches(harness: HarnessSettings(), repo: config,
+                                                         defaultBranch: nil)).checkEnvironment
         self.timeout = timeout
         self.idleTimeout = idleTimeout
         self.simulators = simulators
@@ -95,11 +98,11 @@ public struct CommandCheckRunner: CheckRunner {
     /// Tracked files with staged or unstaged changes, or nil when the directory isn't the top of a git checkout.
     static func trackedChanges(in directory: URL) async -> Set<String>? {
         guard let prefix = try? await ProcessRunner.run("/usr/bin/env", ["git", "rev-parse", "--show-prefix"],
-                                                        in: directory, timeout: .seconds(60)),
+                                                        in: directory, timeout: .seconds(60), environmentPolicy: .harness),
               prefix.status == 0, prefix.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let status = try? await ProcessRunner.run(
                   "/usr/bin/env", ["git", "status", "--porcelain=v1", "-z", "--untracked-files=no", "--no-renames"],
-                  in: directory, timeout: .seconds(60)),
+                  in: directory, timeout: .seconds(60), environmentPolicy: .harness),
               status.status == 0 else { return nil }
         // Each entry is "XY path": X for the index, Y for the working tree.
         return Set(status.output.split(separator: "\0").filter { $0.count > 3 }.map { String($0.dropFirst(3)) })
@@ -113,7 +116,7 @@ public struct CommandCheckRunner: CheckRunner {
         let files = changed.joined(separator: ", ")
         let restore = try? await ProcessRunner.run(
             "/usr/bin/env", ["git", "restore", "--source=HEAD", "--staged", "--worktree", "--"] + changed.map { ":(literal)" + $0 },
-            in: directory, timeout: .seconds(60))
+            in: directory, timeout: .seconds(60), environmentPolicy: .harness)
         guard let restore, restore.status == 0 else {
             return "Couldn't put back the tracked files the checks changed (\(files)): "
                 + (restore?.output.trimmingCharacters(in: .whitespacesAndNewlines) ?? "git restore didn't run")
@@ -135,10 +138,11 @@ public struct CommandCheckRunner: CheckRunner {
             let step = pending.removeFirst()
             let result: ProcessRunner.Result
             do {
-                let run: @Sendable (String) async throws -> (String, ProcessRunner.Result) = { [timeout, idleTimeout] command in
+                let run: @Sendable (String) async throws -> (String, ProcessRunner.Result) = { command in
                     AgentLog.append("$ \(command)\n", to: live)
                     return (command, try await ProcessRunner.run("/bin/sh", ["-c", command], in: directory,
                                                                  timeout: timeout, log: live, appendToLog: true,
+                                                                 environmentPolicy: .checks(checkEnvironment),
                                                                  idleTimeout: idleTimeout))
                 }
                 let (command, output) = if let simulators {
@@ -210,8 +214,9 @@ public struct BaselineRunner: Sendable {
         }
     }
 
-    public func run(config: RepoConfig, commit: String, repo root: URL, ledger: Ledger) async throws -> Baseline {
-        try await run(commit: commit, repo: root, ledger: ledger, checks: CommandCheckRunner(config: config))
+    public func run(config: RepoConfig, commit: String, repo root: URL, ledger: Ledger,
+                    policy: EffectivePolicy? = nil) async throws -> Baseline {
+        try await run(commit: commit, repo: root, ledger: ledger, checks: CommandCheckRunner(config: config, policy: policy))
     }
 
     public func run(commit: String, repo root: URL, ledger: Ledger, checks: any CheckRunner,
@@ -264,7 +269,8 @@ public struct BaselineRunner: Sendable {
     }
 
     private static func succeed(_ executable: String, _ arguments: [String], in directory: URL) async throws {
-        let result = try await ProcessRunner.run(executable, arguments, in: directory, timeout: .seconds(300))
+        let result = try await ProcessRunner.run(executable, arguments, in: directory, timeout: .seconds(300),
+                                                 environmentPolicy: .harness)
         guard result.status == 0 else {
             throw CommandFailed(description: "\(arguments.joined(separator: " ")): \(result.output.prefix(300))")
         }

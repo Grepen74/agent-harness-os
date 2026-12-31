@@ -317,6 +317,7 @@ extension GH_265Tests {
             let result = try await ProcessRunner.run("/bin/sh",
                 ["-c", #"exec "$@" < "$GH265_STDIN""#, "fixture", command.path] + arguments,
                 in: worktree, timeout: HangGuard.timeout, log: root.appending(path: "hook-output.log"),
+                environmentPolicy: .harness,
                 environment: environment.merging(["GH265_STDIN": stdin.path]) { _, new in new })
             try #require(result.status == 0, "agentos guard failed: \(result.output)")
             return Data(result.output.utf8)

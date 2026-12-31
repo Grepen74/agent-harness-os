@@ -452,7 +452,7 @@ import AgentOSUI
     }
 
     private static func git(_ arguments: [String], in root: URL) async throws {
-        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: root)
+        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: root, environmentPolicy: .harness)
         try #require(result.status == 0, "\(result.output)")
     }
 
