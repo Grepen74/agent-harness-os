@@ -1146,7 +1146,7 @@ harness, so the harness never commits it and agents never edit it (see Safety).
 | With `agents.runtime` set to `claude-code`, the `claude` executable is installed (`brew install --cask claude-code`) | Blocker |
 | With `agents.runtime` set to `claude-code`, Claude Code is signed in (`claude auth login`) | Blocker if known to be signed out |
 | With `agents.runtime` set to `claude-code` and the effective `agents.guard` not `off`, the detected Claude Code version supports `PreToolUse` hooks | Warning: **Agent runs are unguarded** names the version. Update Claude Code to enable the guard; after-run checks still apply |
-| The effective `agents.guard` is `enforce` and the selected runtime supports guard hooks | Warning (`agents.network`): **Shell network rules are not enforced** names the guard mode or the runtime version that lacks hook support. The Policy pane shows the same reason |
+| Shell network rules aren't enforced: the effective `agents.guard` is `warn` or `off`, or the selected runtime version lacks guard hook support | Warning (`agents.network`): **Shell network rules are not enforced** names the cause. The Policy pane shows the same reason |
 | **Tests pass on `main`** at its current commit (the baseline) | Blocker |
 | AGENTS.md or copilot-instructions exist and say how to build and test | Warning |
 | README explains what this is; CONTRIBUTING has a Definition of Done | Warning |
