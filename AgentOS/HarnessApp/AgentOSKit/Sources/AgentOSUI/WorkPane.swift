@@ -234,12 +234,26 @@ struct AttentionList: View {
 
 struct NodeDetail: View {
     @Environment(HarnessViewModel.self) private var model
+    @State private var showsNextSteps = false
     let node: NodeState
 
     var body: some View {
+        let nextSteps = Reconciler.nextSteps(for: node.ticket, in: model.state, allowed: Set(model.signals))
         ScrollView {
             VStack(alignment: .leading, spacing: 6) {
                 Text("\(node.spec.id) · \(node.spec.kind.rawValue)").font(.headline)
+                    .contextMenu {
+                        if !node.awaitingHumanReview && !nextSteps.isEmpty {
+                            Button("Next steps") { showsNextSteps = true }
+                        }
+                    }
+                    .popover(isPresented: $showsNextSteps) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Next steps").font(.caption.bold())
+                            nextStepRows(nextSteps)
+                        }
+                        .padding(12)
+                    }
                 grid
                 if let workflow = model.workflowComparison(for: node) {
                     PinnedWorkflowDetails(comparison: workflow)
@@ -284,8 +298,9 @@ struct NodeDetail: View {
                         .font(.caption)
                     }
                 }
-                if node.awaitingHumanReview {
-                    Text("Review this candidate, then add harness:build to approve it.").font(.caption)
+                if node.awaitingHumanReview && !nextSteps.isEmpty {
+                    Text("Next steps").font(.caption.bold())
+                    nextStepRows(nextSteps)
                 }
                 if !node.evidence.isEmpty {
                     Text("Evidence").font(.caption.bold()).padding(.top, 4)
@@ -307,6 +322,12 @@ struct NodeDetail: View {
                 }
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func nextStepRows(_ steps: [String]) -> some View {
+        ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
+            Text(step).font(.caption).textSelection(.enabled)
         }
     }
 

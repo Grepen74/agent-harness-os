@@ -92,13 +92,18 @@ func comments(_ sim: Simulation, _ key: String, last count: Int = 1) async {
     }
 }
 
+func savedHarnessSettings() -> Data? {
+    UserDefaults.standard.persistentDomain(forName: "com.grepen74.AgentOSHarness")?["harnessSettings"] as? Data
+}
+
 switch command {
 case "mcp":
     guard arguments.count <= 2, arguments.dropFirst().first?.hasPrefix("--") != true else {
         FileHandle.standardError.write(Data("usage: agentos mcp [<repo path>]\n".utf8))
         exit(1)
     }
-    try await MCPServer(repo: repoURL(positional() ?? ".")).serve()
+    let settings = try savedHarnessSettings().map { try JSONDecoder().decode(HarnessSettings.self, from: $0) }
+    try await MCPServer(repo: repoURL(positional() ?? "."), harnessSettings: settings ?? HarnessSettings()).serve()
 
 case "guard":
     try GuardHookCommand.run(Array(arguments.dropFirst()))
@@ -173,10 +178,9 @@ case "tree":
 
 case "scan":
     let result = try await ScanCommand.run(
-        arguments: Array(arguments.dropFirst()), workingDirectory: .currentDirectory(), storageRoot: RepositoryStorage.root
-    ) {
-        UserDefaults.standard.persistentDomain(forName: "com.grepen74.AgentOSHarness")?["harnessSettings"] as? Data
-    }
+        arguments: Array(arguments.dropFirst()), workingDirectory: .currentDirectory(),
+        storageRoot: RepositoryStorage.root, readSavedSettings: savedHarnessSettings
+    )
     print(result.output, terminator: "")
     exit(result.status)
 

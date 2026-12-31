@@ -1,3 +1,4 @@
+import AgentOSCore
 import CoreFoundation
 import Foundation
 
@@ -6,8 +7,8 @@ public struct MCPServer: Sendable {
     private let tools: MCPWorkTools
     private static let protocolVersion = "2024-11-05"
 
-    public init(repo: URL) {
-        tools = MCPWorkTools(repo: repo)
+    public init(repo: URL, harnessSettings: HarnessSettings = HarnessSettings()) {
+        tools = MCPWorkTools(repo: repo, harnessSettings: harnessSettings)
     }
 
     public func serve() async throws {

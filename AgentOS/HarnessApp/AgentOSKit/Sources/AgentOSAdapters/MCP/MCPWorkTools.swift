@@ -3,13 +3,14 @@ import Foundation
 
 struct MCPWorkTools: Sendable {
     let repo: URL
+    let harnessSettings: HarnessSettings
 
     static var definitions: [[String: Any]] {
         let string = ["type": "string"]
         let strings: [String: Any] = ["type": "array", "items": string]
         return [
             definition("list_work", "List requirements and leaves with harness status and attention reasons."),
-            definition("show_ticket", "Read a ticket's title, description, comments and harness status.",
+            definition("show_ticket", "Read a ticket's harness status, run outcomes, evidence and next steps, plus its tracker text.",
                        properties: ["ticket": string], required: ["ticket"]),
             definition("running_now", "List current harness runs from the ledger."),
             definition("create_requirement", "File a requirement without approving work. Filing is not yet available from this server.",
@@ -37,7 +38,7 @@ struct MCPWorkTools: Sendable {
         let store = RepositoryStorage.ledgerStore(for: location.identity)
         switch name {
         case "list_work":
-            let state = try Self.snapshot(store)
+            let state = WorkingState(replaying: try Self.snapshot(store))
             let attention = Dictionary(grouping: state.attentionList, by: { $0.node.id })
             func row(_ node: NodeState, leaves: [WorkRow]? = nil) -> WorkRow {
                 WorkRow(ticket: node.ticket, title: MCPTicketText.block(node.spec.title), phase: node.phase,
@@ -45,40 +46,27 @@ struct MCPWorkTools: Sendable {
                     WorkingState.attentionText(for: $0.node, reason: $0.reason)
                 }, leaves: leaves)
             }
-            return try Self.text(WorkList(requirements: state.roots.map { root in
+            return try MCPToolResult.text(WorkList(requirements: state.roots.map { root in
                 row(root, leaves: state.requirementLeaves(for: root.id).map { row($0) })
             }))
         case "show_ticket":
-            guard let key = arguments["ticket"] as? String, !key.isEmpty else {
-                throw Failure("Provide a nonempty ticket key (see list_work).")
-            }
-            let state = try Self.snapshot(store)
-            let choice = try await Self.tracker(at: location)
+            let key = try MCPReadTools.ticketKey((arguments["ticket"] ?? arguments["key"]) as? String)
+            let records = try Self.snapshot(store)
+            let state = WorkingState(replaying: records)
+            let node = try MCPReadTools.node(for: key, in: state)
+            let config = try await Self.config(at: location)
+            let allowed = EffectivePolicy.resolve(harness: harnessSettings, repo: config,
+                                                  defaultBranch: location.branch).policy.allowedSignals
+            let choice = try await Self.tracker(at: location, config: config?.tracker)
             let ticket = try await Self.ticket(key, from: choice, storage: store.fileURL.deletingLastPathComponent())
-            let node = state.node(forTicket: key)
-            guard let title = ticket?.title ?? node?.spec.title else {
-                throw Failure("Unknown ticket. Use list_work to see tickets in the ledger.")
-            }
-            return try Self.text(TicketDetails(
-                ticket: key, title: MCPTicketText.block(title),
-                description: (ticket?.description ?? state.ticketDescriptions[key]?.body).map(MCPTicketText.block),
-                comments: (ticket?.comments ?? []).map { MCPTicketText.block($0.text) },
-                phase: node?.phase, status: node.map { state.status(of: $0) }))
+            return try MCPToolResult.text(MCPReadTools.detail(of: node, in: state, records: records,
+                                                             allowedSignals: allowed, ticket: ticket))
         case "running_now":
-            let state = try Self.snapshot(store)
-            let now = Date()
-            let nodeRuns = state.running.compactMap { node in node.activeRun.map { run in
-                RunningRun(run: run.run, ticket: node.ticket, role: run.role, since: run.since, now: now)
-            } }
-            let previews = state.runningPreviews.values.map {
-                RunningRun(run: $0.run, ticket: $0.ticket, role: .decomposer, since: $0.since, now: now)
-            }
-            let runs = (nodeRuns + previews).sorted {
-                $0.elapsedSeconds == $1.elapsedSeconds ? $0.run < $1.run : $0.elapsedSeconds > $1.elapsedSeconds
-            }
-            return try Self.text(RunningList(runs: runs))
+            let state = WorkingState(replaying: try Self.snapshot(store))
+            return try MCPToolResult.text(MCPReadTools.running(in: state, now: Date()))
         case "create_requirement":
-            switch try await Self.tracker(at: location) {
+            let config = try await Self.config(at: location)
+            switch try await Self.tracker(at: location, config: config?.tracker) {
             case .local:
                 throw Failure("Create this requirement in the harness app. The app is the sole writer of the local tracker.")
             case .githubIssues:
@@ -89,28 +77,32 @@ struct MCPWorkTools: Sendable {
         }
     }
 
-    private static func snapshot(_ store: FileLedgerStore) throws -> WorkingState {
+    private static func snapshot(_ store: FileLedgerStore) throws -> [RecordedEvent] {
         let records = try store.loadSnapshot()
         let intact = Ledger.intactPrefixCount(of: records)
         guard intact == records.count else {
             throw LedgerError.unreadable("chain broken at record \(intact)")
         }
-        return WorkingState(replaying: records)
+        return records
     }
 
-    private static func tracker(at location: RepositoryLocation) async throws -> TrackerChoice {
-        func git(_ arguments: [String]) async throws -> ProcessRunner.Result {
-            try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: location.root, timeout: .seconds(60))
-        }
-        let listed = try await git(["ls-tree", "--name-only", location.commit, "--", RepoConfig.path])
+    private static func git(_ arguments: [String], at location: RepositoryLocation) async throws -> ProcessRunner.Result {
+        try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: location.root, timeout: .seconds(60))
+    }
+
+    private static func config(at location: RepositoryLocation) async throws -> RepoConfig? {
+        let listed = try await git(["ls-tree", "--name-only", location.commit, "--", RepoConfig.path], at: location)
         guard listed.status == 0 else { throw Failure("Cannot check for \(RepoConfig.path) on the default branch.") }
-        guard !listed.output.isEmpty else { return .local }
-        let file = try await git(["show", "\(location.commit):\(RepoConfig.path)"])
+        guard !listed.output.isEmpty else { return nil }
+        let file = try await git(["show", "\(location.commit):\(RepoConfig.path)"], at: location)
         guard file.status == 0 else { throw Failure("Cannot read \(RepoConfig.path) on the default branch.") }
-        let config = try RepoConfig.parse(file.output).config.tracker
+        return try RepoConfig.parse(file.output).config
+    }
+
+    private static func tracker(at location: RepositoryLocation, config: RepoConfig.Tracker?) async throws -> TrackerChoice {
         let remote: String?
         if config?.type == RepoConfig.Tracker.githubIssues, config?.repo == nil {
-            let result = try await git(["remote", "get-url", "origin"])
+            let result = try await git(["remote", "get-url", "origin"], at: location)
             remote = result.status == 0 ? result.output.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         } else {
             remote = nil
@@ -138,10 +130,6 @@ struct MCPWorkTools: Sendable {
         }
     }
 
-    private static func text(_ payload: some Encodable) throws -> String {
-        String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
-    }
-
     private struct Failure: Error, CustomStringConvertible {
         let description: String
         init(_ description: String) { self.description = description }
@@ -156,30 +144,5 @@ struct MCPWorkTools: Sendable {
         let status: String
         let attentionReasons: [String]
         let leaves: [WorkRow]?
-    }
-
-    private struct TicketDetails: Encodable {
-        let ticket: String
-        let title: String
-        let description: String?
-        let comments: [String]
-        let phase: Phase?
-        let status: String?
-    }
-
-    private struct RunningList: Encodable { let runs: [RunningRun] }
-
-    private struct RunningRun: Encodable {
-        let run: RunID
-        let ticket: String
-        let role: AgentRole
-        let elapsedSeconds: TimeInterval
-
-        init(run: RunID, ticket: String, role: AgentRole, since: Date, now: Date) {
-            self.run = run
-            self.ticket = ticket
-            self.role = role
-            elapsedSeconds = max(0, now.timeIntervalSince(since))
-        }
     }
 }
