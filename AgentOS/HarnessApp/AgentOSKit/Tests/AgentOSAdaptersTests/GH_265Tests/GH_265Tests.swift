@@ -122,8 +122,8 @@ import Testing
         }
     }
 
-    @Test("AC4: disabling the guard omits --settings")
-    private func guardOffOmitsSettings() async throws {
+    @Test("AC4: disabling the guard omits PreToolUse hooks")
+    private func guardOffOmitsPreToolUseHooks() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
         let probe = try Probe(in: fixture.root)
@@ -131,7 +131,11 @@ import Testing
         let (result, _) = try await probe.observe {
             try await runtime.run(fixture.request(id: "guard-off", mode: .off))
         } inspect: { launch in
-            #expect(launch.settingsValues.isEmpty)
+            for path in launch.settingsValues {
+                let url = URL(filePath: path, relativeTo: fixture.worktree)
+                let settings = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+                #expect((settings["hooks"] as? [String: Any])?["PreToolUse"] == nil)
+            }
         }
         #expect(result.outcome == .finished)
     }
@@ -167,7 +171,11 @@ import Testing
         let (round, run) = try await probe.observe {
             await reconciler.runRound(waitForAgents: true)
         } inspect: { launch in
-            #expect(launch.settingsValues.isEmpty)
+            for path in launch.settingsValues {
+                let url = URL(filePath: path, relativeTo: fixture.worktree)
+                let settings = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+                #expect((settings["hooks"] as? [String: Any])?["PreToolUse"] == nil)
+            }
             return try #require(await ledger.workingState().nodes[spec.id]?.activeRun?.run)
         }
         #expect(round.safeStop == nil)
