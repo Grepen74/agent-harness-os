@@ -1,7 +1,7 @@
 /// What a person can do next on a ticket, given where its node is. Every rejected signal ends with this, so a
 /// "❌" always says which signal (if any) applies now, rather than leaving people to guess, e.g. with `harness:retry`.
 extension Reconciler {
-    static func nextSteps(for ticket: String, in state: WorkingState, allowed: Set<HarnessCommand>) -> [String] {
+    public static func nextSteps(for ticket: String, in state: WorkingState, allowed: Set<HarnessCommand>) -> [String] {
         func step(_ command: HarnessCommand?, _ text: String) -> String? {
             guard let command else { return text }
             return allowed.contains(command) ? text : nil

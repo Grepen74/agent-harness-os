@@ -312,14 +312,21 @@ public actor GitHubIssuesTracker: TrackerAdapter, TicketBoard {
 
     public func newTicket(title: String, description: String, acceptanceCriteria: [String], blockedBy: [String],
                           by author: Participant) async -> Ticket? {
-        let body = Self.body(description: description, criteria: acceptanceCriteria, blockedBy: blockedBy, parent: nil,
-                             summary: nil, byHarness: !author.isHuman)
         guard let issue = await attempt("Creating \"\(title)\"", {
-            try await self.send(Issue.self, "POST", "repos/\(self.repo)/issues", ["title": title, "body": body])
+            try await self.createTicket(title: title, description: description, acceptanceCriteria: acceptanceCriteria,
+                                        blockedBy: blockedBy, byHarness: !author.isHuman)
         }) else { return nil }
-        listedAt = nil
         var permissions: [String: CommentWriteAccess] = [:]
         return await ticket(from: issue, permissions: &permissions)
+    }
+
+    func createTicket(title: String, description: String, acceptanceCriteria: [String], blockedBy: [String],
+                      byHarness: Bool) async throws -> Issue {
+        let body = Self.body(description: description, criteria: acceptanceCriteria, blockedBy: blockedBy, parent: nil,
+                             summary: nil, byHarness: byHarness)
+        let issue = try await send(Issue.self, "POST", "repos/\(repo)/issues", ["title": title, "body": body])
+        listedAt = nil
+        return issue
     }
 
     public func edit(_ key: String, title: String, description: String, acceptanceCriteria: [String], blockedBy: [String]) async {
@@ -689,6 +696,7 @@ public actor GitHubIssuesTracker: TrackerAdapter, TicketBoard {
     struct Issue: Decodable, Sendable {
         let id: Int
         let number: Int
+        let htmlUrl: String?
         let title: String
         let body: String?
         let state: String

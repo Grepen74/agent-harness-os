@@ -55,6 +55,9 @@ public struct ClaudeCodeRuntime: AgentRuntime {
 
     public func run(_ request: AgentRuntimeRequest) async throws -> AgentRuntimeResult {
         let deadline = now() + request.timeout
+        let runID = request.runID ?? AgentRunRecording.current?.runID ?? UUID().uuidString
+        var launchEnvironment = environment
+        launchEnvironment[HarnessMCPPolicy.runEnvironmentKey] = runID
         func log(_ message: String) {
             AgentLog.append(message, to: request.log, producedAt: .now, timeZone: .current)
         }
@@ -65,7 +68,7 @@ public struct ClaudeCodeRuntime: AgentRuntime {
             do {
                 let probe = try await ProcessRunner.run(executable, ["--version"], in: request.workingDirectory,
                                                         timeout: versionBudget, deadline: deadline, now: now,
-                                                        environment: environment)
+                                                        environment: launchEnvironment)
                 version = Self.version(from: probe)
                 if version == nil { log("Could not determine the Claude Code version (exit \(probe.status)); recording unknown.") }
             } catch is CancellationError {
@@ -75,10 +78,11 @@ public struct ClaudeCodeRuntime: AgentRuntime {
             }
         }
 
-        let launch = try configureGuard(for: request, version: version)
+        let launch = try configureGuard(for: request, version: version, runID: runID)
         let result: AgentRuntimeResult
         do {
-            result = try await runAgent(request, version: version, deadline: deadline, guardLaunch: launch)
+            result = try await runAgent(request, version: version, deadline: deadline,
+                                        launchEnvironment: launchEnvironment, guardLaunch: launch)
         } catch {
             do { try recordHits(from: launch) }
             catch { AgentLog.append("Could not read Claude Code guard hits: \(error)", to: launch?.run.liveLog) }
@@ -89,7 +93,8 @@ public struct ClaudeCodeRuntime: AgentRuntime {
         return result
     }
 
-    private func configureGuard(for request: AgentRuntimeRequest, version: String?) throws -> ClaudeCodeHookAdapter.Launch? {
+    private func configureGuard(for request: AgentRuntimeRequest, version: String?,
+                                runID: RunID) throws -> ClaudeCodeHookAdapter.Launch? {
         guard request.guardRules.mode != .off else { return nil }
         if let version, Self.lacksPreToolUse(version) {
             let notice = "Agent guard is off: Claude Code \(version) does not support PreToolUse hooks. "
@@ -103,7 +108,8 @@ public struct ClaudeCodeRuntime: AgentRuntime {
             guard FileManager.default.isExecutableFile(atPath: guardCommand.path) else {
                 throw AgentFailure("Agent guard helper is missing or not executable at \(guardCommand.path).")
             }
-            return try ClaudeCodeHookAdapter().configure(storage: guardStorage, command: guardCommand, request: request)
+            return try ClaudeCodeHookAdapter().configure(storage: guardStorage, command: guardCommand,
+                                                         request: request, runID: runID)
         } catch {
             let message = "Claude Code was not started: could not configure the agent guard: \(error) "
                 + "Check the guard helper and storage, then retry with harness:retry."
@@ -119,6 +125,7 @@ public struct ClaudeCodeRuntime: AgentRuntime {
     }
 
     private func runAgent(_ request: AgentRuntimeRequest, version: String?, deadline: ContinuousClock.Instant,
+                          launchEnvironment: [String: String],
                           guardLaunch: ClaudeCodeHookAdapter.Launch?) async throws -> AgentRuntimeResult {
         let liveLog = guardLaunch?.run.liveLog ?? request.log
         func log(_ message: String) {
@@ -128,7 +135,8 @@ public struct ClaudeCodeRuntime: AgentRuntime {
         let effort: ReasoningEffort?
         let effortFallback: String?
         if let requested = request.effort,
-           try await !supports(requested, version: version, in: request.workingDirectory, deadline: deadline) {
+           try await !supports(requested, version: version, in: request.workingDirectory,
+                               deadline: deadline, launchEnvironment: launchEnvironment) {
             effort = nil
             effortFallback = "Claude Code version \(version ?? "unknown") does not support effort '\(requested.rawValue)'; using its default."
             if let effortFallback { log(effortFallback) }
@@ -136,6 +144,18 @@ public struct ClaudeCodeRuntime: AgentRuntime {
             effort = request.effort
             effortFallback = nil
         }
+
+        let mcpConfig: URL?
+        do {
+            mcpConfig = try ClaudeCodeMCPConfig.filtered(in: request.workingDirectory,
+                                                        environment: ProcessRunner.toolEnvironment(adding: launchEnvironment))
+        } catch {
+            let diagnostic = "Claude Code was not started: could not prepare the filtered MCP config. "
+                + "Check remaining disk space and temporary directory permissions, then retry with harness:retry."
+            log(diagnostic)
+            throw WorkspaceProblem(diagnostic)
+        }
+        defer { if let mcpConfig { ClaudeCodeMCPConfig.remove(mcpConfig) } }
 
         var usage = ClaudeCodeOutput.Usage()
         var unavailableModels: [String] = []
@@ -165,10 +185,11 @@ public struct ClaudeCodeRuntime: AgentRuntime {
 
             let process: ProcessRunner.Result
             do {
-                let arguments = Self.arguments(for: request, model: model, effort: effort, guardSettings: guardLaunch?.settings)
+                let arguments = Self.arguments(for: request, model: model, effort: effort,
+                                               guardSettings: guardLaunch?.settings, mcpConfig: mcpConfig)
                 process = try await ProcessRunner.run(executable, arguments, in: request.workingDirectory,
                                                       timeout: remaining, deadline: deadline, now: now, log: liveLog,
-                                                      environment: environment)
+                                                      environment: launchEnvironment)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -208,7 +229,7 @@ public struct ClaudeCodeRuntime: AgentRuntime {
     }
 
     private func supports(_ effort: ReasoningEffort, version: String?, in directory: URL,
-                          deadline: ContinuousClock.Instant) async throws -> Bool {
+                          deadline: ContinuousClock.Instant, launchEnvironment: [String: String]) async throws -> Bool {
         // Claude Code 2.1.72 introduced the print-mode --effort flag.
         guard let version, let numbers = Self.versionNumbers(version),
               !numbers.lexicographicallyPrecedes([2, 1, 72]) else { return false }
@@ -222,7 +243,7 @@ public struct ClaudeCodeRuntime: AgentRuntime {
             do {
                 let help = try await ProcessRunner.run(executable, ["--help"], in: directory,
                                                        timeout: budget, deadline: deadline, now: now,
-                                                       environment: environment)
+                                                       environment: launchEnvironment)
                 return help.status == 0 && help.output.split(whereSeparator: \.isNewline).contains { line in
                     line.trimmingCharacters(in: .whitespaces).hasPrefix("--effort ")
                         && line.split(whereSeparator: { !$0.isLetter }).contains(Substring(effort.rawValue))
@@ -248,7 +269,7 @@ public struct ClaudeCodeRuntime: AgentRuntime {
     }
 
     private static func arguments(for request: AgentRuntimeRequest, model: String?, effort: ReasoningEffort?,
-                                  guardSettings: URL?) -> [String] {
+                                  guardSettings: URL?, mcpConfig: URL?) -> [String] {
         var arguments = ["-p", "--output-format", "stream-json", "--verbose"]
         if let guardSettings { arguments += ["--settings", guardSettings.path] }
         if let model { arguments += ["--model", model] }
@@ -256,6 +277,7 @@ public struct ClaudeCodeRuntime: AgentRuntime {
         for directory in request.extraReadableDirectories { arguments += ["--add-dir", directory.path] }
         let denials = disallowedTools(request)
         if !denials.isEmpty { arguments += ["--disallowedTools"] + denials }
+        if let mcpConfig { arguments += ["--strict-mcp-config", "--mcp-config", mcpConfig.path] }
         return arguments + ["--", request.prompt]
     }
 

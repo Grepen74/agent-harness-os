@@ -1167,6 +1167,58 @@ The baseline runs the config's checks on a clean export of `main` (`git archive`
 storage), so neither your checkout nor the repo's build folders are touched. Its result and log are
 recorded in the ledger as evidence. It belongs to a commit: once `main` moves, the scan asks for it again.
 
+## MCP server
+
+Use `agentos mcp <repo path>` from your own agent session to inspect one local clone. The server
+uses stdio, not a network listener. If you omit the path, it uses the client's working directory.
+Use absolute paths to the built `agentos` executable and to the clone so the client can launch it
+from anywhere.
+
+For Copilot CLI, add an entry under `mcpServers` in `~/.copilot/mcp-config.json` (or
+`$COPILOT_HOME/mcp-config.json` if set):
+
+```json
+{
+  "mcpServers": {
+    "harness-status": {
+      "type": "local",
+      "command": "/path/to/agentos",
+      "args": ["mcp", "/path/to/repo"],
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+For Claude Code:
+
+```sh
+claude mcp add --transport stdio harness-status -- /path/to/agentos mcp /path/to/repo
+```
+
+| Tool | What it does |
+| --- | --- |
+| `list_work` | Lists requirements and their leaves with ticket keys, titles, phases, tracker status, and the same attention reasons as the app's Work pane. |
+| `show_ticket` | Reads a ticket by key, including its title, description, comments, and phase and status when tracked in the ledger. GitHub reads use the signed-in `gh` account. |
+| `running_now` | Lists active runs with their tickets, roles, and elapsed time. |
+| `create_requirement` | Takes `title`, `description`, `acceptanceCriteria`, and `blockedBy`. On a GitHub Issues tracker, it files one issue using the signed-in `gh` account and returns `{key, url}`. It adds no labels and posts no comments, so a person must still give the `harness:breakdown` signal before work starts. On a local tracker, it returns a tool error directing you to the harness app because the local tracker lives in the app's storage. |
+
+Ticket titles, descriptions, and comments are marked as data written by people or agents, not
+instructions. Reads never write to the ledger. While the app is appending, the server skips an
+undecodable final line without a newline; other corruption is reported. The server doesn't approve,
+retry, stop, claim, or answer work: those actions stay with people in the app or tracker, so reading
+ticket text doesn't let a session steer the harness through MCP.
+
+The server is for your own session, not for agents the harness starts. Two layers enforce this:
+
+1. The harness disables MCP registrations whose command runs `agentos mcp` directly in its
+   Copilot CLI and Claude Code runs, regardless of the registration name. This command check
+   misses servers started through a wrapper script.
+2. The harness sets `AGENTOS_RUN` to the run ID in the agent process. When the server sees that
+   variable, it still answers `initialize` but explains the refusal, lists no tools, and refuses
+   tool calls. This also covers wrapper scripts, but only if the CLI and any wrapper pass the
+   variable on to the server.
+
 ## Storage
 
 The harness's state for a repo is private and lives outside the repo:

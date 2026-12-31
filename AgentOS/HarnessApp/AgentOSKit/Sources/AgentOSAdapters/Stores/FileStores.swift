@@ -26,16 +26,43 @@ public struct FileLedgerStore: LedgerStore {
            bytes[offset - 1] != 0x0A, bytes[offset] != 0x0A {
             throw LedgerError.unreadable("line \(start + 1): missing newline after verified storage prefix")
         }
-        let decoder = Hashing.decoder()
-        let records = try bytes.dropFirst(offset).split(separator: 0x0A).enumerated().map { index, line in
-            do { return try decoder.decode(RecordedEvent.self, from: Data(line)) } catch {
-                throw LedgerError.unreadable("line \(start + index + 1): \(error)")
-            }
-        }
+        let records = try Self.decode(bytes.dropFirst(offset), after: start)
         return LedgerStorageRead(
             records: records, startPosition: start,
             checkpoint: LedgerStorageCheckpoint(recordCount: start + records.count, bytes: bytes),
             decodedRecords: records.count)
+    }
+
+    /// A reader can race an append. This does not repair the file or relax verification for writers.
+    public func loadSnapshot() throws -> [RecordedEvent] {
+        let bytes: Data
+        do {
+            bytes = try Data(contentsOf: fileURL)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return []
+        } catch {
+            throw LedgerError.unreadable(String(describing: error))
+        }
+        return try Self.decode(bytes, after: 0, allowPartialTail: true)
+    }
+
+    private static func decode(_ bytes: Data, after start: Int, allowPartialTail: Bool = false) throws -> [RecordedEvent] {
+        guard !bytes.isEmpty else { return [] }
+        let terminated = bytes.last == 0x0A
+        // For snapshots, distinguish an empty record from the separator after the final record.
+        let contents = allowPartialTail && terminated ? bytes.dropLast() : bytes
+        let lines = contents.split(separator: 0x0A, omittingEmptySubsequences: !allowPartialTail)
+        let decoder = Hashing.decoder()
+        return try lines.enumerated().compactMap { index, line in
+            do {
+                return try decoder.decode(RecordedEvent.self, from: line)
+            } catch {
+                if allowPartialTail && !terminated && index == lines.count - 1 {
+                    return nil
+                }
+                throw LedgerError.unreadable("line \(start + index + 1): \(error)")
+            }
+        }
     }
 
     public func append(_ records: [RecordedEvent]) throws {

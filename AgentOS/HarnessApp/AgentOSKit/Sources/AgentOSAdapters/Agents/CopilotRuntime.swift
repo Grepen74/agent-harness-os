@@ -30,6 +30,9 @@ public struct CopilotRuntime: AgentRuntime {
 
     public func run(_ request: AgentRuntimeRequest) async throws -> AgentRuntimeResult {
         let deadline = now() + request.timeout
+        let runID = request.runID ?? AgentRunRecording.current?.runID ?? UUID().uuidString
+        var launchEnvironment = self.launchEnvironment
+        launchEnvironment?[HarnessMCPPolicy.runEnvironmentKey] = runID
         let versionBudget = min(.seconds(10), now().duration(to: deadline))
         let version = if let launchEnvironment {
             if versionBudget > .zero {
@@ -63,7 +66,7 @@ public struct CopilotRuntime: AgentRuntime {
             let run = try await cli.runFallingBack(
                 request.prompt, in: request.workingDirectory, log: request.log, silent: request.silent,
                 agentContext: request.agentContext, includeComments: request.includeComments,
-                guardContext: .init(role: request.guardRules.role, scope: request.guardRules.scope, runID: request.runID),
+                guardContext: .init(role: request.guardRules.role, scope: request.guardRules.scope, runID: runID),
                 execution: &execution)
             unavailableModels = run.unavailableModels
             outcome = .finished

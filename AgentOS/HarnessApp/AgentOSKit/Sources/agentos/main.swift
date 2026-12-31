@@ -11,6 +11,7 @@ let usage = """
     usage: agentos demo [--dir <path>] [--agents scripted|copilot] [--keep]
            agentos tree [--dir <path>]
            agentos verify [--dir <path>]
+           agentos mcp [<repo path>]       serve one repository over MCP stdio
            agentos guard --tool <copilot|claude-code> --run <manifest>
            agentos scan [<repo path>] [--config <file>]
                                            scan the default branch's config, or check a trial file (read-only)
@@ -91,7 +92,21 @@ func comments(_ sim: Simulation, _ key: String, last count: Int = 1) async {
     }
 }
 
+func savedHarnessSettings() -> Data? {
+    UserDefaults.standard.persistentDomain(forName: "com.grepen74.AgentOSHarness")?["harnessSettings"] as? Data
+}
+
 switch command {
+case "mcp":
+    guard arguments.count <= 2, arguments.dropFirst().first?.hasPrefix("--") != true else {
+        FileHandle.standardError.write(Data("usage: agentos mcp [<repo path>]\n".utf8))
+        exit(1)
+    }
+    let server = try MCPServer(repo: repoURL(positional() ?? ".")) {
+        try savedHarnessSettings().map { try JSONDecoder().decode(HarnessSettings.self, from: $0) } ?? HarnessSettings()
+    }
+    try await server.serve()
+
 case "guard":
     try GuardHookCommand.run(Array(arguments.dropFirst()))
 
@@ -165,10 +180,9 @@ case "tree":
 
 case "scan":
     let result = try await ScanCommand.run(
-        arguments: Array(arguments.dropFirst()), workingDirectory: .currentDirectory(), storageRoot: RepositoryStorage.root
-    ) {
-        UserDefaults.standard.persistentDomain(forName: "com.grepen74.AgentOSHarness")?["harnessSettings"] as? Data
-    }
+        arguments: Array(arguments.dropFirst()), workingDirectory: .currentDirectory(),
+        storageRoot: RepositoryStorage.root, readSavedSettings: savedHarnessSettings
+    )
     print(result.output, terminator: "")
     exit(result.status)
 
