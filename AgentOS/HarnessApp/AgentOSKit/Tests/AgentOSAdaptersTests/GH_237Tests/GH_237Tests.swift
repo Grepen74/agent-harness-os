@@ -156,7 +156,7 @@ import Testing
     }
 
     @Test
-    func everyLeafRunRecordsItsPipelineAndTierWithoutChangingUntieredFingerprints() async throws {
+    func everyLeafRunRecordsItsPipelineAndOnlyFingerprintsATierWhenPresent() async throws {
         let policy = Self.assess(harness: .singleOwner,
                                  mapping: #"{"low":"single-owner","high":"relay"}"#).policy.policy
         let fixture = try Fixture(policy: policy)
@@ -184,14 +184,16 @@ import Testing
                 #expect(parts.tier == tier, "\(node) \(role.rawValue) \(run)")
                 let json = Hashing.canonicalJSON(parts)
                 let fields = try #require(JSONSerialization.jsonObject(with: json) as? [String: Any])
-                let previousFingerprint = Hashing.sha256(Hashing.canonicalJSON(LegacyParts(parts)))
+                let untieredJSON = try JSONSerialization.data(
+                    withJSONObject: fields.filter { $0.key != "tier" }, options: [.sortedKeys, .withoutEscapingSlashes])
+                let untieredFingerprint = Hashing.sha256(untieredJSON)
                 if let tier {
                     #expect(fields["tier"] as? String == tier.rawValue)
                     #expect(configuration.fingerprint == Hashing.sha256(json))
-                    #expect(configuration.fingerprint != previousFingerprint)
+                    #expect(configuration.fingerprint != untieredFingerprint)
                 } else {
                     #expect(fields["tier"] == nil, "The key must be absent, not null.")
-                    #expect(configuration.fingerprint == previousFingerprint)
+                    #expect(configuration.fingerprint == untieredFingerprint)
                 }
             }
         }
@@ -306,27 +308,5 @@ import Testing
         }
         #expect(standalone || RenderedUI.shows("\(row.name) \(badge)", in: text),
                 "Missing \(badge) source for \(row.name):\n\(text)")
-    }
-
-    private struct LegacyParts: Encodable {
-        let harnessBuild: HarnessBuild
-        let effectivePolicyJSON: String
-        let role: AgentRole
-        let model: String
-        let effort: String
-        let agentRuntimeName: String
-        let agentRuntimeVersion: String
-        let pipelineVariant: String
-
-        init(_ parts: RunConfigurationParts) {
-            harnessBuild = parts.harnessBuild
-            effectivePolicyJSON = parts.effectivePolicyJSON
-            role = parts.role
-            model = parts.model
-            effort = parts.effort
-            agentRuntimeName = parts.agentRuntimeName
-            agentRuntimeVersion = parts.agentRuntimeVersion
-            pipelineVariant = parts.pipelineVariant
-        }
     }
 }

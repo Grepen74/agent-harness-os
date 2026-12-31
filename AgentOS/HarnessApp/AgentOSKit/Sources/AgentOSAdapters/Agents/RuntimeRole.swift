@@ -10,6 +10,7 @@ public struct AgentRuntimeConfiguration: Sendable {
     public let deniedTools: [String]
     public let protectedPaths: [String]
     public internal(set) var guardMode: AgentGuardMode
+    var networkByRole: [AgentRole: AgentNetworkAccess] = [:]
     public let timeout: Duration
 
     public init(model: String?, effort: ReasoningEffort?, fallbackModels: [String?],
@@ -36,7 +37,8 @@ protocol RuntimeRole {
 extension RuntimeRole {
     func run(_ prompt: String, as role: AgentRole, in directory: URL, log: URL?,
              task: AgentTask? = nil, agentContext: AgentContext = AgentContext(), includeComments: Bool = true,
-             readableDirectories: [URL]? = nil, recordsSettings: Bool = true) async throws -> AgentRuntimeResult {
+             readableDirectories: [URL]? = nil, recordsSettings: Bool = true,
+             networkRole: AgentRole? = nil) async throws -> AgentRuntimeResult {
         let directories = readableDirectories ?? configuration.extraReadableDirectories
         let scope = AgentWriteScope(directory: directory, task: task,
             extraReadableDirectories: directories, protectedPaths: configuration.protectedPaths)
@@ -46,12 +48,15 @@ extension RuntimeRole {
             model = pin.model.hasPrefix("the CLI's default") ? nil : pin.model
             effort = ReasoningEffort(rawValue: pin.effort)
         }
+        let network = configuration.networkByRole[networkRole ?? role] ?? .none
         let result = try await runtime.run(.init(
             prompt: prompt, workingDirectory: directory, extraReadableDirectories: directories,
             model: model, fallbackModels: configuration.fallbackModels, effort: effort,
             fallbackEfforts: configuration.fallbackEfforts, deniedTools: configuration.deniedTools,
             protectedPaths: configuration.protectedPaths,
-            guardRules: .init(mode: configuration.guardMode, role: role, scope: scope), timeout: configuration.timeout,
+            guardRules: .init(mode: configuration.guardMode, role: role, scope: scope,
+                              allowedNetworkHosts: network.hostPatterns),
+            network: network, timeout: configuration.timeout,
             log: log, silent: task == nil, runID: task?.run, agentContext: task?.agentContext ?? agentContext,
             includeComments: includeComments))
         AgentRunRecording.current?.record(runtimeResult: result)

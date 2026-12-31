@@ -53,6 +53,7 @@ public struct CopilotRuntime: AgentRuntime {
         cli.deniedTools = request.deniedTools
         cli.protectedPaths = request.protectedPaths
         cli.extraDirectories = request.extraReadableDirectories
+        cli.network = request.network
         if let guardConfig = cli.agentGuard {
             cli.agentGuard = .init(mode: request.guardRules.mode, storage: guardConfig.storage, command: guardConfig.command)
         }
@@ -63,7 +64,8 @@ public struct CopilotRuntime: AgentRuntime {
             let run = try await cli.runFallingBack(
                 request.prompt, in: request.workingDirectory, log: request.log, silent: request.silent,
                 agentContext: request.agentContext, includeComments: request.includeComments,
-                guardContext: .init(role: request.guardRules.role, scope: request.guardRules.scope, runID: request.runID),
+                guardContext: .init(role: request.guardRules.role, scope: request.guardRules.scope, runID: request.runID,
+                                    allowedNetworkHosts: request.guardRules.allowedNetworkHosts),
                 execution: &execution)
             unavailableModels = run.unavailableModels
             outcome = .finished

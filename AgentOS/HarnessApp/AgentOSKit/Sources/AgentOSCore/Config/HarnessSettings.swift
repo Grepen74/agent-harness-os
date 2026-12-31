@@ -3,6 +3,17 @@ import Foundation
 /// The harness's own settings for every repo on this Mac: the outer limits (doc 04 §8). A repo's config may
 /// choose within them or make them stricter, never looser. Set in the app's Settings window.
 public struct HarnessSettings: Codable, Sendable, Equatable {
+    public struct Agents: Codable, Sendable, Equatable {
+        public var network: [String: AgentNetworkAccess] = [:]
+
+        public init() {}
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            network = try container.decodeIfPresent([String: AgentNetworkAccess].self, forKey: .network) ?? [:]
+        }
+    }
+
     /// Retained for decoding older settings; requirement branches now determine the landing target.
     public var landingBranch = "agentos/main"
     public var maxAttempts = 3
@@ -38,6 +49,7 @@ public struct HarnessSettings: Codable, Sendable, Equatable {
     public var guesswork = Guesswork.assumeAndReport
     public var pipeline = LeafPipeline.relay
     public var agentGuard = AgentGuardMode.enforce
+    public var agents = Agents()
     /// The `gh` account the harness uses for GitHub Issues, when several are logged in (nil: the active one).
     public var githubAccount: String?
 
@@ -50,6 +62,10 @@ public struct HarnessSettings: Codable, Sendable, Equatable {
     public static let agentProvider = "Copilot CLI"
 
     public init() {}
+
+    public func networkAccess(for role: String) -> AgentNetworkAccess {
+        agents.network[role] ?? .none
+    }
 
     /// Settings saved by an older version lack the newer keys; those get their defaults.
     public init(from decoder: any Decoder) throws {
@@ -80,6 +96,7 @@ public struct HarnessSettings: Codable, Sendable, Equatable {
         guesswork = try container.decodeIfPresent(Guesswork.self, forKey: .guesswork) ?? defaults.guesswork
         pipeline = try container.decodeIfPresent(LeafPipeline.self, forKey: .pipeline) ?? defaults.pipeline
         agentGuard = try container.decodeIfPresent(AgentGuardMode.self, forKey: .agentGuard) ?? defaults.agentGuard
+        agents = try container.decodeIfPresent(Agents.self, forKey: .agents) ?? defaults.agents
         githubAccount = try container.decodeIfPresent(String.self, forKey: .githubAccount)
     }
 }
@@ -129,6 +146,7 @@ public struct EffectivePolicy: Sendable, Equatable {
     public var agentModels = AgentModels()
     /// The reasoning effort per agent role.
     public var agentEfforts = AgentEfforts()
+    var agentNetwork: [String: AgentNetworkAccess] = [:]
     /// Seconds each agent may run before it is stopped, per agent ("testAuthor", "reviewer", …).
     public var agentTimeouts = Self.defaultAgentTimeouts
     public static let defaultAgentTimeouts = ["decomposer": 1200, "testAuthor": 1200, "implementer": 1200,
@@ -474,6 +492,7 @@ public struct EffectivePolicy: Sendable, Equatable {
         result.settings.append(EffectiveSetting(name: "Reviewer",
                                                 value: review.reviewer.command ?? review.reviewer.model ?? "CLI default model",
                                                 source: reviewerSource, note: reviewerNote))
+        result.resolveAgentNetwork(repo?.agents?.network ?? [:])
         return result
     }
 

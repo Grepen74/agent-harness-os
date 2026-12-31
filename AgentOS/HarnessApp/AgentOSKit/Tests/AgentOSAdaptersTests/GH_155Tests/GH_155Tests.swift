@@ -222,8 +222,13 @@ struct GH_155Tests {
     }
 
     private static func configurations(in records: [RecordedEvent]) -> [Configuration] {
-        records.compactMap { record in
-            guard case .runConfigurationRecorded(let run, _, let parts) = record.event.kind else {
+        var issued: Set<RunID> = []
+        return records.compactMap { record in
+            if case .jobIssued(let job, _) = record.event.kind {
+                issued.insert(job.run)
+            }
+            guard case .runConfigurationRecorded(let run, _, let parts) = record.event.kind,
+                  !issued.contains(run) else {
                 return nil
             }
             return Configuration(run: run, parts: parts)

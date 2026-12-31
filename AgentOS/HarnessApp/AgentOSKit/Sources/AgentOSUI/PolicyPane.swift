@@ -47,6 +47,9 @@ public struct PolicyPane: View {
                             ForEach(policy.tierPipelineProblems) { FindingRow(finding: $0) }
                         }
                     }
+                    if let network = model.readiness?.findings.first(where: { $0.check == "agents.network" }) {
+                        Section("Agent network") { FindingRow(finding: network) }
+                    }
                     PolicySettingsView(policy: policy)
                 }
                 if let config = model.config {
@@ -200,6 +203,10 @@ private struct PolicySettingsView: View {
                         }
                     }
                 }
+            }
+            if policy.settings.contains(where: { $0.name.hasSuffix(" network") }) {
+                Text("Network settings limit only the agent's own tools. Programs the agent runs, such as a build that resolves packages or a test that opens a socket, are not restricted. Runners are responsible for machine-level egress limits.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
         }
         Section("Repo config override") {

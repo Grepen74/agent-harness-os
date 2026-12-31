@@ -64,7 +64,8 @@ public enum GuardRule {
     }
 
     static func evaluate(role: GuardRole, directory: URL, extras: [URL], protectedPaths: [String],
-                         tests: TestWriteScope, predicted: [String]?, call: AgentToolCall)
+                         tests: TestWriteScope, predicted: [String]?, call: AgentToolCall,
+                         network: (role: AgentRole, access: AgentNetworkAccess)? = nil)
         -> (decision: GuardDecision, target: String?) {
         func mutation(_ call: AgentToolCall) -> (GuardDecision, String?) {
             evaluateMutation(role: role, directory: directory, extras: extras, protectedPaths: protectedPaths,
@@ -75,7 +76,7 @@ public enum GuardRule {
             return (.allow, nil)
         case .shell:
             guard let command = call.command else { return (.allow, nil) }
-            let effects = GuardShellEffects(command)
+            let effects = GuardShellEffects(command, network: network?.access)
             if effects.destructiveGit {
                 return (.deny(rule: "destructive-command",
                               reason: "The harness handles branches and pushing. Only commit your changes in your directory."),
@@ -89,6 +90,12 @@ public enum GuardRule {
                 case .warn: result = ruling
                 case .deny: return ruling
                 }
+            }
+            if let network, let host = effects.disallowedHost {
+                let role = network.role.rawValue
+                return (.deny(rule: "network-host",
+                              reason: "Host \(host) is not allowed for \(role). To allow it, add it to agents.network.\(role) in harness settings."),
+                        host)
             }
             return result
         case .write, .create, .move, .delete:

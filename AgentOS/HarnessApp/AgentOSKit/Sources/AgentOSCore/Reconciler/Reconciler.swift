@@ -47,6 +47,7 @@ public actor Reconciler {
     let agentRuntimeName: String
     let agentRuntimeVersion: String
     let effectivePolicyJSON: String?
+    let networkByRole: [AgentRole: AgentNetworkAccess]
     let benchmarkPerson: String?
     let runBudget: RunBudget?
     public private(set) var team: AgentTeam
@@ -102,6 +103,7 @@ public actor Reconciler {
                 agentRuntimeName: String? = nil,
                 agentRuntimeVersion: String? = nil,
                 effectivePolicyJSON: String? = nil,
+                networkByRole: [AgentRole: AgentNetworkAccess] = [:],
                 benchmarkPerson: String? = nil,
                 aiCreditBudget: Double? = nil,
                 budget: RunBudget? = nil,
@@ -110,6 +112,7 @@ public actor Reconciler {
         self.agentRuntimeName = agentRuntimeName ?? "unknown"
         self.agentRuntimeVersion = agentRuntimeVersion ?? "unknown"
         self.effectivePolicyJSON = effectivePolicyJSON
+        self.networkByRole = networkByRole
         self.benchmarkPerson = benchmarkPerson
         self.runBudget = budget ?? aiCreditBudget.map { RunBudget(amount: $0, unit: .aiCredits) }
         self.beforeStep = beforeStep

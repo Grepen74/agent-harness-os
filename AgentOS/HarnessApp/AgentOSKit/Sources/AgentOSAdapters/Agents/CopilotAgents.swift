@@ -34,6 +34,7 @@ public struct CopilotCLI: Sendable {
     /// Environment used to read Copilot defaults and honor an explicit Copilot home for guarded runs.
     public var environment = ProcessInfo.processInfo.environment
     public var agentGuard: CopilotGuardConfiguration?
+    var network: AgentNetworkAccess = .none
     /// Optional alternative hook attachment arguments, given the run's working directory.
     public var preToolUseLaunchArguments: (@Sendable (URL) -> [String])?
 
@@ -58,9 +59,15 @@ public struct CopilotCLI: Sendable {
     /// `silent`: only the agent's final response, for agents whose answer is parsed. Otherwise the output also
     /// shows each step as it happens, which is what you follow in the live log.
     public func arguments(prompt: String, in directory: URL, silent: Bool = true) -> [String] {
+        arguments(prompt: prompt, in: directory, silent: silent, shellNetworkEnforced: false)
+    }
+
+    private func arguments(prompt: String, in directory: URL, silent: Bool, shellNetworkEnforced: Bool) -> [String] {
         var arguments = ["-p", prompt] + (silent ? ["-s"] : []) + ["--allow-all-tools", "--disable-builtin-mcps", "-C", directory.path]
         for extra in extraDirectories { arguments += ["--add-dir", extra.path] }
-        for pattern in Self.denyPatterns(tools: deniedTools, protectedPaths: protectedPaths) {
+        for host in network.hostPatterns { arguments += ["--allow-url", host] }
+        for pattern in Self.denyPatterns(tools: deniedTools, protectedPaths: protectedPaths,
+                                         shellNetworkEnforced: shellNetworkEnforced) {
             arguments += ["--deny-tool", pattern]
         }
         if let model { arguments += ["--model", model] }
@@ -69,9 +76,12 @@ public struct CopilotCLI: Sendable {
     }
 
     static func defaultSettingsFile(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
-        let home = environment["COPILOT_HOME"].flatMap { $0.isEmpty ? nil : URL(filePath: $0, directoryHint: .isDirectory) }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".copilot", directoryHint: .isDirectory)
-        return home.appending(path: "settings.json")
+        func directory(_ key: String) -> URL? {
+            environment[key].flatMap { $0.isEmpty ? nil : URL(filePath: $0, directoryHint: .isDirectory) }
+        }
+        let home = directory("HOME") ?? FileManager.default.homeDirectoryForCurrentUser
+        let copilotHome = directory("COPILOT_HOME") ?? home.appending(path: ".copilot", directoryHint: .isDirectory)
+        return copilotHome.appending(path: "settings.json")
     }
 
     /// The model and effort a run starts with. What the harness doesn't choose is the CLI's default, which the
@@ -92,11 +102,16 @@ public struct CopilotCLI: Sendable {
 
     /// Copilot permission patterns for the policy's denied tools and protected paths.
     public static func denyPatterns(tools: [String], protectedPaths: [String]) -> [String] {
+        denyPatterns(tools: tools, protectedPaths: protectedPaths, shellNetworkEnforced: false)
+    }
+
+    private static func denyPatterns(tools: [String], protectedPaths: [String], shellNetworkEnforced: Bool) -> [String] {
         var patterns: [String] = []
         for tool in tools {
             switch tool {
             case "network installs":
-                patterns += AgentToolDenials.networkInstallCommands.map { "shell(\($0))" }
+                patterns += AgentToolDenials.networkInstallCommands(shellNetworkEnforced: shellNetworkEnforced)
+                    .map { "shell(\($0))" }
             case let pattern where pattern.contains("("):
                 patterns.append(pattern)
             case "write", "shell":
@@ -209,16 +224,24 @@ public struct CopilotCLI: Sendable {
         let guarded = canAttachHook ? try configureGuard(guardContext, runID: runID, in: directory, log: log) : nil
         let log = guarded?.run.liveLog ?? log
         let logStart = log.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int } ?? 0
-        let arguments = arguments(prompt: prompt, in: directory, silent: silent) + (customArguments ?? guarded?.arguments ?? [])
-        let hookEnvironment = execution.environment ?? (guarded == nil ? [:] : environment.filter { $0.key == "COPILOT_HOME" })
+        let shellNetworkEnforced = customArguments == nil && guarded?.run.mode == .enforce
+        let arguments = arguments(prompt: prompt, in: directory, silent: silent,
+                                  shellNetworkEnforced: shellNetworkEnforced) + (customArguments ?? guarded?.arguments ?? [])
+        let hookEnvironment = execution.environment ?? environment.filter { $0.key == "COPILOT_HOME" }
+        let urlPermissions = try CopilotURLPermissions(environment: hookEnvironment)
+        defer { urlPermissions.cleanUp(log: log) }
         let limit = try timeRemaining(execution)
         let result: ProcessRunner.Result
         do {
             result = try await ProcessRunner.run(executable, arguments, in: directory,
-                                                 timeout: limit, log: log, timeZone: .current, environment: hookEnvironment,
+                                                 timeout: limit, log: log, timeZone: .current, environment: urlPermissions.environment,
                                                  logPreamble: inventory, appendToLog: guarded != nil || execution.runtimeVersion != nil,
                                                  stallWatch: silent ? nil : ProcessRunner.StallWatch(
-                                                    marker: Self.serverErrorMarker, limit: serverErrorStallLimit))
+                                                    marker: Self.serverErrorMarker, limit: serverErrorStallLimit),
+                                                 onSpawn: {
+                                                     AgentRunRecording.current?.record(network: network,
+                                                         shellNetworkEnforced: shellNetworkEnforced)
+                                                 })
         } catch {
             do { try recordGuardHits(guarded) }
             catch { AgentLog.append("Could not read agent guard hits: \(error)", to: log) }

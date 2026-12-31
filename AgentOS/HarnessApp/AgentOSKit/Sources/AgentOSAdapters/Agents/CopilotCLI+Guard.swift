@@ -6,12 +6,15 @@ struct CopilotGuardContext {
     let task: AgentTask?
     let scope: AgentWriteScope?
     let id: RunID?
+    let allowedNetworkHosts: [String]?
 
-    init(role: AgentRole, task: AgentTask? = nil, scope: AgentWriteScope? = nil, runID: RunID? = nil) {
+    init(role: AgentRole, task: AgentTask? = nil, scope: AgentWriteScope? = nil, runID: RunID? = nil,
+         allowedNetworkHosts: [String]? = nil) {
         self.role = role
         self.task = task
         self.scope = scope
         self.id = runID ?? task?.run
+        self.allowedNetworkHosts = allowedNetworkHosts
     }
 }
 
@@ -35,7 +38,8 @@ extension CopilotCLI {
         }
         let scope = context.scope ?? AgentWriteScope(directory: directory, task: context.task,
             extraReadableDirectories: extraDirectories, protectedPaths: protectedPaths)
-        return try CopilotHookAdapter().configure(configuration, id: runID, role: context.role, scope: scope, log: log)
+        return try CopilotHookAdapter().configure(configuration, id: runID, role: context.role, scope: scope, log: log,
+                                                  allowedNetworkHosts: context.allowedNetworkHosts ?? network.hostPatterns)
     }
 
     func recordGuardHits(_ launch: CopilotHookAdapter.Launch?) throws {

@@ -76,6 +76,14 @@ struct SettingsView: View {
                 Text("Off by default. A repo may switch publishing off, never on. Verified requirements wait In review until you merge them into main.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section {
+                AgentNetworkFields(settings: $model.settings)
+            } header: {
+                Text("Agent network access")
+            } footer: {
+                Text("Enter comma-separated hosts (for example, build.example.net or *.example.net) and press Return to save. Leave a field empty for no access. A repo may narrow these lists.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Limits a repo may lower, never raise") {
                 Stepper("Max attempts per leaf: \(model.settings.maxAttempts)", value: $model.settings.maxAttempts, in: 1...10)
                 Stepper("Max reworks per leaf: \(model.settings.maxReworks)", value: $model.settings.maxReworks, in: 1...10)

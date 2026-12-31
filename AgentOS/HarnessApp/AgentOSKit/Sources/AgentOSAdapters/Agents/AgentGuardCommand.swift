@@ -13,23 +13,26 @@ public struct AgentGuardRun: Codable, Sendable {
     public let scope: AgentWriteScope
     public let liveLog: URL
     public let hitRecord: URL
+    public let allowedNetworkHosts: [String]
 
-    public init(id: RunID, role: AgentRole, mode: AgentGuardMode, scope: AgentWriteScope, liveLog: URL, hitRecord: URL) {
+    public init(id: RunID, role: AgentRole, mode: AgentGuardMode, scope: AgentWriteScope, liveLog: URL, hitRecord: URL,
+                allowedNetworkHosts: [String] = []) {
         self.id = id
         self.role = role
         self.mode = mode
         self.scope = scope
         self.liveLog = liveLog
         self.hitRecord = hitRecord
+        self.allowedNetworkHosts = allowedNetworkHosts
     }
 
     static func prepare(in storage: URL, id: RunID, role: AgentRole, mode: AgentGuardMode,
-                        scope: AgentWriteScope, log: URL?) throws -> (run: Self, manifest: URL) {
+                        scope: AgentWriteScope, log: URL?, allowedNetworkHosts: [String]) throws -> (run: Self, manifest: URL) {
         let directory = storage.appending(path: "agent-guards/\(UUID().uuidString)", directoryHint: .isDirectory)
         let manifest = directory.appending(path: "run.json")
         let run = Self(id: id, role: role, mode: mode, scope: scope,
                        liveLog: log ?? directory.appending(path: "live.log"),
-                       hitRecord: directory.appending(path: "hits.jsonl"))
+                       hitRecord: directory.appending(path: "hits.jsonl"), allowedNetworkHosts: allowedNetworkHosts)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         try JSONEncoder().encode(run).write(to: manifest, options: .atomic)
@@ -62,7 +65,8 @@ public enum AgentGuardCommand {
     public static func respond(to input: Data, using adapter: some AgentToolHookAdapter, run: AgentGuardRun) throws -> Data {
         guard run.mode != .off else { return try adapter.reply(denialReason: nil) }
         let call = try adapter.toolCall(from: input)
-        let ruling = AgentGuardRule.evaluate(role: run.role, scope: run.scope, call: call)
+        let ruling = AgentGuardRule.evaluate(role: run.role, scope: run.scope, call: call,
+                                             allowedNetworkHosts: run.allowedNetworkHosts)
         guard ruling.decision != .allow else { return try adapter.reply(denialReason: nil) }
         guard let rule = ruling.rule, let reason = ruling.reason else {
             throw AgentFailure("The agent guard returned a hit without a rule or reason.")

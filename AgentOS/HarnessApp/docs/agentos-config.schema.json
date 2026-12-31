@@ -243,6 +243,25 @@
           "description": "Agent guard mode: off, warn, or enforce. Choose the same or a stricter mode.",
           "enum": ["off", "warn", "enforce", null]
         },
+        "network": {
+          "type": ["object", "null"],
+          "description": "Network access by agent role. Omitted roles inherit the harness setting. Each entry may only narrow that role's harness setting.",
+          "propertyNames": {
+            "enum": ["decomposer", "testAuthor", "implementer", "reviewer", "diagnoser", "owner"]
+          },
+          "additionalProperties": {
+            "oneOf": [
+              { "const": "none" },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "description": "A host without a scheme, port or path. A leading *. matches subdomains but not the domain itself."
+                }
+              }
+            ]
+          }
+        },
         "context": {
           "type": ["array", "null"],
           "description": "Array of repository-relative tracked file paths or globs; only tracked matches are read.",

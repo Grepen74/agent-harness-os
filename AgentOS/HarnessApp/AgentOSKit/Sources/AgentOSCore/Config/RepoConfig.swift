@@ -111,6 +111,7 @@ public struct RepoConfig: Codable, Sendable, Equatable {
         public var pipeline: String?
         /// A repo can select `off`, `warn`, or `enforce`, but cannot loosen the harness mode.
         public var `guard`: String?
+        var network: [String: RepoNetworkValue]?
         /// Tracked repository-relative paths or globs for design documents agents should read.
         public var context: [String]?
         /// Seconds an agent may run, per agent (`decomposer`, `testAuthor`, `implementer`, `reviewer`,

@@ -67,6 +67,9 @@ extension Reconciler {
         }
         var finish = recording.guardHits.map { EventKind.guardHitRecorded(run: run, hit: $0.hit) }
         if let settings = recording.fellBack { finish.append(.agentConfigured(run: run, settings: settings)) }
+        if let configuration = await executedConfigurationEvent(recording, ledger: ledger, run: run) {
+            finish.append(configuration)
+        }
         if let usage = recording.usage { finish.append(agentUsageEvent(usage, run: run)) }
         let outcome: String = switch result {
         case .success: "lesson writer returned"

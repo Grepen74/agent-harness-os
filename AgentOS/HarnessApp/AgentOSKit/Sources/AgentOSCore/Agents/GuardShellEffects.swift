@@ -3,14 +3,15 @@
 struct GuardShellEffects {
     private(set) var destructiveGit = false
     private(set) var mutations: [GuardToolCall] = []
+    private(set) var disallowedHost: String?
 
-    init(_ command: String) {
+    init(_ command: String, network: AgentNetworkAccess? = nil) {
         var words: [String] = []
         var redirect: Token?
         for token in Self.tokens(command) + [.separator] {
             switch token {
             case .separator:
-                inspect(words)
+                inspect(words, network: network)
                 words.removeAll()
                 redirect = nil
             case .output, .otherRedirect:
@@ -28,16 +29,20 @@ struct GuardShellEffects {
         }
     }
 
-    private mutating func inspect(_ words: [String]) {
+    private mutating func inspect(_ words: [String], network: AgentNetworkAccess?) {
         var arguments = words[...]
         while let first = arguments.first,
               first == "command" || first.contains("=") && !first.contains("/") {
             arguments.removeFirst()
         }
         guard let executable = arguments.popFirst()?.split(separator: "/").last else { return }
+        if let network, disallowedHost == nil {
+            disallowedHost = GuardShellNetwork.hosts(executable: executable, arguments: arguments)
+                .first { !network.allows(host: $0) }
+        }
         switch executable {
         case "git":
-            destructiveGit = destructiveGit || Self.isDestructiveGit(arguments)
+            destructiveGit = destructiveGit || Self.isDestructiveGit(Self.gitSubcommand(arguments))
         case "rm", "mv":
             var paths: [String] = []
             var options = true
@@ -59,7 +64,7 @@ struct GuardShellEffects {
         }
     }
 
-    private static func isDestructiveGit(_ arguments: ArraySlice<String>) -> Bool {
+    static func gitSubcommand(_ arguments: ArraySlice<String>) -> ArraySlice<String> {
         var arguments = arguments
         while let option = arguments.first, option.hasPrefix("-") {
             arguments.removeFirst()
@@ -67,6 +72,11 @@ struct GuardShellEffects {
                 _ = arguments.popFirst()
             }
         }
+        return arguments
+    }
+
+    private static func isDestructiveGit(_ arguments: ArraySlice<String>) -> Bool {
+        var arguments = arguments
         switch arguments.popFirst() {
         case "push", "clean", "switch", "worktree", "update-ref", "rebase": return true
         case "reset": return arguments.prefix { $0 != "--" }.contains("--hard")

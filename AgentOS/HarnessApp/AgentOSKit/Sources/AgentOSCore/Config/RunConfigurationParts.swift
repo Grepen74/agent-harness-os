@@ -12,11 +12,14 @@ public struct RunConfigurationParts: Codable, Sendable, Equatable {
     public let pipelineVariant: String
     public let tier: LeafTier?
     public let pinnedWorkflowFingerprint: String?
+    public let network: AgentNetworkAccess?
+    public let shellNetworkEnforced: Bool?
     private var legacyHarnessBuild: String?
 
     public init(harnessBuild: HarnessBuild, effectivePolicyJSON: String, role: AgentRole, model: String,
                 effort: String, agentRuntimeName: String, agentRuntimeVersion: String,
-                pipelineVariant: String, tier: LeafTier? = nil, pinnedWorkflowFingerprint: String? = nil) {
+                pipelineVariant: String, tier: LeafTier? = nil, pinnedWorkflowFingerprint: String? = nil,
+                network: AgentNetworkAccess? = nil, shellNetworkEnforced: Bool? = nil) {
         self.harnessBuild = harnessBuild
         self.effectivePolicyJSON = effectivePolicyJSON
         self.role = role
@@ -27,12 +30,14 @@ public struct RunConfigurationParts: Codable, Sendable, Equatable {
         self.pipelineVariant = pipelineVariant
         self.tier = tier
         self.pinnedWorkflowFingerprint = pinnedWorkflowFingerprint
+        self.network = network
+        self.shellNetworkEnforced = shellNetworkEnforced
     }
 
     private enum CodingKeys: String, CodingKey {
         case harnessBuild, effectivePolicyJSON, role, model, effort
         case agentRuntimeName, agentRuntimeVersion, pipelineVariant, tier
-        case pinnedWorkflowFingerprint
+        case pinnedWorkflowFingerprint, network, shellNetworkEnforced
     }
 
     public init(from decoder: any Decoder) throws {
@@ -56,7 +61,9 @@ public struct RunConfigurationParts: Codable, Sendable, Equatable {
             agentRuntimeVersion: try container.decode(String.self, forKey: .agentRuntimeVersion),
             pipelineVariant: try container.decode(String.self, forKey: .pipelineVariant),
             tier: try container.decodeIfPresent(LeafTier.self, forKey: .tier),
-            pinnedWorkflowFingerprint: try container.decodeIfPresent(String.self, forKey: .pinnedWorkflowFingerprint)
+            pinnedWorkflowFingerprint: try container.decodeIfPresent(String.self, forKey: .pinnedWorkflowFingerprint),
+            network: try container.decodeIfPresent(AgentNetworkAccess.self, forKey: .network),
+            shellNetworkEnforced: try container.decodeIfPresent(Bool.self, forKey: .shellNetworkEnforced)
         )
         legacyHarnessBuild = legacyBuild
     }
@@ -78,6 +85,8 @@ public struct RunConfigurationParts: Codable, Sendable, Equatable {
         try container.encode(pipelineVariant, forKey: .pipelineVariant)
         try container.encodeIfPresent(tier, forKey: .tier)
         try container.encodeIfPresent(pinnedWorkflowFingerprint, forKey: .pinnedWorkflowFingerprint)
+        try container.encodeIfPresent(network, forKey: .network)
+        try container.encodeIfPresent(shellNetworkEnforced, forKey: .shellNetworkEnforced)
     }
 
     public static func == (lhs: Self, rhs: Self) -> Bool {
@@ -87,5 +96,6 @@ public struct RunConfigurationParts: Codable, Sendable, Equatable {
             && lhs.agentRuntimeName == rhs.agentRuntimeName && lhs.agentRuntimeVersion == rhs.agentRuntimeVersion
             && lhs.pipelineVariant == rhs.pipelineVariant && lhs.tier == rhs.tier
             && lhs.pinnedWorkflowFingerprint == rhs.pinnedWorkflowFingerprint
+            && lhs.network == rhs.network && lhs.shellNetworkEnforced == rhs.shellNetworkEnforced
     }
 }
