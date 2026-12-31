@@ -16,11 +16,13 @@ public struct AgentRuntimeGuardRules: Sendable {
     public let mode: AgentGuardMode
     public let role: AgentRole
     public let scope: AgentWriteScope
+    public let allowedNetworkHosts: [String]
 
-    public init(mode: AgentGuardMode, role: AgentRole, scope: AgentWriteScope) {
+    public init(mode: AgentGuardMode, role: AgentRole, scope: AgentWriteScope, allowedNetworkHosts: [String] = []) {
         self.mode = mode
         self.role = role
         self.scope = scope
+        self.allowedNetworkHosts = allowedNetworkHosts
     }
 }
 

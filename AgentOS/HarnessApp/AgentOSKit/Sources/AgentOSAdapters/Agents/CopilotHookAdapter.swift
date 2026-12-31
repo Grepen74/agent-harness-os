@@ -100,9 +100,10 @@ extension CopilotHookAdapter {
     }
 
     func configure(_ configuration: CopilotGuardConfiguration, id: RunID, role: AgentRole, scope: AgentWriteScope,
-                   log: URL?) throws -> Launch {
+                   log: URL?, allowedNetworkHosts: [String]) throws -> Launch {
         let (run, manifest) = try AgentGuardRun.prepare(in: configuration.storage, id: id, role: role,
-                                                       mode: configuration.mode, scope: scope, log: log)
+                                                       mode: configuration.mode, scope: scope, log: log,
+                                                       allowedNetworkHosts: allowedNetworkHosts)
         let plugin = manifest.deletingLastPathComponent().appending(path: "plugin", directoryHint: .isDirectory)
         let hooks = plugin.appending(path: "hooks", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: hooks, withIntermediateDirectories: true)

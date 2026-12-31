@@ -62,7 +62,7 @@ extension ClaudeCodeHookAdapter {
         let rules = request.guardRules
         let (run, manifest) = try AgentGuardRun.prepare(in: storage, id: request.runID ?? UUID().uuidString,
                                                        role: rules.role, mode: rules.mode, scope: rules.scope,
-                                                       log: request.log)
+                                                       log: request.log, allowedNetworkHosts: rules.allowedNetworkHosts)
         let settings = manifest.deletingLastPathComponent().appending(path: "settings.json")
         let hook = ["type": "command",
                     "command": AgentGuardCommand.shellCommand(executable: command, tool: "claude-code", manifest: manifest)]

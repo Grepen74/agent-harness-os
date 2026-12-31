@@ -64,7 +64,8 @@ public struct CopilotRuntime: AgentRuntime {
             let run = try await cli.runFallingBack(
                 request.prompt, in: request.workingDirectory, log: request.log, silent: request.silent,
                 agentContext: request.agentContext, includeComments: request.includeComments,
-                guardContext: .init(role: request.guardRules.role, scope: request.guardRules.scope, runID: request.runID),
+                guardContext: .init(role: request.guardRules.role, scope: request.guardRules.scope, runID: request.runID,
+                                    allowedNetworkHosts: request.guardRules.allowedNetworkHosts),
                 execution: &execution)
             unavailableModels = run.unavailableModels
             outcome = .finished

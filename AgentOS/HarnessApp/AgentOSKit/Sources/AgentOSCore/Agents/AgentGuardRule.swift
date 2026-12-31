@@ -52,20 +52,23 @@ public enum AgentGuardRule {
         public let target: String?
     }
 
-    public static func evaluate(role: AgentRole, scope: AgentWriteScope, call: AgentToolCall) -> Ruling {
+    public static func evaluate(role: AgentRole, scope: AgentWriteScope, call: AgentToolCall,
+                                allowedNetworkHosts: [String] = []) -> Ruling {
         let tests = TestWriteScope(testFolder: scope.testFolder, areas: scope.updatableTestAreas ?? [scope.testArea],
                                    recorded: scope.recordedTestFiles.isEmpty ? nil : Set(scope.recordedTestFiles),
                                    locked: scope.testsLocked, protectedPaths: scope.protectedPaths)
         // A locked owner is acting as the implementer. Copilot reviewers use the verification role.
-        let role: GuardRole = switch role {
+        let writeRole: GuardRole = switch role {
         case .verifier: .reviewer
         case .owner where scope.testsLocked: .agent(.implementer)
         default: .agent(role)
         }
-        let (decision, target) = GuardRule.evaluate(role: role, directory: scope.directory,
+        let networkRole = role == .verifier ? AgentRole.reviewer : role
+        let (decision, target) = GuardRule.evaluate(role: writeRole, directory: scope.directory,
                                                     extras: scope.extraReadableDirectories,
                                                     protectedPaths: scope.protectedPaths, tests: tests,
-                                                    predicted: scope.predictedPaths, call: call)
+                                                    predicted: scope.predictedPaths, call: call,
+                                                    network: (networkRole, .hosts(allowedNetworkHosts)))
         switch decision {
         case .allow: return Ruling(decision: .allow, rule: nil, reason: nil, target: nil)
         case .warn(let rule, let reason): return Ruling(decision: .warn, rule: rule, reason: reason, target: target)
