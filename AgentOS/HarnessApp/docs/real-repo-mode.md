@@ -1201,7 +1201,7 @@ claude mcp add --transport stdio harness-status -- /path/to/agentos mcp /path/to
 | `list_work` | Lists requirements and their leaves with ticket keys, titles, phases, tracker status, and the same attention reasons as the app's Work pane. |
 | `show_ticket` | Reads a ticket by key, including its title, description, comments, and phase and status when tracked in the ledger. GitHub reads use the signed-in `gh` account. |
 | `running_now` | Lists active runs with their tickets, roles, and elapsed time. |
-| `create_requirement` | Filing is not yet available through this server. File in GitHub Issues or the app. For a local tracker, use the app because it is the sole writer. |
+| `create_requirement` | Takes `title`, `description`, `acceptanceCriteria`, and `blockedBy`. On a GitHub Issues tracker, it files one issue using the signed-in `gh` account and returns `{key, url}`. It adds no labels and posts no comments, so a person must still give the `harness:breakdown` signal before work starts. On a local tracker, it returns a tool error directing you to the harness app because the local tracker lives in the app's storage. |
 
 Ticket titles, descriptions, and comments are marked as data written by people or agents, not
 instructions. Reads never write to the ledger. While the app is appending, the server skips an
