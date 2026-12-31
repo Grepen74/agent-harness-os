@@ -94,7 +94,8 @@ public enum LessonsCommand {
             let parts = RunConfigurationParts(
                 harnessBuild: HarnessBuildStamp.current, effectivePolicyJSON: #"{"agentGuard":"enforce"}"#,
                 role: .diagnoser, model: "default", effort: "default", agentRuntimeName: runtime.name,
-                agentRuntimeVersion: runtime.version(in: workspace) ?? "unknown", pipelineVariant: "lessons")
+                agentRuntimeVersion: runtime.version(in: workspace) ?? "unknown", pipelineVariant: "lessons",
+                network: AgentNetworkAccess.none, shellNetworkEnforced: false)
             result = .success(try await Reconciler.runLessonWriter(
                 in: workspace, ledger: ledger, runner: LocalRunner(id: "local"), artifacts: artifacts,
                 configuration: parts

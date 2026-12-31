@@ -244,9 +244,10 @@ Each agent run records its configuration in the ledger alongside its start: the 
 effective policy affecting agent work (without tokens, account names or other secrets), role, model,
 reasoning effort, agent runtime name and version, and the effective pipeline variant (`relay` or
 `single-owner`, `relay` by default). Runs on a leaf, including its reviews and checks, record that
-leaf's pipeline and its recorded tier. If the leaf has no tier, the tier key is omitted and the same
-configuration parts produce the same fingerprint as before. A SHA-256 fingerprint of these parts,
-encoded as canonical JSON with sorted keys, identifies matching configurations.
+leaf's pipeline and its recorded tier. If the leaf has no tier, the tier key is omitted. Agent runs
+also record the role's effective network setting and whether the runtime enforced shell network
+rules. A SHA-256 fingerprint of these parts, encoded as canonical JSON with sorted keys, identifies
+matching configurations. Older records keep their original fingerprints.
 
 The app and `agentos` builds stamp the harness's source commit and mark it **modified** if that working copy has
 uncommitted changes, including untracked files. This is the harness build, not the repository the agent
@@ -1145,6 +1146,7 @@ harness, so the harness never commits it and agents never edit it (see Safety).
 | With `agents.runtime` set to `claude-code`, the `claude` executable is installed (`brew install --cask claude-code`) | Blocker |
 | With `agents.runtime` set to `claude-code`, Claude Code is signed in (`claude auth login`) | Blocker if known to be signed out |
 | With `agents.runtime` set to `claude-code` and the effective `agents.guard` not `off`, the detected Claude Code version supports `PreToolUse` hooks | Warning: **Agent runs are unguarded** names the version. Update Claude Code to enable the guard; after-run checks still apply |
+| The effective `agents.guard` is `enforce` and the selected runtime supports guard hooks | Warning (`agents.network`): **Shell network rules are not enforced** names the guard mode or the runtime version that lacks hook support. The Policy pane shows the same reason |
 | **Tests pass on `main`** at its current commit (the baseline) | Blocker |
 | AGENTS.md or copilot-instructions exist and say how to build and test | Warning |
 | README explains what this is; CONTRIBUTING has a Definition of Done | Warning |
@@ -1600,6 +1602,25 @@ worktrees for it). Three rules bound that:
 Agent processes also get a clean environment and restricted tools (see the workspace's denied tools), and a
 run that changes your refs or git config anyway is escalated. Branch refs and worktree records do live in
 the repo's `.git`. Removing the `agentos/` branches and the harness's storage removes every trace of it.
+
+**Agent network access.** `agents.network` sets each role's access to `none` or a list of allowed
+hosts, such as `["packages.example.com", "*.docs.example.com"]`. Roles with no harness setting default
+to `none`. A repo may narrow a role's access by removing hosts, using more specific hosts within a
+wildcard, or setting `none`; it cannot add access the harness does not allow.
+
+The agent's own URL tool uses the role's allowlist regardless of guard mode. Copilot CLI uses URL
+permissions (`--allow-url` for allowed hosts); Claude Code uses per-run `WebFetch` domain permissions.
+Both deny URLs outside the list. The shell host rules apply only when the guard is in `enforce` mode
+and the runtime supports its hooks. Recognized shell network commands must name only allowed hosts.
+In that mode, the host rule decides `curl` and `wget` instead of the blanket `network installs`
+denial; package installs and `git fetch`/`pull`/`remote` remain denied. With `warn`, the guard logs
+what it would have denied; with `off` or without hook support it does not check shell network hosts.
+In all three cases, `network installs` still blocks `curl` and `wget`. A command must pass every
+applicable rule: any denial wins.
+
+This limits only the agent's own tools, not the programs it runs (for example, a build that resolves
+packages or a test that opens a socket). Machine-level egress limits belong to
+[runners](../../../09-runners-and-clients.md).
 
 The harness never creates or moves your local default branch. With publishing on it fetches only origin's
 default branch each round, without fetching tags or changing your checkout; its own ref updates do not

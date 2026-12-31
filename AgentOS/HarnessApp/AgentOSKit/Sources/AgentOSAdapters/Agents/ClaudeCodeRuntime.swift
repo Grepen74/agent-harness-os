@@ -189,6 +189,7 @@ public struct ClaudeCodeRuntime: AgentRuntime {
         }
 
         let timeoutMessage = "Claude Code timed out after \(request.timeout)."
+        let shellNetworkEnforced = guardRun?.mode == .enforce
         for (index, model) in models.enumerated() {
             try Task.checkCancellation()
             let remaining = now().duration(to: deadline)
@@ -201,10 +202,13 @@ public struct ClaudeCodeRuntime: AgentRuntime {
             let process: ProcessRunner.Result
             do {
                 let arguments = Self.arguments(for: request, model: model, effort: effort, settings: settings,
-                                               sourceArguments: sourceArguments, shellNetworkEnforced: guardRun?.mode == .enforce)
+                                               sourceArguments: sourceArguments, shellNetworkEnforced: shellNetworkEnforced)
                 process = try await ProcessRunner.run(executable, arguments, in: request.workingDirectory,
                                                       timeout: remaining, deadline: deadline, now: now, log: liveLog,
-                                                      environment: environment)
+                                                      environment: environment, onSpawn: {
+                                                          AgentRunRecording.current?.record(network: request.network,
+                                                              shellNetworkEnforced: shellNetworkEnforced)
+                                                      })
             } catch is CancellationError {
                 throw CancellationError()
             } catch {

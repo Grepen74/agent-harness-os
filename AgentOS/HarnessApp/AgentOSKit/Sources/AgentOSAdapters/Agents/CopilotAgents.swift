@@ -237,7 +237,11 @@ public struct CopilotCLI: Sendable {
                                                  timeout: limit, log: log, timeZone: .current, environment: urlPermissions.environment,
                                                  logPreamble: inventory, appendToLog: guarded != nil || execution.runtimeVersion != nil,
                                                  stallWatch: silent ? nil : ProcessRunner.StallWatch(
-                                                    marker: Self.serverErrorMarker, limit: serverErrorStallLimit))
+                                                    marker: Self.serverErrorMarker, limit: serverErrorStallLimit),
+                                                 onSpawn: {
+                                                     AgentRunRecording.current?.record(network: network,
+                                                         shellNetworkEnforced: shellNetworkEnforced)
+                                                 })
         } catch {
             do { try recordGuardHits(guarded) }
             catch { AgentLog.append("Could not read agent guard hits: \(error)", to: log) }

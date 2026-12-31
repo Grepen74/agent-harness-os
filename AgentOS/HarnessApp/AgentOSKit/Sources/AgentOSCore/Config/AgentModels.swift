@@ -75,6 +75,7 @@ public final class AgentRunRecording: @unchecked Sendable {
     private let lock = NSLock()
     private var settings: AgentRunSettings?
     private var execution: (name: String, version: String, settings: AgentRunSettings)?
+    private var networkExecution: (access: AgentNetworkAccess, shellEnforced: Bool)?
     private var totalUsage: RunUsage?
     private var hits: [AgentGuardHit] = []
     private var activities: [String] = []
@@ -122,6 +123,18 @@ public final class AgentRunRecording: @unchecked Sendable {
 
     var executedConfiguration: (name: String, version: String, settings: AgentRunSettings)? {
         lock.withLock { execution }
+    }
+
+    /// Shell rules count as enforced only if they were enforced on every launched attempt.
+    public func record(network: AgentNetworkAccess, shellNetworkEnforced: Bool) {
+        lock.withLock {
+            let previous = networkExecution?.shellEnforced ?? true
+            networkExecution = (network, previous && shellNetworkEnforced)
+        }
+    }
+
+    var executedNetwork: (access: AgentNetworkAccess, shellEnforced: Bool)? {
+        lock.withLock { networkExecution }
     }
 
     /// Incremental usage for this run; an explicit zero is still a report.

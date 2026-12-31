@@ -74,6 +74,10 @@ public enum ReadinessRules {
         if policy.agentRuntime == "claude-code" {
             findings += claudeCodeFindings(repo.claudeCode, guardMode: policy.policy.agentGuard)
         }
+        if let network = shellNetworkFinding(mode: policy.policy.agentGuard,
+                                             unsupportedHooks: findings.first { $0.check == "agents.guard" }) {
+            findings.append(network)
+        }
         findings += agentContext(repo, config.config)
         findings += self.baseline(repo, config.config, baseline)
         findings += simulators(repo, config.config)
@@ -85,6 +89,22 @@ public enum ReadinessRules {
         findings += codeowners(repo)
         findings += checkout(repo)
         return Assessment(findings: findings, config: resolvedConfig, policy: policy, draft: draft)
+    }
+
+    private static func shellNetworkFinding(mode: AgentGuardMode, unsupportedHooks: Finding?) -> Finding? {
+        let detail: String
+        let suggestion: String?
+        switch mode {
+        case .off, .warn:
+            detail = "The agent guard is \(mode.rawValue)."
+            suggestion = "Set agents.guard to enforce to apply shell network rules on a runtime with hook support."
+        case .enforce:
+            guard let unsupportedHooks else { return nil }
+            detail = unsupportedHooks.detail
+            suggestion = unsupportedHooks.suggestion
+        }
+        return Finding(check: "agents.network", severity: .warning, title: "Shell network rules are not enforced",
+                       detail: detail, suggestion: suggestion)
     }
 
     private static func claudeCodeFindings(_ status: RepositorySnapshot.ClaudeCodeStatus?,

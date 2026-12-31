@@ -36,21 +36,33 @@ extension Reconciler {
             model: settings?.model ?? "unknown", effort: settings?.effort ?? "unknown",
             agentRuntimeName: agentRuntimeName, agentRuntimeVersion: agentRuntimeVersion,
             pipelineVariant: pipeline(for: node, using: applied).rawValue, tier: tier,
-            pinnedWorkflowFingerprint: pinnedWorkflowFingerprint)
+            pinnedWorkflowFingerprint: pinnedWorkflowFingerprint,
+            network: role == .verifier ? nil : (networkByRole[role] ?? AgentNetworkAccess.none),
+            shellNetworkEnforced: role == .verifier ? nil : false)
         return [Self.configurationRecorded(run, parts)]
     }
 
     func recordExecutedConfiguration(_ recording: AgentRunRecording, node: NodeID?, run: RunID) async throws {
-        guard let executed = recording.executedConfiguration,
-              let started = await ledger.workingState().runConfigurations[run]?.parts else { return }
+        if let kind = await Self.executedConfigurationEvent(recording, ledger: ledger, run: run) {
+            try await ledger.append([LedgerEvent(node: node, by: .reconciler, kind: kind)])
+        }
+    }
+
+    static func executedConfigurationEvent(_ recording: AgentRunRecording, ledger: Ledger, run: RunID) async -> EventKind? {
+        let executed = recording.executedConfiguration
+        let network = recording.executedNetwork
+        guard executed != nil || network != nil,
+              let started = await ledger.workingState().runConfigurations[run]?.parts else { return nil }
         let parts = RunConfigurationParts(
             harnessBuild: started.harnessBuild, effectivePolicyJSON: started.effectivePolicyJSON, role: started.role,
-            model: executed.settings.model, effort: executed.settings.effort,
-            agentRuntimeName: executed.name, agentRuntimeVersion: executed.version,
+            model: executed?.settings.model ?? started.model, effort: executed?.settings.effort ?? started.effort,
+            agentRuntimeName: executed?.name ?? started.agentRuntimeName,
+            agentRuntimeVersion: executed?.version ?? started.agentRuntimeVersion,
             pipelineVariant: started.pipelineVariant, tier: started.tier,
-            pinnedWorkflowFingerprint: started.pinnedWorkflowFingerprint)
-        guard parts != started else { return }
-        try await ledger.append([LedgerEvent(node: node, by: .reconciler, kind: Self.configurationRecorded(run, parts))])
+            pinnedWorkflowFingerprint: started.pinnedWorkflowFingerprint,
+            network: network?.access ?? started.network,
+            shellNetworkEnforced: network?.shellEnforced ?? started.shellNetworkEnforced)
+        return parts == started ? nil : configurationRecorded(run, parts)
     }
 
     private static func configurationRecorded(_ run: RunID, _ parts: RunConfigurationParts) -> EventKind {

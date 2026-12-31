@@ -47,6 +47,9 @@ public struct PolicyPane: View {
                             ForEach(policy.tierPipelineProblems) { FindingRow(finding: $0) }
                         }
                     }
+                    if let network = model.readiness?.findings.first(where: { $0.check == "agents.network" }) {
+                        Section("Agent network") { FindingRow(finding: network) }
+                    }
                     PolicySettingsView(policy: policy)
                 }
                 if let config = model.config {

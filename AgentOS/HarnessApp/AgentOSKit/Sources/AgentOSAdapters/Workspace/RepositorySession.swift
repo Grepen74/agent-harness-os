@@ -66,6 +66,7 @@ public final class RepositorySession: Sendable {
             agentRuntimeName: runtime?.name,
             agentRuntimeVersion: runtimeVersion,
             effectivePolicyJSON: try RepositoryRunPolicy(policy: policy, config: config).json(),
+            networkByRole: policy.agentNetworkByRole,
             benchmarkPerson: benchmark?.startedBy, budget: benchmark?.budget,
             runner: LocalRunner(id: "local", workspace: workspace, artifacts: artifacts))
     }
