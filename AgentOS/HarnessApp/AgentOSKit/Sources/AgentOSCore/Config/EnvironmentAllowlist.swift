@@ -10,6 +10,18 @@ public struct EnvironmentAllowlist: Sendable, Equatable {
         !excludedTokens.contains(name) && Self.matchesAny(included, name) && !Self.matchesAny(removed, name)
     }
 
+    package var allowedEntries: [String] {
+        Set(included).filter { allows($0) }.sorted()
+    }
+
+    // An exclusion can narrow a wildcard without removing the wildcard itself.
+    package var patternExceptions: [String] {
+        let patterns = allowedEntries.filter { $0.contains("*") }
+        return Set(removed + excludedTokens).filter {
+            $0.contains("*") ? !patterns.isEmpty : Self.matchesAny(patterns, $0)
+        }.sorted()
+    }
+
     package func includingSettings(_ settings: [String]) -> Self {
         var result = self
         result.included += settings
@@ -58,6 +70,19 @@ extension EffectivePolicy {
         let unapprovedTokens = tokens.filter { !EnvironmentAllowlist.matchesAny(allow, $0) }
         agentEnvironment = EnvironmentAllowlist(included: included, removed: removed, excludedTokens: Set(unapprovedTokens))
         checkEnvironment = EnvironmentAllowlist(included: included, removed: removed, excludedTokens: Set(tokens))
+
+        let entries = agentEnvironment.allowedEntries
+        let exceptions = agentEnvironment.patternExceptions
+        var notes: [String] = []
+        if !settings.isEmpty {
+            notes.append("Runtime declares: \(Set(settings).sorted().joined(separator: ", ")).")
+        }
+        if !exceptions.isEmpty {
+            notes.append("Wildcard exclusions: \(exceptions.joined(separator: ", ")).")
+        }
+        self.settings.append(EffectiveSetting(
+            name: "Agent environment", value: entries.isEmpty ? "none" : entries.joined(separator: ", "),
+            source: removed.isEmpty ? .harness : .repo, note: notes.isEmpty ? nil : notes.joined(separator: " ")))
 
         for entry in repo?.allow ?? [] {
             // With only '*' as a wildcard, matching a literal '*' in the entry requires the

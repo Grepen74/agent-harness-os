@@ -47,6 +47,7 @@ public actor Reconciler {
     let agentRuntimeName: String
     let agentRuntimeVersion: String
     let effectivePolicyJSON: String?
+    let agentEnvironmentAllowlist: [String]?
     let benchmarkPerson: String?
     let runBudget: RunBudget?
     public private(set) var team: AgentTeam
@@ -105,11 +106,13 @@ public actor Reconciler {
                 benchmarkPerson: String? = nil,
                 aiCreditBudget: Double? = nil,
                 budget: RunBudget? = nil,
-                runner: (any Runner)? = nil) {
+                runner: (any Runner)? = nil,
+                agentEnvironmentAllowlist: [String]? = nil) {
         self.harnessBuild = harnessBuild ?? HarnessBuild(commit: nil, modified: false)
         self.agentRuntimeName = agentRuntimeName ?? "unknown"
         self.agentRuntimeVersion = agentRuntimeVersion ?? "unknown"
         self.effectivePolicyJSON = effectivePolicyJSON
+        self.agentEnvironmentAllowlist = agentEnvironmentAllowlist
         self.benchmarkPerson = benchmarkPerson
         self.runBudget = budget ?? aiCreditBudget.map { RunBudget(amount: $0, unit: .aiCredits) }
         self.beforeStep = beforeStep

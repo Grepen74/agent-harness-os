@@ -68,7 +68,8 @@ public final class RepositorySession: Sendable {
             agentRuntimeVersion: runtimeVersion,
             effectivePolicyJSON: try RepositoryRunPolicy(policy: policy, config: config).json(),
             benchmarkPerson: benchmark?.startedBy, budget: benchmark?.budget,
-            runner: LocalRunner(id: "local", workspace: workspace, artifacts: artifacts))
+            runner: LocalRunner(id: "local", workspace: workspace, artifacts: artifacts),
+            agentEnvironmentAllowlist: policy.agentEnvironment.allowedEntries)
     }
 
     /// A benchmark's pipeline variant decides the pipeline its entries run with, whatever the settings say.

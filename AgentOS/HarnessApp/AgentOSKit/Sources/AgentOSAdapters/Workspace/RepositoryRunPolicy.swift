@@ -27,6 +27,7 @@ struct RepositoryRunPolicy: Encodable {
     let build: RepoConfig.Build?
     let test: RepoConfig.Test
     let checks: [RepoConfig.NamedCheck]
+    let agentEnvironmentExceptions: [String]?
 
     init(policy: EffectivePolicy, config: RepoConfig) {
         let work = policy.policy
@@ -46,6 +47,8 @@ struct RepositoryRunPolicy: Encodable {
         checks = (config.checks ?? []).map {
             RepoConfig.NamedCheck(name: Self.redact($0.name), command: Self.redact($0.command))
         }
+        let exceptions = policy.agentEnvironment.patternExceptions
+        agentEnvironmentExceptions = exceptions.isEmpty ? nil : exceptions
     }
 
     func json() throws -> String {

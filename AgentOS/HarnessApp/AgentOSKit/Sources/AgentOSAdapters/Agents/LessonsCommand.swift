@@ -8,11 +8,23 @@ public enum LessonsCommand {
                            locateCopilot: @escaping @Sendable () -> String? = { CopilotCLI.locate() }) async
         -> (status: Int32, output: String) {
         await run(arguments: arguments, workingDirectory: workingDirectory, storageRoot: storageRoot,
-                  runtime: CopilotLessonRuntime(locate: locateCopilot))
+                  runtime: CopilotLessonRuntime(locate: locateCopilot),
+                  agentEnvironmentAllowlist: EnvironmentAllowlist.standard
+                    .includingSettings(CopilotRuntime.environmentSettings).allowedEntries)
     }
 
     public static func run(
         arguments: [String], workingDirectory: URL, storageRoot: URL, runtime: any AgentRuntime,
+        decodeSuggestions: (@Sendable (_ output: String, _ groupKeys: [String]) async
+            -> [String: (rule: String, placement: String)])? = nil
+    ) async -> (status: Int32, output: String) {
+        await run(arguments: arguments, workingDirectory: workingDirectory, storageRoot: storageRoot,
+                  runtime: runtime, agentEnvironmentAllowlist: nil, decodeSuggestions: decodeSuggestions)
+    }
+
+    private static func run(
+        arguments: [String], workingDirectory: URL, storageRoot: URL, runtime: any AgentRuntime,
+        agentEnvironmentAllowlist: [String]?,
         decodeSuggestions: (@Sendable (_ output: String, _ groupKeys: [String]) async
             -> [String: (rule: String, placement: String)])? = nil
     ) async -> (status: Int32, output: String) {
@@ -54,6 +66,7 @@ public enum LessonsCommand {
                                                     storageRoot: storageRoot, ledger: ledger,
                                                     artifacts: FileArtifactStore(directory: store.fileURL
                                                         .deletingLastPathComponent().appending(path: "artifacts")),
+                                                    agentEnvironmentAllowlist: agentEnvironmentAllowlist,
                                                     decode: decodeSuggestions)
                 } catch {
                     failure = String(describing: error)
@@ -74,7 +87,7 @@ public enum LessonsCommand {
 
     private static func suggest(
         _ groups: [LessonGroupEvidence], runtime: any AgentRuntime, repo: URL, storageRoot: URL,
-        ledger: Ledger, artifacts: any ArtifactStore,
+        ledger: Ledger, artifacts: any ArtifactStore, agentEnvironmentAllowlist: [String]?,
         decode: (@Sendable (String, [String]) async -> [String: (rule: String, placement: String)])?
     ) async throws -> [String: (rule: String, placement: String)] {
         let files = FileManager.default
@@ -95,7 +108,8 @@ public enum LessonsCommand {
             let parts = RunConfigurationParts(
                 harnessBuild: HarnessBuildStamp.current, effectivePolicyJSON: #"{"agentGuard":"enforce"}"#,
                 role: .diagnoser, model: "default", effort: "default", agentRuntimeName: runtime.name,
-                agentRuntimeVersion: runtime.version(in: workspace) ?? "unknown", pipelineVariant: "lessons")
+                agentRuntimeVersion: runtime.version(in: workspace) ?? "unknown", pipelineVariant: "lessons",
+                agentEnvironmentAllowlist: agentEnvironmentAllowlist)
             result = .success(try await Reconciler.runLessonWriter(
                 in: workspace, ledger: ledger, runner: LocalRunner(id: "local"), artifacts: artifacts,
                 configuration: parts

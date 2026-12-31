@@ -1,0 +1,10 @@
+{
+  "snapshotPaths": [
+    ".agentos-ui-evidence/after-harness.png",
+    ".agentos-ui-evidence/after-repo.png"
+  ],
+  "windowsOpened": true,
+  "windowsClosed": true,
+  "beforeScreenshot": ".agentos-ui-evidence/before-harness.png",
+  "afterScreenshot": ".agentos-ui-evidence/after-harness.png"
+}

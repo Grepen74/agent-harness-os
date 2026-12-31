@@ -36,7 +36,7 @@ extension Reconciler {
             model: settings?.model ?? "unknown", effort: settings?.effort ?? "unknown",
             agentRuntimeName: agentRuntimeName, agentRuntimeVersion: agentRuntimeVersion,
             pipelineVariant: pipeline(for: node, using: applied).rawValue, tier: tier,
-            pinnedWorkflowFingerprint: pinnedWorkflowFingerprint)
+            pinnedWorkflowFingerprint: pinnedWorkflowFingerprint, agentEnvironmentAllowlist: agentEnvironmentAllowlist)
         return [Self.configurationRecorded(run, parts)]
     }
 
@@ -48,7 +48,8 @@ extension Reconciler {
             model: executed.settings.model, effort: executed.settings.effort,
             agentRuntimeName: executed.name, agentRuntimeVersion: executed.version,
             pipelineVariant: started.pipelineVariant, tier: started.tier,
-            pinnedWorkflowFingerprint: started.pinnedWorkflowFingerprint)
+            pinnedWorkflowFingerprint: started.pinnedWorkflowFingerprint,
+            agentEnvironmentAllowlist: started.agentEnvironmentAllowlist)
         guard parts != started else { return }
         try await ledger.append([LedgerEvent(node: node, by: .reconciler, kind: Self.configurationRecorded(run, parts))])
     }
