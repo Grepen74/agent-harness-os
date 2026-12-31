@@ -32,7 +32,8 @@ public struct SimulationWorkspace: Workspace, MainTipRepository {
     public func prepareRequirementBranch(for requirement: NodeIdentity, leaves: [NodeID]) async throws -> String? {
         let branch = "agentos/\(requirement.ticketKey)"
         let exists = try await ProcessRunner.run(
-            "/usr/bin/env", ["git", "show-ref", "--verify", "--quiet", "refs/heads/\(branch)"], in: repoDirectory
+            "/usr/bin/env", ["git", "show-ref", "--verify", "--quiet", "refs/heads/\(branch)"],
+            in: repoDirectory, environmentPolicy: .harness
         )
         guard exists.status == 0 || exists.status == 1 else { throw AgentFailure("Could not inspect \(branch): \(exists.output)") }
         var from: String?
@@ -197,7 +198,7 @@ public struct SimulationWorkspace: Workspace, MainTipRepository {
     /// Replays the branch on top of the latest `main`. On conflict, everything is put back as it was.
     public func rebaseOntoMain(_ directory: URL) async throws -> RebaseResult {
         let branch = try landingBranch(for: directory.lastPathComponent)
-        let result = try await ProcessRunner.run("/usr/bin/env", ["git", "rebase", "-q", branch], in: directory)
+        let result = try await ProcessRunner.run("/usr/bin/env", ["git", "rebase", "-q", branch], in: directory, environmentPolicy: .harness)
         guard result.status != 0 else { return .clean }
         let files = (try? await git(["diff", "--name-only", "--diff-filter=U"], in: directory))?
             .split(separator: "\n").map(String.init) ?? []
@@ -206,7 +207,7 @@ public struct SimulationWorkspace: Workspace, MainTipRepository {
     }
 
     public func abortRebase(_ directory: URL) async throws {
-        _ = try await ProcessRunner.run("/usr/bin/env", ["git", "rebase", "--abort"], in: directory)
+        _ = try await ProcessRunner.run("/usr/bin/env", ["git", "rebase", "--abort"], in: directory, environmentPolicy: .harness)
     }
 
     /// Rework: keep only the branch's first commit (the acceptance tests), drop the implementation, and
@@ -273,7 +274,8 @@ public struct SimulationWorkspace: Workspace, MainTipRepository {
 
     @discardableResult
     private func git(_ arguments: [String], in directory: URL) async throws -> String {
-        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, timeout: .seconds(60))
+        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, timeout: .seconds(60),
+                                                 environmentPolicy: .harness)
         guard result.status == 0 else {
             throw AgentFailure("git \(arguments.first ?? "") failed: \(result.output.suffix(300))")
         }

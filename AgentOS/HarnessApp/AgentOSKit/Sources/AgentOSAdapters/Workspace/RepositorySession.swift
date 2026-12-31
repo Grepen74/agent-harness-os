@@ -59,9 +59,10 @@ public final class RepositorySession: Sendable {
         reconciler = Reconciler(
             ledger: ledger, tracker: self.tracker.adapter, external: NoExternalSystem(), workspace: workspace,
             artifacts: artifacts,
-            checks: checks ?? CommandCheckRunner(config: config, simulators: SimulatorPool(size: policy.maxParallelAgents)),
+            checks: checks ?? CommandCheckRunner(config: config, simulators: SimulatorPool(size: policy.maxParallelAgents),
+                                                 policy: policy),
             team: team, policy: policy.policy, requirementBranches: workspace,
-            acceptanceTestPreflight: SwiftAcceptanceTestPreflight(), publisher: publication, pullRequests: publication,
+            acceptanceTestPreflight: SwiftAcceptanceTestPreflight(policy: policy), publisher: publication, pullRequests: publication,
             harnessBuild: benchmark?.harnessBuild ?? harnessBuild,
             agentRuntimeName: runtime?.name,
             agentRuntimeVersion: runtimeVersion,
@@ -133,7 +134,7 @@ public final class RepositorySession: Sendable {
             return copilotTeam(executable: executable, policy: policy)
         case "claude-code":
             guard let executable = locate("claude") else { return nil }
-            return .claudeCode(ClaudeCodeRuntime(executable: executable, guardStorage: guardStorage), policy: policy)
+            return .claudeCode(ClaudeCodeRuntime(executable: executable, guardStorage: guardStorage, policy: policy), policy: policy)
         default:
             return nil
         }
@@ -141,8 +142,14 @@ public final class RepositorySession: Sendable {
 
     /// Copilot CLI agents restricted by the effective policy: denied tools, protected paths, a model per role.
     public static func copilotTeam(executable: String, policy: EffectivePolicy) -> AgentTeam {
+        let allowlist = policy.agentEnvironment.includingSettings(CopilotRuntime.environmentSettings)
+        func restricted(_ cli: CopilotCLI) -> CopilotCLI {
+            var cli = cli
+            cli.environmentAllowlist = allowlist
+            return cli
+        }
         var team = AgentTeam.copilot(
-            CopilotCLI(executable: executable, deniedTools: policy.deniedTools, protectedPaths: policy.protectedPaths),
+            restricted(CopilotCLI(executable: executable, deniedTools: policy.deniedTools, protectedPaths: policy.protectedPaths)),
             models: policy.agentModels, efforts: policy.agentEfforts, timeouts: policy.agentTimeouts,
             pipeline: policy.policy.pipeline)
         func timeout(_ agent: String) -> Duration {
@@ -151,24 +158,24 @@ public final class RepositorySession: Sendable {
         let selection = policy.policy.review.reviewer
         let reviewerCLI: CopilotCLI?
         if let command = selection.command {
-            team.reviewer = CommandReviewer(command: command)
+            team.reviewer = CommandReviewer(command: command, policy: policy)
             reviewerCLI = nil
         } else {
             var fallbacks = policy.policy.review.reviewerFallbacks
             // With the current CLI default selected, only a pinned model needs this fallback.
             if selection.model == nil, fallbacks.isEmpty { fallbacks = [nil] }
-            let cli = CopilotCLI(
+            let cli = restricted(CopilotCLI(
                 executable: executable, model: selection.model, fallbackModels: fallbacks,
                 timeout: timeout("reviewer"), deniedTools: policy.deniedTools + ["write", "git"],
-                protectedPaths: policy.protectedPaths)
+                protectedPaths: policy.protectedPaths))
             team.reviewer = RuntimeReviewer(cli: cli)
             reviewerCLI = cli
         }
         // Read-only: no file writes and no shell at all, so it can read the worktree it diagnoses but not change
         // it. The CLI's default model.
-        let diagnoser = CopilotCLI(
+        let diagnoser = restricted(CopilotCLI(
             executable: executable, timeout: timeout("diagnoser"), deniedTools: policy.deniedTools + ["write", "shell"],
-            protectedPaths: policy.protectedPaths)
+            protectedPaths: policy.protectedPaths))
         team.diagnoser = RuntimeDiagnoser(cli: diagnoser)
         let agents = team.runSettings
         team.runSettings = { role in

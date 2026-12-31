@@ -1597,9 +1597,18 @@ worktrees for it). Three rules bound that:
 - **Code only arrives through the landing branch, with evidence.** Any other write would skip the checks
   and the ledger.
 
-Agent processes also get a clean environment and restricted tools (see the workspace's denied tools), and a
-run that changes your refs or git config anyway is escalated. Branch refs and worktree records do live in
-the repo's `.git`. Removing the `agentos/` branches and the harness's storage removes every trace of it.
+Agents and checks inherit only allowlisted environment variables. The built-in list is `PATH`, `HOME`,
+`USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `LANG`, `LC_*`, `TERM` and `DEVELOPER_DIR`; it does not include
+`SSH_AUTH_SOCK`. The selected runtime declares its settings variables, such as `COPILOT_HOME` and
+`COPILOT_MODEL` for Copilot or `CLAUDE_CONFIG_DIR` for Claude Code. The harness setting
+`agents.environment.allow` can add names or `*` patterns. The repo config can only narrow the list,
+using `agents.environment.remove`. `PATH` is always kept, with Homebrew and system directories prepended.
+Runtime login token variables never reach checks, even if the harness setting allows them for agents.
+The harness's own Git and GitHub commands keep their separate environment.
+
+Agents also get restricted tools (see the workspace's denied tools), and a run that changes your refs or git
+config is escalated. Branch refs and worktree records do live in the repo's `.git`. Removing the `agentos/`
+branches and the harness's storage removes every trace of it.
 
 The harness never creates or moves your local default branch. With publishing on it fetches only origin's
 default branch each round, without fetching tags or changing your checkout; its own ref updates do not
@@ -1608,9 +1617,9 @@ has no local copy, the scan, baseline and landing read **`origin/<branch>`** as 
 scan shows when that was and suggests `git fetch` or `git branch <branch> origin/<branch>`. The landing
 branch is created with `--no-track`, so no upstream is written to your config.
 
-Denied tools are a speed bump, not a wall: agents run as you, with your SSH agent and `gh` login, so a
-determined agent could still reach the remote by other means. The git state check catches the local
-traces; running agents without your credentials (a sandbox or separate user) is future work.
+Tool restrictions and the environment allowlist are not a sandbox. Agents still run as you and can read
+files you can read, including stored logins. A machine-level sandbox with access only to the files and
+credentials the job needs is the real boundary; see [doc 09, runners](../../../09-runners-and-clients.md).
 
 ## Phases
 

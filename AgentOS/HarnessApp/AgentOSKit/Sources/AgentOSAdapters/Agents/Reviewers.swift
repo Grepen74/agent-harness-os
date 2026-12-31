@@ -233,8 +233,12 @@ public struct RuntimeReviewer: Reviewer, RuntimeRole {
 
 public struct CommandReviewer: Reviewer {
     public let command: String
+    private let environmentAllowlist: EnvironmentAllowlist
 
-    public init(command: String) { self.command = command }
+    public init(command: String, policy: EffectivePolicy) {
+        self.command = command
+        environmentAllowlist = policy.checkEnvironment
+    }
 
     public func review(_ request: ReviewRequest) async throws -> ReviewResult {
         let directory = request.directory.appending(path: ".agentos/scratch/review-\(UUID().uuidString)")
@@ -244,7 +248,7 @@ public struct CommandReviewer: Reviewer {
         try RuntimeReviewer.prompt(for: request).write(to: input, atomically: true, encoding: .utf8)
         let result = try await ProcessRunner.run(
             "/bin/sh", ["-c", "\(command) < \"$1\"", "reviewer", input.path],
-            in: request.directory, timeout: .seconds(1200), log: request.log)
+            in: request.directory, timeout: .seconds(1200), log: request.log, environmentPolicy: .checks(environmentAllowlist))
         guard result.status == 0 else {
             throw AgentFailure("Reviewer command exited with \(result.status): \(result.output.suffix(1000))")
         }

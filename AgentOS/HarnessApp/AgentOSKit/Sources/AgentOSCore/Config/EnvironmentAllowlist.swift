@@ -1,5 +1,6 @@
 public struct EnvironmentAllowlist: Sendable, Equatable {
     static let builtIn = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_*", "TERM", "DEVELOPER_DIR"]
+    package static let standard = Self()
 
     var included = Self.builtIn
     var removed: [String] = []
@@ -9,7 +10,13 @@ public struct EnvironmentAllowlist: Sendable, Equatable {
         !excludedTokens.contains(name) && Self.matchesAny(included, name) && !Self.matchesAny(removed, name)
     }
 
-    static func matchesAny(_ patterns: [String], _ name: String) -> Bool {
+    package func includingSettings(_ settings: [String]) -> Self {
+        var result = self
+        result.included += settings
+        return result
+    }
+
+    package static func matchesAny(_ patterns: [String], _ name: String) -> Bool {
         patterns.contains { matches($0, name) }
     }
 

@@ -32,7 +32,8 @@ public struct CopilotCLI: Sendable {
     /// Where the CLI keeps its own settings, including your default model and effort (`$COPILOT_HOME`, else ~/.copilot).
     public var cliSettings = CopilotCLI.defaultSettingsFile()
     /// Environment used to read Copilot defaults and honor an explicit Copilot home for guarded runs.
-    public var environment = ProcessInfo.processInfo.environment
+    public var environment = ProcessRunner.parentEnvironment
+    var environmentAllowlist = EnvironmentAllowlist.standard.includingSettings(CopilotRuntime.environmentSettings)
     public var agentGuard: CopilotGuardConfiguration?
     /// Optional alternative hook attachment arguments, given the run's working directory.
     public var preToolUseLaunchArguments: (@Sendable (URL) -> [String])?
@@ -68,7 +69,7 @@ public struct CopilotCLI: Sendable {
         return arguments
     }
 
-    static func defaultSettingsFile(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+    static func defaultSettingsFile(_ environment: [String: String] = ProcessRunner.parentEnvironment) -> URL {
         let home = environment["COPILOT_HOME"].flatMap { $0.isEmpty ? nil : URL(filePath: $0, directoryHint: .isDirectory) }
             ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".copilot", directoryHint: .isDirectory)
         return home.appending(path: "settings.json")
@@ -210,12 +211,15 @@ public struct CopilotCLI: Sendable {
         let log = guarded?.run.liveLog ?? log
         let logStart = log.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int } ?? 0
         let arguments = arguments(prompt: prompt, in: directory, silent: silent) + (customArguments ?? guarded?.arguments ?? [])
-        let hookEnvironment = execution.environment ?? (guarded == nil ? [:] : environment.filter { $0.key == "COPILOT_HOME" })
+        let hookEnvironment = execution.environment ?? (guarded == nil ? [:] : environment.filter {
+            $0.key == "COPILOT_HOME" && environmentAllowlist.allows($0.key)
+        })
         let limit = try timeRemaining(execution)
         let result: ProcessRunner.Result
         do {
             result = try await ProcessRunner.run(executable, arguments, in: directory,
-                                                 timeout: limit, log: log, timeZone: .current, environment: hookEnvironment,
+                                                 timeout: limit, log: log, timeZone: .current,
+                                                 environmentPolicy: .agent(environmentAllowlist), environment: hookEnvironment,
                                                  logPreamble: inventory, appendToLog: guarded != nil || execution.runtimeVersion != nil,
                                                  stallWatch: silent ? nil : ProcessRunner.StallWatch(
                                                     marker: Self.serverErrorMarker, limit: serverErrorStallLimit))

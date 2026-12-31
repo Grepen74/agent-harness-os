@@ -192,7 +192,7 @@ public enum HarnessMove {
     static func git(_ arguments: [String], in directory: URL, environment: [String: String] = [:],
                     timeout: Duration = .seconds(600)) async throws -> String {
         let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory,
-                                                 timeout: timeout, environment: environment)
+                                                 timeout: timeout, environmentPolicy: .harness, environment: environment)
         guard result.status == 0 else {
             throw Refused("git \(arguments.prefix(2).joined(separator: " ")) failed: "
                           + result.output.trimmingCharacters(in: .whitespacesAndNewlines).suffix(400))
@@ -359,7 +359,7 @@ public enum HarnessMove {
             _ = try await github.run(["push", "--quiet", "--no-verify", "--force-with-lease=\(ref):\(expected ?? "")",
                                       remote, "\(commit):\(ref)"]) { arguments, environment in
                 let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: root,
-                                                         timeout: .seconds(120), environment: environment)
+                                                         timeout: .seconds(120), environmentPolicy: .harness, environment: environment)
                 guard result.status == 0 else { throw Refused(result.output) }
                 return result.output
             }

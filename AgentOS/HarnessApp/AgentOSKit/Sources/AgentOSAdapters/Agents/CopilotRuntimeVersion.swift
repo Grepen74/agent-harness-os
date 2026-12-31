@@ -1,3 +1,4 @@
+import AgentOSCore
 import Foundation
 
 enum CopilotRuntimeVersion {
@@ -7,11 +8,12 @@ enum CopilotRuntimeVersion {
         return major < 1
     }
 
-    static func detect(executable: String, in directory: URL, environment: [String: String] = [:],
+    static func detect(executable: String, in directory: URL, environmentPolicy: ProcessRunner.EnvironmentPolicy,
+                       environment: [String: String] = [:],
                        timeout: Duration = .seconds(10)) async -> String? {
         do {
             let result = try await ProcessRunner.run(executable, ["--version"], in: directory,
-                                                     timeout: timeout, environment: environment)
+                                                     timeout: timeout, environmentPolicy: environmentPolicy, environment: environment)
             return parse(result)
         } catch {
             NSLog("Could not read the Copilot CLI version; recording unknown: %@", error.localizedDescription)
@@ -19,10 +21,13 @@ enum CopilotRuntimeVersion {
         }
     }
 
-    static func read(executable: String, in directory: URL, environment: [String: String] = [:]) -> String? {
+    static func read(executable: String, in directory: URL,
+                     allowlist: EnvironmentAllowlist = .standard.includingSettings(CopilotRuntime.environmentSettings),
+                     environment: [String: String] = [:]) -> String? {
         do {
             let result = try ProcessRunner.runSynchronously(executable, ["--version"], in: directory,
-                                                           timeout: .seconds(10), environment: environment)
+                                                           timeout: .seconds(10), environmentPolicy: .agent(allowlist),
+                                                           environment: environment)
             return parse(result)
         } catch {
             NSLog("Could not read the Copilot CLI version; recording unknown: %@", error.localizedDescription)

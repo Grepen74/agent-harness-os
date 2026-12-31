@@ -14,7 +14,7 @@ final class LineProcess: @unchecked Sendable {
     private var stopped = false
 
     static func start(_ executable: String, _ arguments: [String], in directory: URL,
-                      environment: [String: String]) throws -> LineProcess {
+                      environmentPolicy: ProcessRunner.EnvironmentPolicy) throws -> LineProcess {
         let stdin = Pipe()
         let stdout = Pipe()
         let errors = FileManager.default.temporaryDirectory.appending(path: "agentos-\(UUID().uuidString).stderr")
@@ -32,11 +32,13 @@ final class LineProcess: @unchecked Sendable {
         try ProcessRunner.checkPOSIX(posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, errors.path,
                                                                       O_WRONLY | O_CREAT | O_TRUNC, 0o600))
         let argv = ([executable] + arguments).map { strdup($0) } + [nil]
+        let environment = ProcessRunner.toolEnvironment(for: environmentPolicy)
         let envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
         defer {
             for pointer in argv + envp { if let pointer { free(pointer) } }
         }
         var pid: pid_t = 0
+        ProcessRunner.observeLaunch?(executable, arguments, environmentPolicy)
         let error = argv.withUnsafeBufferPointer { args in
             envp.withUnsafeBufferPointer { env in
                 posix_spawn(&pid, executable, &actions, &attributes, args.baseAddress!, env.baseAddress!)

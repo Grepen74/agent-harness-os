@@ -28,7 +28,8 @@ public struct CopilotModelDetector: Sendable {
         defer { try? FileManager.default.removeItem(at: directory) }
         let process: LineProcess
         do {
-            process = try LineProcess.start(executable, ["--acp"], in: directory, environment: ProcessRunner.toolEnvironment())
+            process = try LineProcess.start(executable, ["--acp"], in: directory,
+                                            environmentPolicy: .agent(.standard.includingSettings(CopilotRuntime.environmentSettings)))
         } catch {
             throw Failure("Couldn't start the Copilot CLI (\(executable)): \(error.localizedDescription)")
         }

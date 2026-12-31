@@ -203,7 +203,7 @@ public actor CatchUpCoordinator {
         try await workspace.removeCatchUpMergeAids()
         try await addDetachedWorktree(directory)
         _ = try await ProcessRunner.run(
-            "/usr/bin/env", ["git", "merge", "--no-commit", "--no-ff", conflict.mainSHA], in: directory)
+            "/usr/bin/env", ["git", "merge", "--no-commit", "--no-ff", conflict.mainSHA], in: directory, environmentPolicy: .harness)
         let diff = try await git(["diff", "--no-ext-diff"], in: directory)
         try await removeWorktree(directory)
         return diff
@@ -220,7 +220,7 @@ public actor CatchUpCoordinator {
         try await workspace.removeCatchUpMergeAids()
         try await addDetachedWorktree(directory)
         let result = try await ProcessRunner.run(
-            "/usr/bin/env", ["git", "merge", "--no-commit", "--no-ff", conflict.mainSHA], in: directory)
+            "/usr/bin/env", ["git", "merge", "--no-commit", "--no-ff", conflict.mainSHA], in: directory, environmentPolicy: .harness)
         guard result.status != 0 else {
             throw AgentFailure("The recorded catch-up no longer conflicts.")
         }
@@ -363,7 +363,7 @@ public actor CatchUpCoordinator {
     private func isAncestor(_ ancestor: String, of descendant: String) async throws -> Bool {
         let result = try await ProcessRunner.run(
             "/usr/bin/env", ["git", "merge-base", "--is-ancestor", ancestor, descendant],
-            in: workspace.root
+            in: workspace.root, environmentPolicy: .harness
         )
         return result.status == 0
     }
@@ -376,7 +376,7 @@ public actor CatchUpCoordinator {
     private func git(_ arguments: [String], in directory: URL) async throws -> String {
         let result = try await workspace.slowGitLog.timing(arguments, in: directory, relativeTo: workspace.storage) {
             try await GitLocks.retryingAfterStaleLock {
-                try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory)
+                try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, environmentPolicy: .harness)
             }
         }
         guard result.status == 0 else {
@@ -501,7 +501,7 @@ public actor CatchUpCoordinator {
         let result = try await ProcessRunner.run(
             "/bin/sh",
             ["-c", "git show --pretty=format: --no-ext-diff \"$1\" | git patch-id --stable", "patch-id", commit],
-            in: workspace.root
+            in: workspace.root, environmentPolicy: .harness
         )
         guard result.status == 0 else {
             throw AgentFailure("Could not calculate patch ID for \(commit): \(result.output)")

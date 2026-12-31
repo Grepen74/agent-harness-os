@@ -4,10 +4,11 @@ import Foundation
 public enum LessonsCommand {
     public static let usage = "usage: agentos lessons [<repo path>] [--since <date>] [--known <file>] --out <file>"
 
-    public static func run(arguments: [String], workingDirectory: URL, storageRoot: URL) async
+    public static func run(arguments: [String], workingDirectory: URL, storageRoot: URL,
+                           locateCopilot: @escaping @Sendable () -> String? = { CopilotCLI.locate() }) async
         -> (status: Int32, output: String) {
         await run(arguments: arguments, workingDirectory: workingDirectory, storageRoot: storageRoot,
-                  runtime: CopilotLessonRuntime())
+                  runtime: CopilotLessonRuntime(locate: locateCopilot))
     }
 
     public static func run(
@@ -234,8 +235,10 @@ public enum LessonsCommand {
 }
 
 private struct CopilotLessonRuntime: AgentRuntime {
+    let locate: @Sendable () -> String?
+
     func run(_ request: AgentRuntimeRequest) async throws -> AgentRuntimeResult {
-        guard let executable = CopilotCLI.locate() else {
+        guard let executable = locate() else {
             throw AgentFailure("Copilot CLI was not found")
         }
         let scratch = request.workingDirectory.deletingLastPathComponent()

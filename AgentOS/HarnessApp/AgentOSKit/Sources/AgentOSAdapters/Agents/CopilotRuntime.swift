@@ -14,7 +14,7 @@ public struct CopilotRuntime: AgentRuntime {
     public init(executable: String, environment: [String: String], guardStorage: URL, guardCommand: URL,
                 now: @escaping @Sendable () -> ContinuousClock.Instant) {
         var cli = CopilotCLI(executable: executable)
-        cli.environment = ProcessInfo.processInfo.environment.merging(environment) { _, value in value }
+        cli.environment = ProcessRunner.parentEnvironment.merging(environment) { _, value in value }
         cli.cliSettings = CopilotCLI.defaultSettingsFile(cli.environment)
         cli.agentGuard = .init(mode: .enforce, storage: guardStorage, command: guardCommand)
         self.cli = cli
@@ -29,7 +29,8 @@ public struct CopilotRuntime: AgentRuntime {
     }
 
     public func version(in directory: URL) -> String? {
-        CopilotRuntimeVersion.read(executable: cli.executable, in: directory, environment: launchEnvironment ?? [:])
+        CopilotRuntimeVersion.read(executable: cli.executable, in: directory,
+                                  allowlist: cli.environmentAllowlist, environment: launchEnvironment ?? [:])
     }
 
     public func run(_ request: AgentRuntimeRequest) async throws -> AgentRuntimeResult {
@@ -38,6 +39,7 @@ public struct CopilotRuntime: AgentRuntime {
         let version = if let launchEnvironment {
             if versionBudget > .zero {
                 await CopilotRuntimeVersion.detect(executable: cli.executable, in: request.workingDirectory,
+                                                   environmentPolicy: .agent(cli.environmentAllowlist),
                                                    environment: launchEnvironment, timeout: versionBudget) ?? "unknown"
             } else {
                 "unknown"

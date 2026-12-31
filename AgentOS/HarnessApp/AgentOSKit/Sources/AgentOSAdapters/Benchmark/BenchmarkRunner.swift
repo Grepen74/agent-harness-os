@@ -18,7 +18,8 @@ public struct BenchmarkEnvironment: Sendable {
 
     static var live: Self {
         Self(applicationSupportDirectory: .applicationSupportDirectory) { arguments, directory in
-            let result = try await ProcessRunner.run("/usr/bin/git", arguments, in: directory, timeout: .seconds(300))
+            let result = try await ProcessRunner.run("/usr/bin/git", arguments, in: directory, timeout: .seconds(300),
+                                                     environmentPolicy: .harness)
             guard result.status == 0 else { throw AgentFailure(result.output.trimmingCharacters(in: .newlines)) }
             return result.output
         }
@@ -197,7 +198,7 @@ public struct BenchmarkRunner: Sendable {
         }
 
         let baseline = try await BaselineRunner(storage: runStorage)
-            .run(config: config, commit: location.commit, repo: location.root, ledger: runLedger)
+            .run(config: config, commit: location.commit, repo: location.root, ledger: runLedger, policy: policy)
         try Task.checkCancellation()
         try await runLedger.record(baseline)
         guard baseline.passed else { return await result(.failed) }

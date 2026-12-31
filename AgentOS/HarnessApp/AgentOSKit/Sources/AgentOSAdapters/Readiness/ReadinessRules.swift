@@ -59,14 +59,7 @@ public enum ReadinessRules {
                 resolvedConfig = benchmarkConfig
             }
         }
-        let policy = EffectivePolicy.resolve(
-            harness: harness, repo: resolvedConfig, defaultBranch: repo.branch, runtimeEnvironment: { runtime in
-                switch runtime {
-                case "copilot": (CopilotRuntime.environmentSettings, CopilotRuntime.environmentTokens)
-                case "claude-code": (ClaudeCodeRuntime.environmentSettings, ClaudeCodeRuntime.environmentTokens)
-                default: ([], [])
-                }
-            })
+        let policy = EffectivePolicy.resolveForLaunches(harness: harness, repo: resolvedConfig, defaultBranch: repo.branch)
         let draft = config.config == nil && repo.trialConfig == nil ? RepoConfigDraft.make(repo, build) : nil
         findings += build.findings
         findings += config.findings(repo, build, draft: draft)

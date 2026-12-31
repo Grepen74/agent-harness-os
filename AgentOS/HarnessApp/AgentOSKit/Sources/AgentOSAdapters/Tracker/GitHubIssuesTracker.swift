@@ -38,7 +38,8 @@ public struct GhCLITransport: GitHubTransport {
         }
         defer { if let input { try? FileManager.default.removeItem(at: input) } }
         let result = try await ProcessRunner.run(executable, arguments, in: FileManager.default.temporaryDirectory,
-                                                 timeout: .seconds(60), environment: try await environment())
+                                                 timeout: .seconds(60), environmentPolicy: .harness,
+                                                 environment: try await environment())
         guard result.status == 0 else {
             throw GitHubError(description: "\(method) \(path) failed: \(result.output.trimmingCharacters(in: .whitespacesAndNewlines).suffix(300))")
         }
@@ -50,7 +51,8 @@ public struct GhCLITransport: GitHubTransport {
         guard let account else { return [:] }
         if let cached = await token.value { return ["GH_TOKEN": cached] }
         let result = try await ProcessRunner.run(executable, ["auth", "token", "--user", account],
-                                                 in: FileManager.default.temporaryDirectory, timeout: .seconds(30))
+                                                 in: FileManager.default.temporaryDirectory, timeout: .seconds(30),
+                                                 environmentPolicy: .harness)
         let value = result.output.trimmingCharacters(in: .whitespacesAndNewlines)
         guard result.status == 0, !value.isEmpty, !value.contains(" ") else {
             throw GitHubError(description: "No GitHub CLI login for \(account). Run `gh auth login` as \(account).")

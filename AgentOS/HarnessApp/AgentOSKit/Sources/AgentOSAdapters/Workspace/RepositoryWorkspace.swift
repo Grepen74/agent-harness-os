@@ -408,14 +408,19 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
     }
 
     private func trackedFiles() -> [String] {
+        let executable = "/usr/bin/env"
+        let arguments = ["git", "ls-tree", "-r", "--name-only", "-z", defaultBranch]
+        let environmentPolicy = ProcessRunner.EnvironmentPolicy.harness
         let process = Process()
         let output = Pipe()
-        process.executableURL = URL(filePath: "/usr/bin/env")
-        process.arguments = ["git", "ls-tree", "-r", "--name-only", "-z", defaultBranch]
+        process.executableURL = URL(filePath: executable)
+        process.arguments = arguments
+        process.environment = ProcessRunner.toolEnvironment(for: environmentPolicy)
         process.currentDirectoryURL = root
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         do {
+            ProcessRunner.observeLaunch?(executable, arguments, environmentPolicy)
             try process.run()
             let data = output.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
@@ -433,7 +438,7 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
         let base = try await leafBase(in: directory, landingBranch: landingBranch)
         try await discardUncommitted(directory)
         let result = try await ProcessRunner.run(
-            "/usr/bin/env", ["git", "rebase", "-q", "--onto", landingBranch, base], in: directory
+            "/usr/bin/env", ["git", "rebase", "-q", "--onto", landingBranch, base], in: directory, environmentPolicy: .harness
         )
         guard result.status != 0 else { return .clean }
         let files = (try? await git(["diff", "--name-only", "--diff-filter=U"], in: directory))?
@@ -443,7 +448,7 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
     }
 
     public func abortRebase(_ directory: URL) async throws {
-        _ = try await ProcessRunner.run("/usr/bin/env", ["git", "rebase", "--abort"], in: directory)
+        _ = try await ProcessRunner.run("/usr/bin/env", ["git", "rebase", "--abort"], in: directory, environmentPolicy: .harness)
     }
 
     public func resetForRework(_ directory: URL) async throws {
@@ -454,7 +459,7 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
         guard let testsCommit = commits.first else { return }
         try await git(["reset", "-q", "--hard", String(testsCommit)], in: directory)
         let rebase = try await ProcessRunner.run(
-            "/usr/bin/env", ["git", "rebase", "-q", "--onto", landingBranch, base], in: directory
+            "/usr/bin/env", ["git", "rebase", "-q", "--onto", landingBranch, base], in: directory, environmentPolicy: .harness
         )
         guard rebase.status != 0 else { return }
         // The tests commit touched files that changed on the landing branch since: a person decides. Abort, so the
@@ -576,10 +581,11 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
         let ref = hasUnfinished ? unfinished : keptImplementationRef(for: id)
         guard let commit = (try? await git(["rev-parse", "--verify", "--quiet", ref + "^{commit}"], in: root))?
             .trimmingCharacters(in: .whitespacesAndNewlines), !commit.isEmpty else { return [] }
-        let applied = try await ProcessRunner.run("/usr/bin/env", ["git", "cherry-pick", "--no-commit", commit], in: directory)
+        let applied = try await ProcessRunner.run("/usr/bin/env", ["git", "cherry-pick", "--no-commit", commit],
+                                                  in: directory, environmentPolicy: .harness)
         guard applied.status == 0 else {
             // It no longer fits the branch (the tests or main changed under it): start over.
-            _ = try? await ProcessRunner.run("/usr/bin/env", ["git", "cherry-pick", "--abort"], in: directory)
+            _ = try? await ProcessRunner.run("/usr/bin/env", ["git", "cherry-pick", "--abort"], in: directory, environmentPolicy: .harness)
             try await discardUncommitted(directory)
             try await git(["update-ref", "-d", ref], in: root)
             return []
@@ -608,13 +614,14 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
             .trimmingCharacters(in: .whitespacesAndNewlines), !commit.isEmpty else { return [] }
         let paths = try await git(["diff", "--name-only", "--no-renames", "-z", commit + "^", commit], in: root)
             .split(separator: "\0").map(String.init)
-        let applied = try await ProcessRunner.run("/usr/bin/env", ["git", "cherry-pick", "--no-commit", commit], in: directory)
+        let applied = try await ProcessRunner.run("/usr/bin/env", ["git", "cherry-pick", "--no-commit", commit],
+                                                  in: directory, environmentPolicy: .harness)
         if applied.status == 0 {
             try await git(["reset", "-q"], in: directory)
             return paths
         }
         // The landing branch changed under the placeholders: the tests themselves are what's worth keeping.
-        _ = try? await ProcessRunner.run("/usr/bin/env", ["git", "cherry-pick", "--abort"], in: directory)
+        _ = try? await ProcessRunner.run("/usr/bin/env", ["git", "cherry-pick", "--abort"], in: directory, environmentPolicy: .harness)
         try await discardUncommitted(directory)
         let areas = updatableTestAreas
         guard !areas.isEmpty else { return [] }
@@ -639,7 +646,8 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
         }
         let landingBranch = try landingBranch(for: id)
         let old = try await revision(landingBranch)
-        let ancestor = try await ProcessRunner.run("/usr/bin/env", ["git", "merge-base", "--is-ancestor", old, checkedCommit], in: root)
+        let ancestor = try await ProcessRunner.run("/usr/bin/env", ["git", "merge-base", "--is-ancestor", old, checkedCommit],
+                                                   in: root, environmentPolicy: .harness)
         guard ancestor.status == 0 else { throw AgentFailure("\(branch(for: id)) is not a fast-forward of \(landingBranch)") }
         if let reason = try await whyLandingMustWait(for: id) { throw AgentFailure(reason) }
         let tip = try await withoutUIEvidence(checkedCommit, id: id)
@@ -694,13 +702,14 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
         let target: String
         if let branch { target = try await revision(branch) }
         else { target = try await localMainTip() }
-        let exists = try await ProcessRunner.run("/usr/bin/env", ["git", "cat-file", "-e", commit + "^{commit}"], in: root)
+        let exists = try await ProcessRunner.run("/usr/bin/env", ["git", "cat-file", "-e", commit + "^{commit}"],
+                                                 in: root, environmentPolicy: .harness)
         guard exists.status == 0 else { return true }
         let ancestor = try await ProcessRunner.run("/usr/bin/env", ["git", "merge-base", "--is-ancestor", commit, target],
-                                                   in: root)
+                                                   in: root, environmentPolicy: .harness)
         if ancestor.status == 0 { return true }
         if notContained.contains("\(target) \(commit)") { return false }
-        let base = try await ProcessRunner.run("/usr/bin/env", ["git", "merge-base", target, commit], in: root)
+        let base = try await ProcessRunner.run("/usr/bin/env", ["git", "merge-base", target, commit], in: root, environmentPolicy: .harness)
         guard base.status == 0 else { return false }
         let since = base.output.trimmingCharacters(in: .whitespacesAndNewlines) + ".." + target
         for line in try await git(["log", "--first-parent", "--format=%H %T", since], in: root).split(separator: "\n") {
@@ -708,7 +717,7 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
             guard parts.count == 2 else { continue }
             // Merging it there would change nothing.
             let merged = try await ProcessRunner.run(
-                "/usr/bin/env", ["git", "merge-tree", "--write-tree", String(parts[0]), commit], in: root)
+                "/usr/bin/env", ["git", "merge-tree", "--write-tree", String(parts[0]), commit], in: root, environmentPolicy: .harness)
             if merged.status == 0, merged.output.split(whereSeparator: \.isNewline).first == parts[1] { return true }
         }
         notContained.insert("\(target) \(commit)")
@@ -796,7 +805,8 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
     // MARK: Helpers
 
     private func branchExists(_ name: String) async throws -> Bool {
-        let result = try await ProcessRunner.run("/usr/bin/env", ["git", "show-ref", "--verify", "--quiet", "refs/heads/\(name)"], in: root)
+        let result = try await ProcessRunner.run("/usr/bin/env", ["git", "show-ref", "--verify", "--quiet", "refs/heads/\(name)"],
+                                                 in: root, environmentPolicy: .harness)
         return result.status == 0
     }
 
@@ -833,7 +843,7 @@ public struct RepositoryWorkspace: Workspace, MainTipRepository {
             try await GitLocks.retryingAfterStaleLock {
                 try await ProcessRunner.run(
                     "/usr/bin/env", ["git", "-c", "core.excludesFile=\(excludeFile.path)"] + arguments, in: directory,
-                    timeout: .seconds(120), environment: environment)
+                    timeout: .seconds(120), environmentPolicy: .harness, environment: environment)
             }
         }
         if result.crashSignal == SIGKILL {

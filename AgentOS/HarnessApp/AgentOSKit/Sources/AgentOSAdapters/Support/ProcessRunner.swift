@@ -4,6 +4,14 @@ import Foundation
 
 /// Runs a command line tool and collects its output.
 public enum ProcessRunner {
+    public enum EnvironmentPolicy: Sendable {
+        case harness
+        case agent(allowlist: [String])
+    }
+
+    @TaskLocal public static var inheritedEnvironment: [String: String]?
+    @TaskLocal public static var observeLaunch: (@Sendable (String, [String], EnvironmentPolicy) -> Void)?
+
     public struct Result: Sendable {
         public let status: Int32
         public let output: String
@@ -59,12 +67,14 @@ public enum ProcessRunner {
     /// - `log`: a file to write the output to as it comes, e.g. to follow it live, which is kept afterwards.
     ///   Without one, the output goes to a temporary file.
     /// - `appendToLog`: adds to the end of `log` instead of starting it over.
-    /// - `environment`: added to the cleaned environment, e.g. a token for this one command.
+    /// - `environmentPolicy`: selects which variables to inherit from the harness.
+    /// - `environment`: added after filtering, e.g. a token for one harness command.
     public static func run(_ executable: String, _ arguments: [String], in directory: URL,
                     timeout: Duration = .seconds(1200), log keptLog: URL? = nil, appendToLog: Bool = false,
+                    environmentPolicy: EnvironmentPolicy,
                     environment extra: [String: String] = [:], idleTimeout: Duration? = nil) async throws -> Result {
         try await run(executable, arguments, in: directory, timeout: timeout, log: keptLog,
-                      timeZone: nil, environment: extra, logPreamble: "", appendToLog: appendToLog,
+                      timeZone: nil, environmentPolicy: environmentPolicy, environment: extra, logPreamble: "", appendToLog: appendToLog,
                       idleTimeout: idleTimeout, stallWatch: nil)
     }
 
@@ -72,24 +82,28 @@ public enum ProcessRunner {
     public static func run(_ executable: String, _ arguments: [String], in directory: URL,
                     timeout: Duration = .seconds(1200), log keptLog: URL? = nil,
                     timeZone: TimeZone,
+                    environmentPolicy: EnvironmentPolicy,
                     environment extra: [String: String] = [:], logPreamble: String = "",
                     appendToLog: Bool = false, stallWatch: StallWatch? = nil) async throws -> Result {
         try await run(executable, arguments, in: directory, timeout: timeout, log: keptLog,
-                      timeZone: Optional(timeZone), environment: extra, logPreamble: logPreamble,
+                      timeZone: Optional(timeZone), environmentPolicy: environmentPolicy, environment: extra, logPreamble: logPreamble,
                       appendToLog: appendToLog, idleTimeout: nil, stallWatch: stallWatch)
     }
 
     static func run(_ executable: String, _ arguments: [String], in directory: URL,
                     timeout: Duration, deadline: ContinuousClock.Instant,
                     now: @Sendable () -> ContinuousClock.Instant, log: URL? = nil,
+                    environmentPolicy: EnvironmentPolicy,
                     environment: [String: String] = [:]) async throws -> Result {
         try await run(executable, arguments, in: directory, timeout: timeout, log: log,
-                      timeZone: .current, environment: environment, logPreamble: "", appendToLog: log != nil,
+                      timeZone: .current, environmentPolicy: environmentPolicy, environment: environment,
+                      logPreamble: "", appendToLog: log != nil,
                       idleTimeout: nil, stallWatch: nil, deadline: deadline, now: now)
     }
 
     private static func run(_ executable: String, _ arguments: [String], in directory: URL,
                     timeout: Duration, log keptLog: URL?, timeZone: TimeZone?,
+                    environmentPolicy: EnvironmentPolicy,
                     environment extra: [String: String], logPreamble: String, appendToLog: Bool, idleTimeout: Duration?,
                     stallWatch: StallWatch?, deadline: ContinuousClock.Instant? = nil,
                     now: @Sendable () -> ContinuousClock.Instant = { .now }) async throws -> Result {
@@ -112,7 +126,7 @@ public enum ProcessRunner {
             if keptLog == nil { try? FileManager.default.removeItem(at: logURL) }
         }
 
-        let pid = try spawn(executable, arguments, in: directory, environment: extra,
+        let pid = try spawn(executable, arguments, in: directory, environmentPolicy: environmentPolicy, environment: extra,
                             output: outputPipe.fileHandleForWriting.fileDescriptor)
         var processError: (any Error)?
         do { try outputPipe.fileHandleForWriting.close() }
@@ -197,6 +211,7 @@ public enum ProcessRunner {
     }
 
     static func spawn(_ executable: String, _ arguments: [String], in directory: URL,
+                      environmentPolicy: EnvironmentPolicy,
                       environment: [String: String], output: Int32) throws -> pid_t {
         // A private process group also catches descendants whose immediate parent exits between polls.
         var attributes: posix_spawnattr_t?
@@ -212,11 +227,13 @@ public enum ProcessRunner {
         try checkPOSIX(posix_spawn_file_actions_adddup2(&actions, output, STDOUT_FILENO))
         try checkPOSIX(posix_spawn_file_actions_adddup2(&actions, output, STDERR_FILENO))
         let argv = ([executable] + normalizedArguments(arguments, executable: executable)).map { strdup($0) } + [nil]
-        let envp = toolEnvironment(adding: environment).map { strdup("\($0.key)=\($0.value)") } + [nil]
+        let launchEnvironment = toolEnvironment(for: environmentPolicy, adding: environment)
+        let envp = launchEnvironment.map { strdup("\($0.key)=\($0.value)") } + [nil]
         defer {
             for pointer in argv + envp { if let pointer { free(pointer) } }
         }
         var pid: pid_t = 0
+        observeLaunch?(executable, arguments, environmentPolicy)
         let error = argv.withUnsafeBufferPointer { args in
             envp.withUnsafeBufferPointer { env in
                 posix_spawn(&pid, executable, &actions, &attributes, args.baseAddress!, env.baseAddress!)
@@ -226,13 +243,19 @@ public enum ProcessRunner {
         return pid
     }
 
+    static var parentEnvironment: [String: String] { inheritedEnvironment ?? ProcessInfo.processInfo.environment }
+
     /// Tools run with a clean environment: when the app is started from Xcode, its DYLD_* and __XCODE_* variables
     /// point at the app's build products and would leak into `swift test` and `git`.
-    static func toolEnvironment(adding extra: [String: String] = [:]) -> [String: String] {
-        var environment = ProcessInfo.processInfo.environment
+    static func toolEnvironment(for policy: EnvironmentPolicy, adding extra: [String: String] = [:]) -> [String: String] {
+        let parent = parentEnvironment
+        var environment = parent
             .filter { !$0.key.hasPrefix("DYLD_") && !$0.key.hasPrefix("__XCODE") && !$0.key.hasPrefix("__XPC_DYLD") }
-        // Apps started from Finder get a minimal PATH.
-        environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (environment["PATH"] ?? "")
+        if case .agent(let allowlist) = policy {
+            environment = environment.filter { EnvironmentAllowlist.matchesAny(allowlist, $0.key) }
+        }
+        // Keep tool lookup working even when PATH is not allowlisted.
+        environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (parent["PATH"] ?? "")
         environment.merge(extra) { $1 }
         return environment
     }
