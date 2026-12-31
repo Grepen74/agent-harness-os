@@ -13,7 +13,7 @@ struct MCPWorkTools: Sendable {
             definition("show_ticket", "Read a ticket's harness status, run outcomes, evidence and next steps, plus its tracker text.",
                        properties: ["ticket": string], required: ["ticket"]),
             definition("running_now", "List current harness runs from the ledger."),
-            definition("create_requirement", "File a requirement without approving work. Filing is not yet available from this server.",
+            definition(MCPRequirementTool.name, "File a GitHub issue as a requirement without approving work.",
                        properties: ["title": string, "description": string, "acceptanceCriteria": strings, "blockedBy": strings],
                        required: ["title", "description", "acceptanceCriteria", "blockedBy"]),
         ]
@@ -64,14 +64,11 @@ struct MCPWorkTools: Sendable {
         case "running_now":
             let state = WorkingState(replaying: try Self.snapshot(store))
             return try MCPToolResult.text(MCPReadTools.running(in: state, now: Date()))
-        case "create_requirement":
+        case MCPRequirementTool.name:
             let config = try await Self.config(at: location)
-            switch try await Self.tracker(at: location, config: config?.tracker) {
-            case .local:
-                throw Failure("Create this requirement in the harness app. The app is the sole writer of the local tracker.")
-            case .githubIssues:
-                throw Failure("MCP filing is not yet available. Create the requirement in GitHub Issues or the harness app.")
-            }
+            let remote = try await Self.trackerRemote(at: location, config: config?.tracker)
+            let tool = MCPRequirementTool(tracker: config?.tracker, remote: remote, transport: nil)
+            return try await tool.file(arguments: JSONSerialization.data(withJSONObject: arguments))
         default:
             throw Failure("Unknown tool. Use tools/list to see available tools.")
         }
@@ -100,18 +97,18 @@ struct MCPWorkTools: Sendable {
     }
 
     private static func tracker(at location: RepositoryLocation, config: RepoConfig.Tracker?) async throws -> TrackerChoice {
-        let remote: String?
-        if config?.type == RepoConfig.Tracker.githubIssues, config?.repo == nil {
-            let result = try await git(["remote", "get-url", "origin"], at: location)
-            remote = result.status == 0 ? result.output.trimmingCharacters(in: .whitespacesAndNewlines) : nil
-        } else {
-            remote = nil
-        }
+        let remote = try await trackerRemote(at: location, config: config)
         let (choice, findings) = TrackerChoice.resolve(config, remote: remote, hasGitHubCLI: GhCLITransport.locate() != nil)
         if choice == .local, let blocker = findings.first(where: { $0.severity == .blocker }) {
             throw Failure(blocker.title)
         }
         return choice
+    }
+
+    private static func trackerRemote(at location: RepositoryLocation, config: RepoConfig.Tracker?) async throws -> String? {
+        guard config?.type == RepoConfig.Tracker.githubIssues, config?.repo == nil else { return nil }
+        let result = try await git(["remote", "get-url", "origin"], at: location)
+        return result.status == 0 ? result.output.trimmingCharacters(in: .whitespacesAndNewlines) : nil
     }
 
     private static func ticket(_ key: String, from choice: TrackerChoice, storage: URL) async throws -> Ticket? {

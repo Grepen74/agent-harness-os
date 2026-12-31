@@ -170,4 +170,10 @@ enum MCPToolResult {
     static func text(_ payload: some Encodable) throws -> String {
         String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
     }
+
+    static func response(_ text: String, isError: Bool = false) -> [String: Any] {
+        var result: [String: Any] = ["content": [["type": "text", "text": text]]]
+        if isError { result["isError"] = true }
+        return result
+    }
 }

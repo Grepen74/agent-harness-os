@@ -56,9 +56,9 @@ public struct MCPServer: Sendable {
             }
             do {
                 let text = try await tools.call(name, arguments: params["arguments"] as? [String: Any] ?? [:])
-                result = ["content": [["type": "text", "text": text]]]
+                result = MCPToolResult.response(text)
             } catch {
-                result = ["isError": true, "content": [["type": "text", "text": String(describing: error)]]]
+                result = MCPToolResult.response(String(describing: error), isError: true)
             }
         default:
             return Self.error(-32601, "Method not found", id: id)
