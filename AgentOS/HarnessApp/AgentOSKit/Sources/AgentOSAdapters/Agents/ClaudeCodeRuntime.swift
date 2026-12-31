@@ -201,7 +201,7 @@ public struct ClaudeCodeRuntime: AgentRuntime {
             let process: ProcessRunner.Result
             do {
                 let arguments = Self.arguments(for: request, model: model, effort: effort, settings: settings,
-                                               sourceArguments: sourceArguments)
+                                               sourceArguments: sourceArguments, shellNetworkEnforced: guardRun?.mode == .enforce)
                 process = try await ProcessRunner.run(executable, arguments, in: request.workingDirectory,
                                                       timeout: remaining, deadline: deadline, now: now, log: liveLog,
                                                       environment: environment)
@@ -284,24 +284,26 @@ public struct ClaudeCodeRuntime: AgentRuntime {
     }
 
     private static func arguments(for request: AgentRuntimeRequest, model: String?, effort: ReasoningEffort?,
-                                  settings: URL, sourceArguments: [String]) -> [String] {
+                                  settings: URL, sourceArguments: [String], shellNetworkEnforced: Bool) -> [String] {
         var arguments = ["-p", "--output-format", "stream-json", "--verbose", "--settings", settings.path]
         arguments += sourceArguments
         if let model { arguments += ["--model", model] }
         if let effort { arguments += ["--effort", effort.rawValue] }
         for directory in request.extraReadableDirectories { arguments += ["--add-dir", directory.path] }
-        let denials = disallowedTools(request)
+        let denials = disallowedTools(request, shellNetworkEnforced: shellNetworkEnforced)
         if !denials.isEmpty { arguments += ["--disallowedTools"] + denials }
         return arguments + ["--", request.prompt]
     }
 
-    private static func disallowedTools(_ request: AgentRuntimeRequest) -> [String] {
+    private static func disallowedTools(_ request: AgentRuntimeRequest, shellNetworkEnforced: Bool) -> [String] {
         let writers = ["Write", "Edit", "MultiEdit", "NotebookEdit"]
         var denials = request.deniedTools.flatMap { tool -> [String] in
             switch tool {
             case "write": return writers
             case "shell", "bash", "Bash": return ["Bash"]
-            case "network installs": return AgentToolDenials.networkInstallCommands.map { "Bash(\($0):*)" }
+            case "network installs":
+                return AgentToolDenials.networkInstallCommands(shellNetworkEnforced: shellNetworkEnforced)
+                    .map { "Bash(\($0):*)" }
             case let pattern where pattern.hasPrefix("shell(") && pattern.hasSuffix(")"):
                 return ["Bash(\(pattern.dropFirst(6).dropLast()):*)"]
             case let pattern where pattern.hasPrefix("write(") && pattern.hasSuffix(")"):
