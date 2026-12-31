@@ -14,12 +14,14 @@ extension ProcessRunner.EnvironmentPolicy {
 
 extension EffectivePolicy {
     package static func resolveForLaunches(harness: HarnessSettings, repo: RepoConfig?, defaultBranch: String?) -> Self {
-        resolve(harness: harness, repo: repo, defaultBranch: defaultBranch, runtimeEnvironment: { runtime in
-            switch runtime {
-            case "copilot": (CopilotRuntime.environmentSettings, CopilotRuntime.environmentTokens)
-            case "claude-code": (ClaudeCodeRuntime.environmentSettings, ClaudeCodeRuntime.environmentTokens)
-            default: ([], [])
-            }
-        })
+        resolve(harness: harness, repo: repo, defaultBranch: defaultBranch, runtimeEnvironment: runtimeEnvironment)
+    }
+
+    static func runtimeEnvironment(_ runtime: String) -> (settings: [String], tokens: [String]) {
+        switch runtime {
+        case "copilot": (CopilotRuntime.environmentSettings, CopilotRuntime.environmentTokens)
+        case "claude-code": (ClaudeCodeRuntime.environmentSettings, ClaudeCodeRuntime.environmentTokens)
+        default: ([], [])
+        }
     }
 }

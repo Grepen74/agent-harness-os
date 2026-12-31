@@ -183,7 +183,8 @@ public struct ReadinessScanner: Sendable {
         if mentionsSimulator { snapshot.simulators = await Self.installedSimulators() }
 
         let assessment = ReadinessRules.assess(snapshot, config: config, harness: harness, baseline: baseline,
-                                               benchmark: benchmark, benchmarkRuntime: benchmarkAgent?.runtime)
+                                               benchmark: benchmark, benchmarkRuntime: benchmarkAgent?.runtime,
+                                               environment: ProcessRunner.parentEnvironment)
         if benchmark {
             return ScannedRepository(root: root, identity: location.identity,
                                      scan: ReadinessScan(branch: branch, commit: location.commit, findings: assessment.findings),

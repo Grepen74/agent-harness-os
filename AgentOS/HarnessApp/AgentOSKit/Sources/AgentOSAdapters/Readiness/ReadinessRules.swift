@@ -2,7 +2,7 @@ import AgentOSCore
 import Foundation
 
 /// The readiness checks for a Swift / Xcode repo (design: docs/real-repo-mode.md, "Readiness scan").
-/// Pure: everything they need is in the snapshot, so they never touch the repo.
+/// Pure: the scanner supplies the snapshot and environment, so these rules never touch the repo.
 /// Deliberately generous with findings: a gap found now is cheaper than one an agent finds halfway through a leaf.
 public enum ReadinessRules {
     /// Everything the scan concludes about a repo.
@@ -16,17 +16,19 @@ public enum ReadinessRules {
     }
 
     public static func findings(for repo: RepositorySnapshot, harness: HarnessSettings = HarnessSettings(),
-                                baseline: Baseline? = nil) -> [Finding] {
-        assess(repo, harness: harness, baseline: baseline).findings
+                                baseline: Baseline? = nil, environment: [String: String] = [:]) -> [Finding] {
+        assess(repo, harness: harness, baseline: baseline, environment: environment).findings
     }
 
     static func assess(_ repo: RepositorySnapshot, harness: HarnessSettings, baseline: Baseline?,
-                       benchmark: Bool = false) -> Assessment {
-        assess(repo, config: RepoConfigFile(repo), harness: harness, baseline: baseline, benchmark: benchmark)
+                       benchmark: Bool = false, environment: [String: String] = [:]) -> Assessment {
+        assess(repo, config: RepoConfigFile(repo), harness: harness, baseline: baseline,
+               benchmark: benchmark, environment: environment)
     }
 
     static func assess(_ repo: RepositorySnapshot, config: RepoConfigFile, harness: HarnessSettings, baseline: Baseline?,
-                       benchmark: Bool = false, benchmarkRuntime: BenchmarkRuntime? = nil) -> Assessment {
+                       benchmark: Bool = false, benchmarkRuntime: BenchmarkRuntime? = nil,
+                       environment: [String: String]) -> Assessment {
         var findings = [Finding(
             check: "repo.branch", severity: .info,
             title: "Works from \(repo.branch) at \(repo.commit.prefix(8))",
@@ -64,6 +66,7 @@ public enum ReadinessRules {
         findings += build.findings
         findings += config.findings(repo, build, draft: draft)
         findings += policy.problems
+        findings += agentEnvironmentFindings(policy, environment: environment)
         if policy.agentRuntime == "copilot", policy.policy.agentGuard != .off, let version = repo.copilotVersion,
            CopilotRuntimeVersion.lacksPreToolUse(version) {
             findings.append(Finding(

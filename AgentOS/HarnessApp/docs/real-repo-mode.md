@@ -1145,6 +1145,7 @@ harness, so the harness never commits it and agents never edit it (see Safety).
 | With `agents.runtime` set to `claude-code`, the `claude` executable is installed (`brew install --cask claude-code`) | Blocker |
 | With `agents.runtime` set to `claude-code`, Claude Code is signed in (`claude auth login`) | Blocker if known to be signed out |
 | With `agents.runtime` set to `claude-code` and the effective `agents.guard` not `off`, the detected Claude Code version supports `PreToolUse` hooks | Warning: **Agent runs are unguarded** names the version. Update Claude Code to enable the guard; after-run checks still apply |
+| `agents.environment`: A non-empty login token variable for the selected runtime is allowed in agent runs | Warning: the agent's shell commands can read it. Sign in with the tool's own login and remove the entry that allows the variable from `agents.environment.allow` |
 | **Tests pass on `main`** at its current commit (the baseline) | Blocker |
 | AGENTS.md or copilot-instructions exist and say how to build and test | Warning |
 | README explains what this is; CONTRIBUTING has a Definition of Done | Warning |
