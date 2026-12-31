@@ -127,13 +127,23 @@ public final class RepositorySession: Sendable {
                                      default: nil
                                      }
                                  }) -> AgentTeam? {
+        makeAgentTeam(policy: policy, guardStorage: guardStorage, runtime: nil, locate: locate)
+    }
+
+    public static func agentTeam(policy: EffectivePolicy, guardStorage: URL?, runtime: any AgentRuntime,
+                                 locate: (String) -> String?) -> AgentTeam? {
+        makeAgentTeam(policy: policy, guardStorage: guardStorage, runtime: runtime, locate: locate)
+    }
+
+    private static func makeAgentTeam(policy: EffectivePolicy, guardStorage: URL?, runtime: (any AgentRuntime)?,
+                                      locate: (String) -> String?) -> AgentTeam? {
         switch policy.agentRuntime {
         case "copilot":
             guard let executable = locate("copilot") else { return nil }
-            return copilotTeam(executable: executable, policy: policy)
+            return copilotTeam(executable: executable, policy: policy, runtime: runtime)
         case "claude-code":
             guard let executable = locate("claude") else { return nil }
-            return .claudeCode(ClaudeCodeRuntime(executable: executable, guardStorage: guardStorage), policy: policy)
+            return .claudeCode(runtime ?? ClaudeCodeRuntime(executable: executable, guardStorage: guardStorage), policy: policy)
         default:
             return nil
         }
@@ -141,10 +151,16 @@ public final class RepositorySession: Sendable {
 
     /// Copilot CLI agents restricted by the effective policy: denied tools, protected paths, a model per role.
     public static func copilotTeam(executable: String, policy: EffectivePolicy) -> AgentTeam {
+        copilotTeam(executable: executable, policy: policy, runtime: nil)
+    }
+
+    private static func copilotTeam(executable: String, policy: EffectivePolicy, runtime: (any AgentRuntime)?) -> AgentTeam {
+        let networkByRole = policy.agentNetworkByRole
+        let guardMode = policy.policy.agentGuard
         var team = AgentTeam.copilot(
             CopilotCLI(executable: executable, deniedTools: policy.deniedTools, protectedPaths: policy.protectedPaths),
             models: policy.agentModels, efforts: policy.agentEfforts, timeouts: policy.agentTimeouts,
-            pipeline: policy.policy.pipeline)
+            pipeline: policy.policy.pipeline, runtime: runtime, guardMode: guardMode, networkByRole: networkByRole)
         func timeout(_ agent: String) -> Duration {
             .seconds(policy.agentTimeouts[agent] ?? EffectivePolicy.defaultAgentTimeouts[agent] ?? 1200)
         }
@@ -161,7 +177,7 @@ public final class RepositorySession: Sendable {
                 executable: executable, model: selection.model, fallbackModels: fallbacks,
                 timeout: timeout("reviewer"), deniedTools: policy.deniedTools + ["write", "git"],
                 protectedPaths: policy.protectedPaths)
-            team.reviewer = RuntimeReviewer(cli: cli)
+            team.reviewer = RuntimeReviewer(cli: cli, runtime: runtime, guardMode: guardMode, networkByRole: networkByRole)
             reviewerCLI = cli
         }
         // Read-only: no file writes and no shell at all, so it can read the worktree it diagnoses but not change
@@ -169,7 +185,7 @@ public final class RepositorySession: Sendable {
         let diagnoser = CopilotCLI(
             executable: executable, timeout: timeout("diagnoser"), deniedTools: policy.deniedTools + ["write", "shell"],
             protectedPaths: policy.protectedPaths)
-        team.diagnoser = RuntimeDiagnoser(cli: diagnoser)
+        team.diagnoser = RuntimeDiagnoser(cli: diagnoser, runtime: runtime, guardMode: guardMode, networkByRole: networkByRole)
         let agents = team.runSettings
         team.runSettings = { role in
             switch role {

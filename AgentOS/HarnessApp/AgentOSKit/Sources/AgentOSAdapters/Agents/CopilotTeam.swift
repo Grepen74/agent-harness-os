@@ -27,6 +27,14 @@ extension RuntimeRole {
         self.init(runtime: CopilotRuntime(cli: cli), configuration: cli.runtimeConfiguration)
     }
 
+    init(cli: CopilotCLI, runtime: (any AgentRuntime)?, guardMode: AgentGuardMode?,
+         networkByRole: [AgentRole: AgentNetworkAccess]) {
+        var configuration = cli.runtimeConfiguration
+        configuration.guardMode = guardMode ?? configuration.guardMode
+        configuration.networkByRole = networkByRole
+        self.init(runtime: runtime ?? CopilotRuntime(cli: cli), configuration: configuration)
+    }
+
     func withCopilotGuard(_ configuration: CopilotGuardConfiguration) -> Self {
         guard var cli = (runtime as? CopilotRuntime)?.cli, cli.agentGuard == nil else { return self }
         cli.agentGuard = configuration
@@ -68,6 +76,13 @@ extension AgentTeam {
     /// - `timeouts`: seconds per role (its raw value), e.g. `["testAuthor": 1800]`; others keep the CLI's.
     public static func copilot(_ cli: CopilotCLI, models: AgentModels = AgentModels(), efforts: AgentEfforts = AgentEfforts(),
                                timeouts: [String: Int] = [:], pipeline: LeafPipeline = .relay) -> AgentTeam {
+        copilot(cli, models: models, efforts: efforts, timeouts: timeouts, pipeline: pipeline,
+                runtime: nil, guardMode: nil, networkByRole: [:])
+    }
+
+    static func copilot(_ cli: CopilotCLI, models: AgentModels, efforts: AgentEfforts,
+                        timeouts: [String: Int], pipeline: LeafPipeline, runtime: (any AgentRuntime)?,
+                        guardMode: AgentGuardMode?, networkByRole: [AgentRole: AgentNetworkAccess]) -> AgentTeam {
         func forRole(_ role: AgentRole) -> CopilotCLI {
             var configured = cli
             configured.model = models[role] ?? cli.model
@@ -79,12 +94,16 @@ extension AgentTeam {
         }
         let roles = Dictionary(uniqueKeysWithValues: AgentModels.roles.map { ($0, forRole($0)) })
         let implementer = forRole(.implementer)
-        let decomposer = RuntimeDecomposer(cli: forRole(.decomposer))
+        func agent<T: RuntimeRole>(_ type: T.Type, _ cli: CopilotCLI) -> T {
+            T(cli: cli, runtime: runtime, guardMode: guardMode, networkByRole: networkByRole)
+        }
+        let decomposer = agent(RuntimeDecomposer.self, forRole(.decomposer))
         var team = AgentTeam(
             name: "Copilot CLI", decomposer: decomposer,
-            testAuthor: RuntimeTestAuthor(cli: forRole(.testAuthor)), implementer: RuntimeImplementer(cli: implementer))
+            testAuthor: agent(RuntimeTestAuthor.self, forRole(.testAuthor)),
+            implementer: agent(RuntimeImplementer.self, implementer))
         team.runtime = decomposer.runtime
-        if pipeline == .singleOwner { team.owner = RuntimeOwner(cli: implementer) }
+        if pipeline == .singleOwner { team.owner = agent(RuntimeOwner.self, implementer) }
         team.runSettings = { role in
             (role == .owner && pipeline == .singleOwner ? implementer : roles[role])?.runSettings()
         }

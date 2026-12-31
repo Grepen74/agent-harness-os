@@ -53,6 +53,7 @@ public struct CopilotRuntime: AgentRuntime {
         cli.deniedTools = request.deniedTools
         cli.protectedPaths = request.protectedPaths
         cli.extraDirectories = request.extraReadableDirectories
+        cli.network = request.network
         if let guardConfig = cli.agentGuard {
             cli.agentGuard = .init(mode: request.guardRules.mode, storage: guardConfig.storage, command: guardConfig.command)
         }

@@ -35,6 +35,7 @@ public struct AgentRuntimeRequest: Sendable {
     public let deniedTools: [String]
     public let protectedPaths: [String]
     public let guardRules: AgentRuntimeGuardRules
+    public let network: AgentNetworkAccess
     public let timeout: Duration
     public let log: URL?
     public let silent: Bool
@@ -54,6 +55,7 @@ public struct AgentRuntimeRequest: Sendable {
     public init(prompt: String, workingDirectory: URL, extraReadableDirectories: [URL], model: String?,
                 fallbackModels: [String?], effort: ReasoningEffort?, fallbackEfforts: [ReasoningEffort?],
                 deniedTools: [String], protectedPaths: [String], guardRules: AgentRuntimeGuardRules,
+                network: AgentNetworkAccess = .none,
                 timeout: Duration, log: URL?, silent: Bool,
                 runID: RunID? = nil, agentContext: AgentContext = AgentContext(), includeComments: Bool = true) {
         self.prompt = prompt
@@ -66,6 +68,7 @@ public struct AgentRuntimeRequest: Sendable {
         self.deniedTools = deniedTools
         self.protectedPaths = protectedPaths
         self.guardRules = guardRules
+        self.network = network
         self.timeout = timeout
         self.log = log
         self.silent = silent

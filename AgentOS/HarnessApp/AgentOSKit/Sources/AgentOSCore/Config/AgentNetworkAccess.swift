@@ -14,6 +14,11 @@ public enum AgentNetworkAccess: Codable, Equatable, Sendable {
         }
     }
 
+    public var hostPatterns: [String] {
+        guard case .hosts(let hosts) = self else { return [] }
+        return hosts.filter(Self.isHostPattern).map { $0.lowercased() }
+    }
+
     public struct InvalidHost: LocalizedError {
         public let host: String
         public var errorDescription: String? {
@@ -47,8 +52,13 @@ public enum AgentNetworkAccess: Codable, Equatable, Sendable {
     }
 
     public func allows(_ url: URL) -> Bool {
-        guard let host = url.host(percentEncoded: false), !host.hasPrefix("*.") else { return false }
-        return covers(host.contains(":") ? "[\(host)]" : host)
+        guard let host = url.host(percentEncoded: false) else { return false }
+        return allows(host: host)
+    }
+
+    public func allows(host: String) -> Bool {
+        guard !host.hasPrefix("*.") else { return false }
+        return covers(host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host)
     }
 
     /// A wildcard can cover a narrower wildcard as well as an individual subdomain.

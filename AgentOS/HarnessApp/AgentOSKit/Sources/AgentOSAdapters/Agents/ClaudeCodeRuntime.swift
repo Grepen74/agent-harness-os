@@ -75,10 +75,27 @@ public struct ClaudeCodeRuntime: AgentRuntime {
             }
         }
 
-        let launch = try configureGuard(for: request, version: version)
+        let runSettings: ClaudeCodeRunSettings
+        do {
+            runSettings = try ClaudeCodeRunSettings(request: request, environment: environment)
+        } catch {
+            let message = "Claude Code was not started: could not prepare run permissions: \(error) "
+                + "Check Claude Code settings, then retry with harness:retry."
+            log(message)
+            throw WorkspaceProblem(message)
+        }
+        let launch = try configureGuard(for: request, version: version, runSettings: runSettings)
+        let settings = try launch?.settings ?? writePermissions(runSettings, log: request.log)
+        defer {
+            if launch == nil {
+                do { try FileManager.default.removeItem(at: settings) }
+                catch { log("Could not remove the Claude Code run settings at \(settings.path): \(error)") }
+            }
+        }
         let result: AgentRuntimeResult
         do {
-            result = try await runAgent(request, version: version, deadline: deadline, guardLaunch: launch)
+            result = try await runAgent(request, version: version, deadline: deadline, settings: settings,
+                                        sourceArguments: runSettings.sourceArguments, guardRun: launch?.run)
         } catch {
             do { try recordHits(from: launch) }
             catch { AgentLog.append("Could not read Claude Code guard hits: \(error)", to: launch?.run.liveLog) }
@@ -89,7 +106,24 @@ public struct ClaudeCodeRuntime: AgentRuntime {
         return result
     }
 
-    private func configureGuard(for request: AgentRuntimeRequest, version: String?) throws -> ClaudeCodeHookAdapter.Launch? {
+    private func writePermissions(_ runSettings: ClaudeCodeRunSettings, log: URL?) throws -> URL {
+        let directory = guardStorage.appending(path: "agent-settings", directoryHint: .isDirectory)
+        let settings = directory.appending(path: "\(UUID().uuidString).json")
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            try runSettings.write(to: settings)
+            return settings
+        } catch {
+            let message = "Claude Code was not started: could not write run permissions: \(error) "
+                + "Check harness storage, then retry with harness:retry."
+            AgentLog.append(message, to: log)
+            throw WorkspaceProblem(message)
+        }
+    }
+
+    private func configureGuard(for request: AgentRuntimeRequest, version: String?,
+                                runSettings: ClaudeCodeRunSettings) throws -> ClaudeCodeHookAdapter.Launch? {
         guard request.guardRules.mode != .off else { return nil }
         if let version, Self.lacksPreToolUse(version) {
             let notice = "Agent guard is off: Claude Code \(version) does not support PreToolUse hooks. "
@@ -103,7 +137,8 @@ public struct ClaudeCodeRuntime: AgentRuntime {
             guard FileManager.default.isExecutableFile(atPath: guardCommand.path) else {
                 throw AgentFailure("Agent guard helper is missing or not executable at \(guardCommand.path).")
             }
-            return try ClaudeCodeHookAdapter().configure(storage: guardStorage, command: guardCommand, request: request)
+            return try ClaudeCodeHookAdapter().configure(storage: guardStorage, command: guardCommand,
+                                                         request: request, runSettings: runSettings)
         } catch {
             let message = "Claude Code was not started: could not configure the agent guard: \(error) "
                 + "Check the guard helper and storage, then retry with harness:retry."
@@ -119,8 +154,8 @@ public struct ClaudeCodeRuntime: AgentRuntime {
     }
 
     private func runAgent(_ request: AgentRuntimeRequest, version: String?, deadline: ContinuousClock.Instant,
-                          guardLaunch: ClaudeCodeHookAdapter.Launch?) async throws -> AgentRuntimeResult {
-        let liveLog = guardLaunch?.run.liveLog ?? request.log
+                          settings: URL, sourceArguments: [String], guardRun: AgentGuardRun?) async throws -> AgentRuntimeResult {
+        let liveLog = guardRun?.liveLog ?? request.log
         func log(_ message: String) {
             AgentLog.append(message, to: liveLog, producedAt: .now, timeZone: .current)
         }
@@ -165,7 +200,8 @@ public struct ClaudeCodeRuntime: AgentRuntime {
 
             let process: ProcessRunner.Result
             do {
-                let arguments = Self.arguments(for: request, model: model, effort: effort, guardSettings: guardLaunch?.settings)
+                let arguments = Self.arguments(for: request, model: model, effort: effort, settings: settings,
+                                               sourceArguments: sourceArguments)
                 process = try await ProcessRunner.run(executable, arguments, in: request.workingDirectory,
                                                       timeout: remaining, deadline: deadline, now: now, log: liveLog,
                                                       environment: environment)
@@ -248,9 +284,9 @@ public struct ClaudeCodeRuntime: AgentRuntime {
     }
 
     private static func arguments(for request: AgentRuntimeRequest, model: String?, effort: ReasoningEffort?,
-                                  guardSettings: URL?) -> [String] {
-        var arguments = ["-p", "--output-format", "stream-json", "--verbose"]
-        if let guardSettings { arguments += ["--settings", guardSettings.path] }
+                                  settings: URL, sourceArguments: [String]) -> [String] {
+        var arguments = ["-p", "--output-format", "stream-json", "--verbose", "--settings", settings.path]
+        arguments += sourceArguments
         if let model { arguments += ["--model", model] }
         if let effort { arguments += ["--effort", effort.rawValue] }
         for directory in request.extraReadableDirectories { arguments += ["--add-dir", directory.path] }

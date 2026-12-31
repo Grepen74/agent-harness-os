@@ -2,7 +2,8 @@ import AgentOSCore
 import Foundation
 
 extension AgentTeam {
-    static func claudeCode(_ runtime: ClaudeCodeRuntime, policy: EffectivePolicy) -> AgentTeam {
+    static func claudeCode(_ runtime: any AgentRuntime, policy: EffectivePolicy) -> AgentTeam {
+        let networkByRole = policy.agentNetworkByRole
         func configuration(_ role: AgentRole) -> AgentRuntimeConfiguration {
             let modelRole: AgentRole = role == .owner ? .implementer : role
             let review = policy.policy.review
@@ -15,12 +16,14 @@ extension AgentTeam {
             case .diagnoser: ["write", "shell"]
             default: []
             }
-            return AgentRuntimeConfiguration(
+            var configuration = AgentRuntimeConfiguration(
                 model: model, effort: policy.agentEfforts[modelRole], fallbackModels: fallbackModels,
                 fallbackEfforts: [nil], extraReadableDirectories: [], deniedTools: policy.deniedTools + readOnlyTools,
                 protectedPaths: policy.protectedPaths, guardMode: policy.policy.agentGuard,
                 timeout: .seconds(policy.agentTimeouts[modelRole.rawValue]
                     ?? EffectivePolicy.defaultAgentTimeouts[modelRole.rawValue] ?? 1200))
+            configuration.networkByRole = networkByRole
+            return configuration
         }
 
         let decomposer = configuration(.decomposer)

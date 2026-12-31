@@ -45,7 +45,8 @@ public struct RuntimeReviewer: Reviewer, RuntimeRole {
     private func run(_ prompt: String, for request: ReviewRequest, log: URL?) async throws -> AgentRuntimeResult {
         do {
             // Reviews run within other roles' runs, so what this one ran with goes in its result, not their record.
-            return try await run(prompt, as: .verifier, in: request.directory, log: log, recordsSettings: false)
+            return try await run(prompt, as: .verifier, in: request.directory, log: log, recordsSettings: false,
+                                 networkRole: .reviewer)
         } catch let failure as AgentFailure {
             // It runs within another role's run, whose failure would otherwise look like that role's own.
             throw AgentFailure("The reviewer failed: \(failure.description)", outOfTime: failure.outOfTime)

@@ -34,6 +34,7 @@ public struct CopilotCLI: Sendable {
     /// Environment used to read Copilot defaults and honor an explicit Copilot home for guarded runs.
     public var environment = ProcessInfo.processInfo.environment
     public var agentGuard: CopilotGuardConfiguration?
+    var network: AgentNetworkAccess = .none
     /// Optional alternative hook attachment arguments, given the run's working directory.
     public var preToolUseLaunchArguments: (@Sendable (URL) -> [String])?
 
@@ -60,6 +61,7 @@ public struct CopilotCLI: Sendable {
     public func arguments(prompt: String, in directory: URL, silent: Bool = true) -> [String] {
         var arguments = ["-p", prompt] + (silent ? ["-s"] : []) + ["--allow-all-tools", "--disable-builtin-mcps", "-C", directory.path]
         for extra in extraDirectories { arguments += ["--add-dir", extra.path] }
+        for host in network.hostPatterns { arguments += ["--allow-url", host] }
         for pattern in Self.denyPatterns(tools: deniedTools, protectedPaths: protectedPaths) {
             arguments += ["--deny-tool", pattern]
         }
@@ -69,9 +71,12 @@ public struct CopilotCLI: Sendable {
     }
 
     static func defaultSettingsFile(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
-        let home = environment["COPILOT_HOME"].flatMap { $0.isEmpty ? nil : URL(filePath: $0, directoryHint: .isDirectory) }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".copilot", directoryHint: .isDirectory)
-        return home.appending(path: "settings.json")
+        func directory(_ key: String) -> URL? {
+            environment[key].flatMap { $0.isEmpty ? nil : URL(filePath: $0, directoryHint: .isDirectory) }
+        }
+        let home = directory("HOME") ?? FileManager.default.homeDirectoryForCurrentUser
+        let copilotHome = directory("COPILOT_HOME") ?? home.appending(path: ".copilot", directoryHint: .isDirectory)
+        return copilotHome.appending(path: "settings.json")
     }
 
     /// The model and effort a run starts with. What the harness doesn't choose is the CLI's default, which the
@@ -210,12 +215,14 @@ public struct CopilotCLI: Sendable {
         let log = guarded?.run.liveLog ?? log
         let logStart = log.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int } ?? 0
         let arguments = arguments(prompt: prompt, in: directory, silent: silent) + (customArguments ?? guarded?.arguments ?? [])
-        let hookEnvironment = execution.environment ?? (guarded == nil ? [:] : environment.filter { $0.key == "COPILOT_HOME" })
+        let hookEnvironment = execution.environment ?? environment.filter { $0.key == "COPILOT_HOME" }
+        let urlPermissions = try CopilotURLPermissions(environment: hookEnvironment)
+        defer { urlPermissions.cleanUp(log: log) }
         let limit = try timeRemaining(execution)
         let result: ProcessRunner.Result
         do {
             result = try await ProcessRunner.run(executable, arguments, in: directory,
-                                                 timeout: limit, log: log, timeZone: .current, environment: hookEnvironment,
+                                                 timeout: limit, log: log, timeZone: .current, environment: urlPermissions.environment,
                                                  logPreamble: inventory, appendToLog: guarded != nil || execution.runtimeVersion != nil,
                                                  stallWatch: silent ? nil : ProcessRunner.StallWatch(
                                                     marker: Self.serverErrorMarker, limit: serverErrorStallLimit))

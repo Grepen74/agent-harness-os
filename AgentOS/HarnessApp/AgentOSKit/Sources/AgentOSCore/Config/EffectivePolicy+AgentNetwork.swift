@@ -1,4 +1,8 @@
 extension EffectivePolicy {
+    public var agentNetworkByRole: [AgentRole: AgentNetworkAccess] {
+        Dictionary(uniqueKeysWithValues: AgentRole.allCases.map { ($0, networkAccess(for: $0.rawValue)) })
+    }
+
     public func networkAccess(for role: String) -> AgentNetworkAccess {
         agentNetwork[role] ?? overrideHarness.networkAccess(for: role)
     }

@@ -58,7 +58,7 @@ extension ClaudeCodeHookAdapter {
         let run: AgentGuardRun
     }
 
-    func configure(storage: URL, command: URL, request: AgentRuntimeRequest) throws -> Launch {
+    func configure(storage: URL, command: URL, request: AgentRuntimeRequest, runSettings: ClaudeCodeRunSettings) throws -> Launch {
         let rules = request.guardRules
         let (run, manifest) = try AgentGuardRun.prepare(in: storage, id: request.runID ?? UUID().uuidString,
                                                        role: rules.role, mode: rules.mode, scope: rules.scope,
@@ -67,8 +67,7 @@ extension ClaudeCodeHookAdapter {
         let hook = ["type": "command",
                     "command": AgentGuardCommand.shellCommand(executable: command, tool: "claude-code", manifest: manifest)]
         // An omitted matcher runs the guard for every tool, including future tools the adapter treats as .other.
-        let configuration = ["hooks": ["PreToolUse": [["hooks": [hook]]]]]
-        try JSONEncoder().encode(configuration).write(to: settings, options: .atomic)
+        try runSettings.write(to: settings, guardHook: hook)
         return Launch(settings: settings, run: run)
     }
 }
