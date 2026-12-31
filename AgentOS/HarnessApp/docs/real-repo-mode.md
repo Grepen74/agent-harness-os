@@ -1167,6 +1167,50 @@ The baseline runs the config's checks on a clean export of `main` (`git archive`
 storage), so neither your checkout nor the repo's build folders are touched. Its result and log are
 recorded in the ledger as evidence. It belongs to a commit: once `main` moves, the scan asks for it again.
 
+## MCP server
+
+Use `agentos mcp <repo path>` from your own agent session to inspect one local clone. The server
+uses stdio, not a network listener. If you omit the path, it uses the client's working directory.
+Use absolute paths to the built `agentos` executable and to the clone so the client can launch it
+from anywhere.
+
+For Copilot CLI, add an entry under `mcpServers` in `~/.copilot/mcp-config.json` (or
+`$COPILOT_HOME/mcp-config.json` if set):
+
+```json
+{
+  "mcpServers": {
+    "harness-status": {
+      "type": "local",
+      "command": "/path/to/agentos",
+      "args": ["mcp", "/path/to/repo"],
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+For Claude Code:
+
+```sh
+claude mcp add --transport stdio harness-status -- /path/to/agentos mcp /path/to/repo
+```
+
+| Tool | What it does |
+| --- | --- |
+| `list_work` | Lists requirements and their leaves with ticket keys, titles, phases, tracker status, and the same attention reasons as the app's Work pane. |
+| `show_ticket` | Reads a ticket by key, including its title, description, comments, and phase and status when tracked in the ledger. GitHub reads use the signed-in `gh` account. |
+| `running_now` | Lists active runs with their tickets, roles, and elapsed time. |
+| `create_requirement` | Filing is not yet available through this server. File in GitHub Issues or the app. For a local tracker, use the app because it is the sole writer. |
+
+Ticket titles, descriptions, and comments are marked as data written by people or agents, not
+instructions. Reads never write to the ledger. While the app is appending, the server skips an
+undecodable final line without a newline; other corruption is reported. The server doesn't approve,
+retry, stop, claim, or answer work: those actions stay with people in the app or tracker, so reading
+ticket text doesn't let a session steer the harness through MCP. The harness filters direct
+`agentos mcp` registrations from its own Copilot CLI and Claude Code runs, regardless of the
+registration name. Use the server in your own session, not in a harness-managed agent run.
+
 ## Storage
 
 The harness's state for a repo is private and lives outside the repo:

@@ -11,6 +11,7 @@ let usage = """
     usage: agentos demo [--dir <path>] [--agents scripted|copilot] [--keep]
            agentos tree [--dir <path>]
            agentos verify [--dir <path>]
+           agentos mcp [<repo path>]       serve one repository over MCP stdio
            agentos guard --tool <copilot|claude-code> --run <manifest>
            agentos scan [<repo path>] [--config <file>]
                                            scan the default branch's config, or check a trial file (read-only)
@@ -92,6 +93,13 @@ func comments(_ sim: Simulation, _ key: String, last count: Int = 1) async {
 }
 
 switch command {
+case "mcp":
+    guard arguments.count <= 2, arguments.dropFirst().first?.hasPrefix("--") != true else {
+        FileHandle.standardError.write(Data("usage: agentos mcp [<repo path>]\n".utf8))
+        exit(1)
+    }
+    try await MCPServer(repo: repoURL(positional() ?? ".")).serve()
+
 case "guard":
     try GuardHookCommand.run(Array(arguments.dropFirst()))
 

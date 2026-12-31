@@ -276,6 +276,10 @@ public struct WorkingState: Sendable {
         return false
     }
 
+    public static func attentionText(for node: NodeState, reason: String) -> String {
+        reason.hasPrefix("\(node.ticket): ") ? reason : "\(node.displayName): \(reason)"
+    }
+
     /// Everything that needs a human right now (doc 06): the most important view.
     public var attentionList: [(node: NodeState, flag: Flag, reason: String)] {
         creationOrder.compactMap { nodes[$0] }.filter { !$0.ticketClosed }.flatMap { node in
