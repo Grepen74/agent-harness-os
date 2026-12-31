@@ -1207,9 +1207,17 @@ Ticket titles, descriptions, and comments are marked as data written by people o
 instructions. Reads never write to the ledger. While the app is appending, the server skips an
 undecodable final line without a newline; other corruption is reported. The server doesn't approve,
 retry, stop, claim, or answer work: those actions stay with people in the app or tracker, so reading
-ticket text doesn't let a session steer the harness through MCP. The harness filters direct
-`agentos mcp` registrations from its own Copilot CLI and Claude Code runs, regardless of the
-registration name. Use the server in your own session, not in a harness-managed agent run.
+ticket text doesn't let a session steer the harness through MCP.
+
+The server is for your own session, not for agents the harness starts. Two layers enforce this:
+
+1. The harness disables MCP registrations whose command runs `agentos mcp` directly in its
+   Copilot CLI and Claude Code runs, regardless of the registration name. This command check
+   misses servers started through a wrapper script.
+2. The harness sets `AGENTOS_RUN` to the run ID in the agent process. When the server sees that
+   variable, it still answers `initialize` but explains the refusal, lists no tools, and refuses
+   tool calls. This also covers wrapper scripts, but only if the CLI and any wrapper pass the
+   variable on to the server.
 
 ## Storage
 

@@ -11,6 +11,8 @@ public struct ConfiguredMCPServer: Sendable {
 }
 
 public enum HarnessMCPPolicy {
+    public static let runEnvironmentKey = "AGENTOS_RUN"
+
     public static func disabledServerNames(in servers: [ConfiguredMCPServer]) -> [String] {
         servers.filter {
             $0.command.split(separator: "/", omittingEmptySubsequences: false).last == "agentos"

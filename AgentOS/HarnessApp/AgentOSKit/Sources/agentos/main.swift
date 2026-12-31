@@ -102,8 +102,10 @@ case "mcp":
         FileHandle.standardError.write(Data("usage: agentos mcp [<repo path>]\n".utf8))
         exit(1)
     }
-    let settings = try savedHarnessSettings().map { try JSONDecoder().decode(HarnessSettings.self, from: $0) }
-    try await MCPServer(repo: repoURL(positional() ?? "."), harnessSettings: settings ?? HarnessSettings()).serve()
+    let server = try MCPServer(repo: repoURL(positional() ?? ".")) {
+        try savedHarnessSettings().map { try JSONDecoder().decode(HarnessSettings.self, from: $0) } ?? HarnessSettings()
+    }
+    try await server.serve()
 
 case "guard":
     try GuardHookCommand.run(Array(arguments.dropFirst()))

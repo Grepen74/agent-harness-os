@@ -4,11 +4,20 @@ import Foundation
 
 /// One repository over MCP's newline-delimited stdio transport.
 public struct MCPServer: Sendable {
-    private let tools: MCPWorkTools
+    private let tools: MCPWorkTools?
     private static let protocolVersion = "2024-11-05"
+    private static let refusal = "The agentos MCP server does not serve the harness's own agents. Use it from your own session."
 
     public init(repo: URL, harnessSettings: HarnessSettings = HarnessSettings()) {
-        tools = MCPWorkTools(repo: repo, harnessSettings: harnessSettings)
+        self.init(repo: repo) { harnessSettings }
+    }
+
+    public init(repo: URL, loadHarnessSettings: () throws -> HarnessSettings) rethrows {
+        if ProcessInfo.processInfo.environment[HarnessMCPPolicy.runEnvironmentKey] != nil {
+            tools = nil
+        } else {
+            tools = MCPWorkTools(repo: repo, harnessSettings: try loadHarnessSettings())
+        }
     }
 
     public func serve() async throws {
@@ -40,16 +49,22 @@ public struct MCPServer: Sendable {
         let result: [String: Any]
         switch method {
         case "initialize":
-            result = [
+            var initialized: [String: Any] = [
                 "protocolVersion": Self.protocolVersion,
                 "capabilities": ["tools": [String: Any]()],
                 "serverInfo": ["name": "agentos", "version": "1.0.0"],
             ]
+            if tools == nil { initialized["instructions"] = Self.refusal }
+            result = initialized
         case "ping":
             result = [:]
         case "tools/list":
-            result = ["tools": MCPWorkTools.definitions]
+            result = ["tools": tools == nil ? [] : MCPWorkTools.definitions]
         case "tools/call":
+            guard let tools else {
+                result = MCPToolResult.response(Self.refusal, isError: true)
+                break
+            }
             guard let params = request["params"] as? [String: Any], let name = params["name"] as? String,
                   params["arguments"] == nil || params["arguments"] is [String: Any] else {
                 return Self.error(-32602, "Expected a tool name and an arguments object", id: id)

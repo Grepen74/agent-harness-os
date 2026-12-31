@@ -58,9 +58,9 @@ extension ClaudeCodeHookAdapter {
         let run: AgentGuardRun
     }
 
-    func configure(storage: URL, command: URL, request: AgentRuntimeRequest) throws -> Launch {
+    func configure(storage: URL, command: URL, request: AgentRuntimeRequest, runID: RunID) throws -> Launch {
         let rules = request.guardRules
-        let (run, manifest) = try AgentGuardRun.prepare(in: storage, id: request.runID ?? UUID().uuidString,
+        let (run, manifest) = try AgentGuardRun.prepare(in: storage, id: runID,
                                                        role: rules.role, mode: rules.mode, scope: rules.scope,
                                                        log: request.log)
         let settings = manifest.deletingLastPathComponent().appending(path: "settings.json")

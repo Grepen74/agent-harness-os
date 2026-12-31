@@ -220,15 +220,16 @@ public struct CopilotCLI: Sendable {
         let guarded = canAttachHook ? try configureGuard(guardContext, runID: runID, in: directory, log: log) : nil
         let log = guarded?.run.liveLog ?? log
         let logStart = log.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int } ?? 0
-        let hookEnvironment = execution.environment ?? (guarded == nil ? [:] : environment.filter { $0.key == "COPILOT_HOME" })
+        var launchEnvironment = execution.environment ?? (guarded == nil ? [:] : environment.filter { $0.key == "COPILOT_HOME" })
+        launchEnvironment[HarnessMCPPolicy.runEnvironmentKey] = runID
         let arguments = arguments(prompt: prompt, in: directory, silent: silent)
-            + Self.mcpArguments(environment: ProcessRunner.toolEnvironment(adding: hookEnvironment))
+            + Self.mcpArguments(environment: ProcessRunner.toolEnvironment(adding: launchEnvironment))
             + (customArguments ?? guarded?.arguments ?? [])
         let limit = try timeRemaining(execution)
         let result: ProcessRunner.Result
         do {
             result = try await ProcessRunner.run(executable, arguments, in: directory,
-                                                 timeout: limit, log: log, timeZone: .current, environment: hookEnvironment,
+                                                 timeout: limit, log: log, timeZone: .current, environment: launchEnvironment,
                                                  logPreamble: inventory, appendToLog: guarded != nil || execution.runtimeVersion != nil,
                                                  stallWatch: silent ? nil : ProcessRunner.StallWatch(
                                                     marker: Self.serverErrorMarker, limit: serverErrorStallLimit))
