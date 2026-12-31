@@ -198,7 +198,7 @@ import Testing
         let (result, parsed) = try await probe.observe {
             try await ProcessRunner.run(probe.executable.path, ["--settings", settings.path, "-p", "fixture"],
                                         in: fixture.worktree, timeout: HangGuard.timeout,
-                                        log: fixture.root.appending(path: "probe.log"), environment: fixture.environment)
+                                        log: fixture.root.appending(path: "probe.log"), environmentPolicy: .harness, environment: fixture.environment)
         } inspect: { launch in
             #expect(launch.home == fixture.home.path)
             return try fixture.guardHook(from: launch).readManifest().id

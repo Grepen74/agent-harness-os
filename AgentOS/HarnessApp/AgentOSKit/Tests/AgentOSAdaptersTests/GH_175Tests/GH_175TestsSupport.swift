@@ -141,7 +141,7 @@ extension GH_175Tests {
 
         @discardableResult
         static func git(_ arguments: [String], in directory: URL) async throws -> String {
-            let result = try await ProcessRunner.run("/usr/bin/git", arguments, in: directory)
+            let result = try await ProcessRunner.run("/usr/bin/git", arguments, in: directory, environmentPolicy: .harness)
             guard result.status == 0 else {
                 throw AgentFailure("git \(arguments) exited with status \(result.status): \(result.output)")
             }

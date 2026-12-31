@@ -275,7 +275,8 @@ struct FlowTests {
         #expect(leaf.phase == .proven)
         let landed = try #require(leaf.landedCommit)
         let history = try await ProcessRunner.run(
-            "/usr/bin/env", ["git", "log", "--format=%h %an: %s", "agentos/APP-1"], in: sim.workspace.repoDirectory
+            "/usr/bin/env", ["git", "log", "--format=%h %an: %s", "agentos/APP-1"], in: sim.workspace.repoDirectory,
+            environmentPolicy: .harness
         )
         try #require(history.status == 0, "\(history.output)")
         let log = history.output.split(separator: "\n").map(String.init)

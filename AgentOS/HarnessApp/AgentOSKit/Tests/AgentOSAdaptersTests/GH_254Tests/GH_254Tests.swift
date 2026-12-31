@@ -189,7 +189,7 @@ import Testing
                      "Expected SwiftPM's agentos executable next to the test bundle")
 
         let result = try await ProcessRunner.run(executable.path, ["lessons"], in: fixture.root,
-                                                 timeout: HangGuard.timeout)
+                                                 timeout: HangGuard.timeout, environmentPolicy: .harness)
 
         #expect(result.status == 1, "\(result.output)")
         #expect(result.output.localizedCaseInsensitiveContains("usage"), "\(result.output)")

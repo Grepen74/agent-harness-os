@@ -214,7 +214,7 @@ extension GH_110Tests {
         }
 
         func verifyFetchFailure() async throws {
-            let result = try await ProcessRunner.run("/usr/bin/git", ["fetch", "-q", "origin", defaultBranch], in: repo)
+            let result = try await ProcessRunner.run("/usr/bin/git", ["fetch", "-q", "origin", defaultBranch], in: repo, environmentPolicy: .harness)
             try #require(result.status != 0, "The failure fixture must actually reject a real Git fetch.")
             try #require(result.output.contains(Self.fetchError), "The failure fixture must report its diagnostic through Git.")
         }
@@ -248,7 +248,7 @@ extension GH_110Tests {
 
         @discardableResult
         private static func git(_ arguments: [String], in directory: URL) async throws -> String {
-            let result = try await ProcessRunner.run("/usr/bin/git", arguments, in: directory)
+            let result = try await ProcessRunner.run("/usr/bin/git", arguments, in: directory, environmentPolicy: .harness)
             try #require(result.status == 0, "git \(arguments.joined(separator: " ")): \(result.output)")
             return result.output.trimmingCharacters(in: .whitespacesAndNewlines)
         }

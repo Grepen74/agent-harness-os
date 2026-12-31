@@ -55,7 +55,7 @@ struct CrossRequirementDependencyTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         @discardableResult
         func git(_ args: String...) async throws -> String {
-            let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + args, in: directory)
+            let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + args, in: directory, environmentPolicy: .harness)
             try #require(result.status == 0, "\(args): \(result.output)")
             return result.output.trimmingCharacters(in: .whitespacesAndNewlines)
         }

@@ -598,7 +598,7 @@ struct GH_52Tests {
             calls += 1
             let tree = tree
             let process = Task {
-                try await ProcessRunner.run("/bin/sh", ["parent.sh"], in: tree.directory, timeout: .seconds(600))
+                try await ProcessRunner.run("/bin/sh", ["parent.sh"], in: tree.directory, timeout: .seconds(600), environmentPolicy: .harness)
             }
             let cancelled = cancelled
             let complete = complete

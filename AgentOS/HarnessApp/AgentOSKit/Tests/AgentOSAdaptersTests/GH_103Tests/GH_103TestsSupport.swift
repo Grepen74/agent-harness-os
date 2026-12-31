@@ -188,7 +188,7 @@ extension GH_103Tests {
             try await git(["ls-tree", "-r", "--name-only", ref]).split(separator: "\n").map(String.init)
         }
         func contains(_ ancestor: String, in descendant: String) async throws -> Bool {
-            let result = try await ProcessRunner.run("/usr/bin/env", ["git", "merge-base", "--is-ancestor", ancestor, descendant], in: repo)
+            let result = try await ProcessRunner.run("/usr/bin/env", ["git", "merge-base", "--is-ancestor", ancestor, descendant], in: repo, environmentPolicy: .harness)
             try #require(result.status == 0 || result.status == 1, "\(result.output)")
             return result.status == 0
         }
@@ -196,7 +196,7 @@ extension GH_103Tests {
         func git(_ arguments: [String]) async throws -> String { try await Self.git(arguments, in: repo) }
         @discardableResult
         static func git(_ arguments: [String], in directory: URL) async throws -> String {
-            let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory)
+            let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, environmentPolicy: .harness)
             try #require(result.status == 0, "git \(arguments.joined(separator: " ")): \(result.output)")
             return result.output.trimmingCharacters(in: .whitespacesAndNewlines)
         }

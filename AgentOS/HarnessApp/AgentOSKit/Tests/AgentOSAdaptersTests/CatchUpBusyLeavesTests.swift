@@ -74,12 +74,12 @@ struct CatchUpBusyLeavesTests {
     }
 
     private static func isAncestor(_ ancestor: String, of descendant: String, in repo: URL) async throws -> Bool {
-        try await ProcessRunner.run("/usr/bin/env", ["git", "merge-base", "--is-ancestor", ancestor, descendant], in: repo).status == 0
+        try await ProcessRunner.run("/usr/bin/env", ["git", "merge-base", "--is-ancestor", ancestor, descendant], in: repo, environmentPolicy: .harness).status == 0
     }
 
     @discardableResult
     private static func git(_ arguments: [String], in directory: URL) async throws -> String {
-        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory)
+        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, environmentPolicy: .harness)
         try #require(result.status == 0, "git \(arguments.joined(separator: " ")): \(result.output)")
         return result.output.trimmingCharacters(in: .whitespacesAndNewlines)
     }

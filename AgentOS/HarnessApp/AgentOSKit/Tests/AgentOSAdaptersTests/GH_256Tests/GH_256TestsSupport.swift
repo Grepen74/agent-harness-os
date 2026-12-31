@@ -102,7 +102,7 @@ extension GH_256Tests {
         @discardableResult
         private func git(_ arguments: [String], in directory: URL) async throws -> String {
             let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments,
-                                                     in: directory, timeout: .seconds(120))
+                                                     in: directory, timeout: .seconds(120), environmentPolicy: .harness)
             try #require(result.status == 0, "\(arguments): \(result.output)")
             return result.output
         }

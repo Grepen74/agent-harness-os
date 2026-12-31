@@ -129,7 +129,7 @@ extension GH_268Tests {
 
         private static func git(_ args: [String], in directory: URL) async throws -> String {
             let result = try await ProcessRunner.run("/usr/bin/git", args, in: directory,
-                                                    timeout: .seconds(30), environment: ["GIT_ALLOW_PROTOCOL": "file"])
+                                                    timeout: .seconds(30), environmentPolicy: .harness, environment: ["GIT_ALLOW_PROTOCOL": "file"])
             guard result.status == 0 else {
                 throw AgentFailure("Fixture git \(args) failed: \(result.output)")
             }

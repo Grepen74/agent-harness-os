@@ -29,7 +29,7 @@ struct GH_85Tests {
             """)
         defer { fixture.remove() }
 
-        let raw = try await ProcessRunner.run(fixture.executable.path, [], in: fixture.directory)
+        let raw = try await ProcessRunner.run(fixture.executable.path, [], in: fixture.directory, environmentPolicy: .harness)
         try #require(raw.status == 0)
         try #require(raw.output.contains("fixture response"))
         try #require(raw.output.contains("AI Credits 0.5 (12s)"))

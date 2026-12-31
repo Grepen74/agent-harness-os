@@ -50,7 +50,8 @@ import Testing
         defer { try? FileManager.default.removeItem(at: directory) }
 
         let result = try await ProcessRunner.run(executable.path, ["--help"], in: directory,
-                                                 timeout: HangGuard.timeout, log: directory.appending(path: "help.log"))
+                                                 timeout: HangGuard.timeout, log: directory.appending(path: "help.log"),
+                                                 environmentPolicy: .harness)
 
         try #require(result.output.contains("usage: agentos"), "\(result.output)")
         let scanUsage = result.output.split(whereSeparator: \.isNewline).first {

@@ -212,20 +212,21 @@ extension GH_167Tests {
     }
 
     static func command(_ command: String, in directory: URL) async throws -> ProcessRunner.Result {
-        let result = try await ProcessRunner.run("/bin/sh", ["-c", command], in: directory, timeout: .seconds(60))
+        let result = try await ProcessRunner.run("/bin/sh", ["-c", command], in: directory, timeout: .seconds(60), environmentPolicy: .harness)
         try #require(result.status == 0, "\(result.output)")
         return result
     }
 
     static func git(_ arguments: [String], in directory: URL) async throws -> String {
-        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, timeout: .seconds(60))
+        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, timeout: .seconds(60), environmentPolicy: .harness)
         try #require(result.status == 0, "git \(arguments): \(result.output)")
         return result.output.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     static func isAncestor(_ commit: String, of descendant: String, in directory: URL) async throws -> Bool {
         let result = try await ProcessRunner.run(
-            "/usr/bin/env", ["git", "merge-base", "--is-ancestor", commit, descendant], in: directory, timeout: .seconds(60))
+            "/usr/bin/env", ["git", "merge-base", "--is-ancestor", commit, descendant], in: directory, timeout: .seconds(60),
+            environmentPolicy: .harness)
         try #require(result.status == 0 || result.status == 1, "\(result.output)")
         return result.status == 0
     }

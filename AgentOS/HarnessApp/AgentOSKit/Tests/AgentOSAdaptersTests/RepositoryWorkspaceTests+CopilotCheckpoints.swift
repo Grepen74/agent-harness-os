@@ -15,7 +15,7 @@ extension RepositoryWorkspaceTests {
     ] as [([String]?, [String])])
     func copilotCheckpointRefsAreNotYourGitState(before: [String]?, command: [String]) async throws {
         let repo = try await makeRepo()
-        if let before { _ = try await ProcessRunner.run("/usr/bin/env", ["git"] + before, in: repo) }
+        if let before { _ = try await ProcessRunner.run("/usr/bin/env", ["git"] + before, in: repo, environmentPolicy: .harness) }
         let session = try await session(repo, team: team(runsGit: command))
         let key = await ticket(session)
 

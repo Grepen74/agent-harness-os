@@ -203,6 +203,7 @@ extension GH_227Tests {
             let output = try await ProcessRunner.run("/bin/sh",
                 ["-c", #"exec "$@" < "$GUARD_FIXTURE_STDIN""#, "guard-fixture"] + hook.arguments,
                 in: worktree, timeout: HangGuard.timeout, log: root.appending(path: "guard-output.log"),
+                environmentPolicy: .harness,
                 environment: ["GUARD_FIXTURE_STDIN": input.path])
             try #require(output.status == 0, "\(output.output)")
             return try JSONDecoder().decode(Reply.self, from: Data(output.output.utf8))

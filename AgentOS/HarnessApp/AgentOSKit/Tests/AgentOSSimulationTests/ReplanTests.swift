@@ -132,7 +132,8 @@ struct ReplanTests {
         #expect(await sim.node("APP-2")?.phase != .proven)
 
         let merge = try await ProcessRunner.run(
-            "/usr/bin/env", ["git", "merge", "--ff-only", "agentos/APP-1"], in: sim.workspace.repoDirectory
+            "/usr/bin/env", ["git", "merge", "--ff-only", "agentos/APP-1"], in: sim.workspace.repoDirectory,
+            environmentPolicy: .harness
         )
         try #require(merge.status == 0, "\(merge.output)")
         await sim.runUntilFinished()

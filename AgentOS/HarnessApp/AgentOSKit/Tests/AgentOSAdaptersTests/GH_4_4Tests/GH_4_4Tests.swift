@@ -168,7 +168,7 @@ struct GH_4_4Tests {
         let result = try await ProcessRunner.run(
             "/usr/bin/env",
             ["git", "merge-base", "--is-ancestor", ancestor, descendant],
-            in: repo
+            in: repo, environmentPolicy: .harness
         )
         return result.status == 0
     }
@@ -179,7 +179,7 @@ struct GH_4_4Tests {
 
     @discardableResult
     private static func git(_ arguments: [String], in directory: URL) async throws -> String {
-        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory)
+        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, environmentPolicy: .harness)
         try #require(result.status == 0, "git \(arguments.joined(separator: " ")): \(result.output)")
         return result.output.trimmingCharacters(in: .whitespacesAndNewlines)
     }

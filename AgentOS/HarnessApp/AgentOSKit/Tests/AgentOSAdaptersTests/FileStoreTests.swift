@@ -34,7 +34,7 @@ struct FileStoreTests {
     @Test func processOutputCanBeKeptInALogFile() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "agentos-log-\(UUID().uuidString)")
         let log = try #require(try FileArtifactStore(directory: directory).liveFile(named: "run-agent.log"))
-        let result = try await ProcessRunner.run("/bin/echo", ["hello"], in: directory, log: log)
+        let result = try await ProcessRunner.run("/bin/echo", ["hello"], in: directory, log: log, environmentPolicy: .harness)
         #expect(result.output == "hello\n")
         #expect(try String(contentsOf: log, encoding: .utf8) == "hello\n")
     }

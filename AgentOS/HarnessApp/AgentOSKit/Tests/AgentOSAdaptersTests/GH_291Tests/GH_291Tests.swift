@@ -192,13 +192,13 @@ import Testing
         let quiet = CheckOutput(passed: true, summary: "swift test passed", log: "quiet final verification passed\n")
         let probe = Probe(ledger: fixture.ledger, plan: [call: [first, quiet]])
         let version = try await withHangGuard("swift --version") {
-            try await ProcessRunner.run("/usr/bin/env", ["swift", "--version"], in: fixture.workspace.requirementDirectory)
+            try await ProcessRunner.run("/usr/bin/env", ["swift", "--version"], in: fixture.workspace.requirementDirectory, environmentPolicy: .harness)
         }
         try #require(version.status == 0)
         let versionLine = try #require(version.output.split(whereSeparator: \.isNewline).first.map(String.init))
         let swift = SwiftPMCheckRunner { executable, arguments, directory in
             if arguments == ["swift", "--version"] {
-                return try await ProcessRunner.run(executable, arguments, in: directory)
+                return try await ProcessRunner.run(executable, arguments, in: directory, environmentPolicy: .harness)
             }
             #expect(arguments == ["swift", "test"])
             #expect(directory == call.directory)
@@ -233,7 +233,7 @@ import Testing
         let logLine = "configured main baseline command output \(UUID())"
         let baseline = try await withHangGuard("the configured main baseline") {
             func git(_ args: [String]) async throws -> String {
-                let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + args, in: repo)
+                let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + args, in: repo, environmentPolicy: .harness)
                 try #require(result.status == 0, "\(result.output)")
                 return result.output.trimmingCharacters(in: .whitespacesAndNewlines)
             }

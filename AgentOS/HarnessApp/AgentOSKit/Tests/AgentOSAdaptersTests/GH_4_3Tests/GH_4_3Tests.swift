@@ -209,7 +209,7 @@ struct GH_4_3Tests {
         let fixture = try await conflictedFixture()
         let resolution = FileManager.default.temporaryDirectory.appending(path: "agentos-manual-\(UUID().uuidString)")
         _ = try await git(["worktree", "add", "-q", resolution.path, "agentos/\(fixture.aTicket)"], in: fixture.repo)
-        let merge = try await ProcessRunner.run("/usr/bin/env", ["git", "merge", "--no-edit", "main"], in: resolution)
+        let merge = try await ProcessRunner.run("/usr/bin/env", ["git", "merge", "--no-edit", "main"], in: resolution, environmentPolicy: .harness)
         #expect(merge.status != 0, "A person's merge shows the catch-up conflict: \(merge.output)")
         try "resolved A\n".write(to: resolution.appending(path: "Sources/A.swift"), atomically: true, encoding: .utf8)
         _ = try await git(["add", "Sources/A.swift"], in: resolution)
@@ -350,7 +350,7 @@ struct GH_4_3Tests {
 
     @discardableResult
     private func git(_ arguments: [String], in directory: URL) async throws -> String {
-        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory)
+        let result = try await ProcessRunner.run("/usr/bin/env", ["git"] + arguments, in: directory, environmentPolicy: .harness)
         try #require(result.status == 0, "git \(arguments.joined(separator: " ")): \(result.output)")
         return result.output.trimmingCharacters(in: .whitespacesAndNewlines)
     }
