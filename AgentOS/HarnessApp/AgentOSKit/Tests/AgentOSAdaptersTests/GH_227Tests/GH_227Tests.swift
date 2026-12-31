@@ -98,7 +98,9 @@ import Testing
         #expect(Fixture.values(for: "--add-dir", in: argv).sorted() == request.extraReadableDirectories.map(\.path).sorted())
         let denials = Fixture.values(for: "--deny-tool", in: argv)
         let expected = ["npm install", "npm i", "yarn add", "pnpm add", "pip install", "pip3 install",
-                        "gem install", "brew install", "curl", "wget", "git push"].map { "shell(\($0))" } + ["write(.env)"]
+                        "gem install", "brew install", "git push"].map { "shell(\($0))" } + ["write(.env)"]
+        #expect(!denials.contains("shell(curl)"))
+        #expect(!denials.contains("shell(wget)"))
         for pattern in expected {
             #expect(denials.filter { $0 == pattern }.count == 1, "Missing or duplicated denial: \(pattern)")
         }
